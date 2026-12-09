@@ -5031,10 +5031,18 @@ UInt32 ShadowLightShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinIns
         float fBias = -0.0005f;
         ShadowLightShader::spPass[iPass]->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, false);
     }
-    // Vanilla 1.2.0416 applied D3DRS_DEPTHBIAS = -0.0001f (~1,678 24-bit ULPs) to BSSM_2x_SIMPLESHADOW..+3 as a
-    // D3D9 cross-shader Z-fighting workaround, pulling occluded actor geometry through front surfaces (#31).
-    // All base/ZOnly and SIMPLESHADOW vertex shaders compute identical oPos with `invariant gl_Position` and
-    // BS_ZFUNC_LESSEQUAL, so 0.0f eliminates pull-through cleanly and lets Vulkan disable depthBiasEnable.
+    // Vanilla 1.2.0416 applied D3DRS_DEPTHBIAS = -0.0001f (~1,678 24-bit ULPs) to BSSM_2x_SIMPLESHADOW..+3,
+    // pulling occluded actor geometry through front surfaces (#31). Setting 0.0f (#81) caused 1-2 ULP Z-fighting
+    // on large world triangles clipped by the shadow frustum's 6 user clip planes (D3DRS_CLIPPLANEENABLE = 63).
+    // -2 ULPs on 24-bit/32F Z (-2.0f / 16777215.0f, 839x smaller than vanilla) eliminates clip-plane Z-fighting
+    // while keeping pull-through negligible (<0.0003u in dialogue, <0.003u at 500u).
+    else if (iPass >= BSSM_2x_SIMPLESHADOW && iPass <= BSSM_2x_SIMPLESHADOW + 3)
+    {
+        float fSlopeBias = 0.0f;
+        ShadowLightShader::spPass[iPass]->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, *(UInt32*)&fSlopeBias, false);
+        float fBias = -2.0f / 16777215.0f;
+        ShadowLightShader::spPass[iPass]->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, false);
+    }
     else
     {
         float fSlopeBias = 0.0f;

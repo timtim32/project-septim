@@ -1790,7 +1790,19 @@ UInt32 Lighting30Shader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInst
     }
     // Vanilla 1.0/1.1 (levels 4/6) and 1.2 applied D3DRS_DEPTHBIAS = -0.0001f (~1,678 24-bit ULPs) to
     // BSSM_3XLIGHTING_SIMPLESHADOW.._VcS, pulling occluded actor geometry through front surfaces (#31).
-    // Matching oPos with `invariant gl_Position` and BS_ZFUNC_LESSEQUAL makes 0.0f exact across all platforms.
+    // Using -2 ULPs on 24-bit/32F Z (-2.0f / 16777215.0f) prevents clip-plane re-triangulation Z-fighting
+    // (D3DRS_CLIPPLANEENABLE = 63) without reintroducing self-shadow pull-through.
+    else if (iPassType >= BSSM_3XLIGHTING_SIMPLESHADOW && iPassType <= BSSM_3XLIGHTING_SIMPLESHADOW_VcS)
+    {
+        fBias = 0.0f;
+        if (!pPass->m_pkRenderStateGroup)
+            pPass->m_pkRenderStateGroup = NiD3DRenderStateGroup::GetFreeRenderStateGroup();
+        pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, *(UInt32*)&fBias, false);
+        fBias = -2.0f / 16777215.0f;
+        if (!pPass->m_pkRenderStateGroup)
+            pPass->m_pkRenderStateGroup = NiD3DRenderStateGroup::GetFreeRenderStateGroup();
+        pPass->m_pkRenderStateGroup->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, false);
+    }
     else
     {
         fBias = 0.0f;
