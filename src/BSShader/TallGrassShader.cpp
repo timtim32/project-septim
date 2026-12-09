@@ -1010,6 +1010,10 @@ UInt32 TallGrassShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInsta
         spPass->SetVertexShader((NiD3DVertexShader*)(bFlag17 ? (bFlag16 ? (NiD3DPixelShader*)spPixelShaders[3] : (NiD3DPixelShader*)spPixelShaders[1]) : (bFlag16 ? (NiD3DPixelShader*)spPixelShaders[2] : (NiD3DPixelShader*)spPixelShaders[0])));
         spPass->SetPixelShader(spPixelShaders[6 + BSShaderManager::iShadowFilter]);
         spPass->SetRenderState(D3DRS_CLIPPLANEENABLE, 0x3F, true);
+        float fSlopeBias = -1.0f;
+        spPass->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, *(UInt32*)&fSlopeBias, true);
+        float fBias = -2.0f / 16777215.0f;
+        spPass->SetRenderState(D3DRS_DEPTHBIAS, *(UInt32*)&fBias, true);
         kStage =spPass->GetStage(0);
         kStage->SetTexture((NiTexture*)(pTexture));
         kStage =spPass->GetStage(1);
