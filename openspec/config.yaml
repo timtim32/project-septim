@@ -25,8 +25,9 @@ context: |
   - Every effect can be turned off and costs nothing when off.
 
   Roadmap (planned order; `openspec list` shows progress). Done and archived: ssao-and-debug-overlay,
-  post-antialiasing, cas-sharpening, color-grading, lens-effects, filmic-tonemapping, improve-bloom.
-  Next, following the rendering research (docs/rendering-research/, section 13): add-benchmark-suite,
+  post-antialiasing, cas-sharpening, color-grading, lens-effects, filmic-tonemapping, improve-bloom,
+  benchmark-suite (toolchain/tools/bench/, baseline in docs/rendering-research/appendix B).
+  Next, following the rendering research (docs/rendering-research/, section 13):
   add-frame-params-and-depth-pyramid (FrameParams + depth pyramid, shared by all later effects),
   improve-ambient-occlusion (GTAO at half resolution), add-contact-shadows, add-height-fog,
   add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows, add-sky-ambient,
