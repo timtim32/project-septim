@@ -13,4 +13,4 @@
 ## 3. Finish
 
 - [x] 3.1 Document the settings in README.md and the settings comment block; verify every setting name matches the code
-- [ ] 3.2 Final check on the ultrawide window: noon exterior and Vilverin interior with a graded LUT, HUD unchanged
+- [x] 3.2 Final check on the ultrawide window: noon exterior and Vilverin interior with a graded LUT, HUD unchanged

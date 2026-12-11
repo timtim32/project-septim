@@ -262,9 +262,11 @@ static const char kLens[] =
     "}\n";
 
 // Filmic tonemapping of the HDR final combine (scene * target/adapted luminance + bloom, unclipped). That value is
-// display-encoded (1 = the old clip point), so it is linearised with 2.2, exposed, mapped and encoded again. The white
-// point W (pc.a.z, in the game's units) is where both curves reach white. pc.frame = (viewport x, y, 1/w, 1/h),
-// pc.a = (mode, exposure, W, -).
+// display-encoded (1 = the old clip point), so it is linearised with 2.2, mapped and encoded again. The white point W
+// (pc.a.z, in the game's units, 2-6) is where both curves reach white. The game is graded for its own straight output,
+// whose shadows the curves' toes would crush (0.1 became 0.04), so below 0.3 (brightest channel) the original value
+// is kept and up to 0.8 it blends into the curve: only the highlights roll off. The exposure scales the whole image.
+// pc.frame = (viewport x, y, 1/w, 1/h), pc.a = (mode, exposure, W, -).
 static const char kTonemap[] =
     "vec3 Aces(vec3 x) { return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); }\n"
     "vec3 AgxContrast(vec3 x) {\n"
@@ -285,9 +287,9 @@ static const char kTonemap[] =
     "}\n"
     "void main() {\n"
     "    vec2 uv = (gl_FragCoord.xy - pc.frame.xy) * pc.frame.zw;\n"
-    "    vec3 x = max(textureLod(uTex0, uv, 0.0).rgb, vec3(0.0));\n"
-    "    float w = pow(max(pc.a.z, 1.0), 2.2);\n"
-    "    vec3 lin = pow(x, vec3(2.2)) * pc.a.y;\n"
+    "    vec3 x = max(textureLod(uTex0, uv, 0.0).rgb, vec3(0.0)) * pow(pc.a.y, 1.0 / 2.2);\n"
+    "    float w = pow(clamp(pc.a.z, 2.0, 6.0), 2.2);\n"
+    "    vec3 lin = pow(x, vec3(2.2));\n"
     "    vec3 c;\n"
     "    if (pc.a.x < 1.5)\n"
     "        c = pow(clamp(Aces(0.6 * lin) / Aces(vec3(0.6 * w)), 0.0, 1.0), vec3(1.0 / 2.2));\n"

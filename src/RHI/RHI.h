@@ -346,7 +346,7 @@ struct TonemapParams
 {
     int iMode;          // 1 ACES (Narkowicz fit), 2 AgX (default look)
     float fExposure;    // linear multiplier (2^stops)
-    float fWhite;       // the game's HDR value (1 = its old clip point) that maps to white
+    float fWhite;       // the game's HDR value (1 = its old clip point) that maps to white, 2-6
 };
 extern const char* volatile g_pTonemapStatus;
 

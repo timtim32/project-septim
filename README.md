@@ -154,10 +154,10 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
 - [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; also in the
   Video menu and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
-  to clip to white roll off instead. Only with HDR on; Bloom and no-HDR are unchanged
-  - iTonemapExposure=0: tenths of a stop, -30..30 (the curves sit a little darker than the original in the midtones;
-    +3 brings them back)
-  - iTonemapWhite=4: the HDR brightness (1 = the old clip point) that becomes white, 1-16
+  to clip to white roll off instead. Shadows and dark midtones keep the original values (the curves' toes would crush
+  interiors); only the highlights change. Only with HDR on; Bloom and no-HDR are unchanged
+  - iTonemapExposure=0: tenths of a stop, -30..30, for the whole image
+  - iTonemapWhite=4: the HDR brightness (1 = the old clip point) that becomes white, 2-6
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches

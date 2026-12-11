@@ -3091,7 +3091,7 @@ SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Displa
 // Filmic tonemapping of the HDR final combine (HDRShader); HDR only, Bloom and no-HDR modes are unchanged.
 SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                     // 0 original, 1 ACES, 2 AgX
 SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
-SettingT<INISettingCollection> iTonemapWhite("iTonemapWhite:Display", 4);           // HDR value shown as white, 1-16
+SettingT<INISettingCollection> iTonemapWhite("iTonemapWhite:Display", 4);           // HDR value shown as white, 2-6
 
 static const char* PostProcessStatus()
 {
@@ -3256,7 +3256,7 @@ static void TonemapApply(BSRenderedTexture* apHdr)
     k.iMode = TonemapMode();
     int iEv = iTonemapExposure.uValue.i < -30 ? -30 : iTonemapExposure.uValue.i > 30 ? 30 : iTonemapExposure.uValue.i;
     k.fExposure = powf(2.0f, iEv / 10.0f);
-    k.fWhite = (float)(iTonemapWhite.uValue.i < 1 ? 1 : iTonemapWhite.uValue.i > 16 ? 16 : iTonemapWhite.uValue.i);
+    k.fWhite = (float)(iTonemapWhite.uValue.i < 2 ? 2 : iTonemapWhite.uValue.i > 6 ? 6 : iTonemapWhite.uValue.i);
     rhi::g_pActiveDevice->ApplyTonemap(pHdr, k);
 }
 
@@ -3294,7 +3294,7 @@ static void ApplyPostProcess()
         static const char* const kapTone[] = {"Original", "ACES", "AgX"};
         overlay::AddChoice(kTone, "Curve", &iTonemap.uValue.i, kapTone, 3);
         overlay::AddInt(kTone, "Exposure (0.1 EV)", &iTonemapExposure.uValue.i, -30, 30, "%+d");
-        overlay::AddInt(kTone, "White point", &iTonemapWhite.uValue.i, 1, 16);
+        overlay::AddInt(kTone, "White point", &iTonemapWhite.uValue.i, 2, 6);
         overlay::AddText(kTone, TonemapStatus);
         HDRShader::pfnTonemapMode = TonemapMode;
         HDRShader::pfnTonemapApply = TonemapApply;
