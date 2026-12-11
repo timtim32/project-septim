@@ -6,7 +6,7 @@ Oblivion's distant LOD looks flat and low detail; a soft distant blur hides it a
 
 ## What Changes
 
-- A copy of the world depth taken next to ambient occlusion (before the first-person clear), shared with later effects that need world depth in the post stage.
+- World depth from the depth pyramid of add-frame-params-and-depth-pyramid (taken before the first-person clear), so the post stage can read it.
 - Depth of field in the post stage with two modes in `iDOF:Display`: 1 distant blur (focus at a fixed distance, blur grows beyond it), 2 also dialogue focus (focus on the speaker while a dialogue or barter menu is open).
 - The first-person weapon and hands are never blurred.
 - Strength, focus distance and transition in the overlay; mode row in the Video menu.
@@ -25,4 +25,5 @@ Verify in game: from the Imperial City walls look over Lake Rumare: distant hill
 
 ## Impact
 
-- src/RHI (depth copy, DoF passes), Main::DrawWorld (depth copy, focus from the dialogue target), Main.cpp settings, VideoMenu.cpp row. Depends on add-post-antialiasing for the post stage.
+- src/RHI (DoF passes), Main::DrawWorld (focus from the dialogue target), Main.cpp settings, VideoMenu.cpp row. Depends on add-post-antialiasing for the post stage and add-frame-params-and-depth-pyramid for world depth.
+- Low priority after the research (docs/rendering-research/13-prioritised-recommendations.md): conventional post-processing, off by default.

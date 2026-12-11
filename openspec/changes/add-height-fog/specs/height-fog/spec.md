@@ -20,6 +20,13 @@ Fog colour SHALL follow the weather's current fog colour and density SHALL scale
 - **WHEN** it is noon in clear weather
 - **THEN** the fog is faint
 
+### Requirement: Fog wall unchanged
+Height fog SHALL not change the image at or beyond the weather's fog-far distance, and SHALL not add fog where the game's own distance fog already applies it.
+
+#### Scenario: Distant hills
+- **WHEN** the camera looks at terrain beyond the weather's fog-far distance with height fog on
+- **THEN** those pixels equal the image with height fog off
+
 ### Requirement: Exteriors only
 Height fog SHALL not run in interior cells.
 

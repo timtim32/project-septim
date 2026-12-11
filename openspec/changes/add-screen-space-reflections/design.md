@@ -13,8 +13,8 @@ See proposal.md. There is no G-buffer: no normals or material IDs. Water is the 
 
 - **Water mask from the water pass**: the water draw writes a stencil bit (or a mask attachment) that the SSR pass
   reads. The exact hook is chosen in the first task (spike), since it depends on how the water shaders bind targets.
-- **Hi-Z free linear ray march in view space** with binary refinement, at half resolution, against the world depth
-  copy; Fresnel blend over the existing water colour.
+- **Hi-Z ray march on the depth pyramid** (min levels) with binary refinement, at half resolution; Fresnel blend
+  over the existing water colour.
 
 ## Risks / Trade-offs
 

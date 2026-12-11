@@ -1,8 +1,8 @@
 # Tasks
 
-## 1. World depth copy
+## 1. World depth
 
-- [ ] 1.1 Add the linear world depth copy at the AO point, created only when a consumer is enabled; verify with an overlay debug view
+- [ ] 1.1 Request the depth pyramid's linear depth when DoF is on and read it in the post stage; verify with an overlay debug view
 - [ ] 1.2 Detect first-person pixels in the post stage from the current depth; verify the weapon mask in a debug view
 
 ## 2. Blur

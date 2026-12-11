@@ -28,8 +28,8 @@ Pixels of the first-person view (weapon, hands) SHALL never be blurred.
 - **THEN** the weapon is as sharp as with depth of field off
 
 ### Requirement: Settings
-Mode (0 off), strength, focus distance and transition SHALL be live and persist; mode 0 SHALL cost no GPU work, including no depth copy when no other effect needs it.
+Mode (0 off), strength, focus distance and transition SHALL be live and persist; mode 0 SHALL cost no GPU work, including no depth pyramid request when no other effect needs it.
 
 #### Scenario: Off
 - **WHEN** iDOF is 0
-- **THEN** no depth of field pass and no depth copy for it are recorded
+- **THEN** no depth of field pass and no depth pyramid request for it are recorded

@@ -24,4 +24,8 @@ Verify in game: in the Great Forest near the Imperial City on a clear morning, f
 
 ## Impact
 
-- src/RHI (shaft passes), Main::DrawWorld (sun screen position from the Sun object and the camera, call next to ambient occlusion), Main.cpp settings, VideoMenu.cpp row.
+- src/RHI (shaft passes), Main.cpp settings, VideoMenu.cpp row.
+- Depends on add-frame-params-and-depth-pyramid (sun direction and colour, camera matrices, depth pyramid for the sky mask).
+- Role after the research (docs/rendering-research/13-prioritised-recommendations.md): the cheap option for the Low and
+  Medium presets. add-volumetric-lighting, which needs add-sun-shadows, supersedes it at High and above
+  and switches it off while on.

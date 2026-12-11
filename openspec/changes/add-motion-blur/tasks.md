@@ -2,8 +2,8 @@
 
 ## 1. Velocity
 
-- [ ] 1.1 Pass current and previous view-projection and a cut flag from DrawWorld; verify a velocity debug view while turning
-- [ ] 1.2 Implement the reprojection velocity pass from the world depth copy; verify still camera gives zero velocity
+- [ ] 1.1 Use the current and previous view-projection from FrameParams and add a cut flag; verify a velocity debug view while turning
+- [ ] 1.2 Implement the reprojection velocity pass from the depth pyramid; verify still camera gives zero velocity
 
 ## 2. Blur
 

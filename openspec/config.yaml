@@ -24,12 +24,20 @@ context: |
     for the main ones, as rows in the Video menu (VideoMenu.cpp port rows).
   - Every effect can be turned off and costs nothing when off.
 
-  Roadmap (planned order; `openspec list` shows progress): add-ssao-and-debug-overlay (finish),
-  add-post-antialiasing (introduces the post stage), add-cas-sharpening, add-color-grading,
-  add-lens-effects, add-filmic-tonemapping, improve-bloom, add-sun-shafts, add-height-fog,
-  add-depth-of-field (introduces the world depth copy), add-motion-blur, add-contact-shadows,
-  add-screen-space-reflections. Post stage order: AA, motion blur, depth of field, grading,
-  sharpening, lens effects.
+  Roadmap (planned order; `openspec list` shows progress). Done and archived: ssao-and-debug-overlay,
+  post-antialiasing, cas-sharpening, color-grading, lens-effects, filmic-tonemapping, improve-bloom.
+  Next, following the rendering research (docs/rendering-research/, section 13): add-benchmark-suite,
+  add-frame-params-and-depth-pyramid (FrameParams + depth pyramid, shared by all later effects),
+  improve-ambient-occlusion (GTAO at half resolution), add-contact-shadows, add-height-fog,
+  add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows, add-sky-ambient,
+  add-volumetric-lighting (froxel volume, needs the sun cascades), add-sun-shafts (cheap option for lower presets), then later add-screen-space-reflections, add-depth-of-field, add-motion-blur.
+  Post stage order: AA, motion blur, depth of field, grading, sharpening, lens effects.
+
+  Rendering research rules (docs/rendering-research/): label every number as measured, verified,
+  published, estimate or assumption; measure with the benchmark suite on this Mac; keep the
+  weather's colours as the palette and the original image as every effect's off state; do not
+  rely on features MoltenVK or KosmicKrisp lack (ray tracing, mesh shaders, VRS, geometry
+  shaders, draw-indirect-count) and keep render-pass breaks out of the main pass.
 
 rules:
   proposal:

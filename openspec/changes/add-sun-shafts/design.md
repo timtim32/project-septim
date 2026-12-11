@@ -11,10 +11,10 @@ clear), so the weapon never occludes the sun shafts' mask and the result passes 
 
 ## Decisions
 
-- **Sun position computed on the CPU in DrawWorld** from the Sun object's direction and the camera's view and
-  projection; passed as a screen position, a visibility factor (on screen, above horizon, exterior, day) and the sun
-  colour. The RHI never needs the view matrix.
-- **Mask from depth at far plane (sky) times scene brightness**, at half resolution; radial blur in two passes of 16
+- **Sun position from FrameParams**: the backend projects the sun direction with the frame's view and projection
+  matrices to a screen position and derives a visibility factor (on screen, above horizon, exterior, day); the sun
+  colour also comes from FrameParams.
+- **Mask from the depth pyramid's half-resolution level (sky = far plane) times scene brightness**; radial blur in two passes of 16
   samples (effective 256); additive composite into the scene target.
 - **Ordering with SSAO: AO first, then shafts**, so shafts are not darkened by occlusion.
 

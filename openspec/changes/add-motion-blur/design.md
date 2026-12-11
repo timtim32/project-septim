@@ -11,8 +11,8 @@ shader, which the translated D3D9 shaders do not provide.
 
 ## Decisions
 
-- **Velocity from depth reprojection**: world position from the depth copy, projected with the previous frame's
-  view-projection; DrawWorld passes both matrices (current and previous) and a cut flag when the camera jumps.
+- **Velocity from depth reprojection**: world position from the depth pyramid, projected with the previous frame's
+  view-projection from FrameParams, plus a cut flag when the camera jumps.
 - **Gather along velocity with 8-16 samples, clamped length**, in the post stage after AA and before grading.
 
 ## Risks / Trade-offs
