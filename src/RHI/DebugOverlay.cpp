@@ -19,13 +19,14 @@ namespace
 {
 struct Row
 {
-    enum Kind { INT, BOOL, TEXT } eKind;
+    enum Kind { INT, BOOL, TEXT, CHOICE } eKind;
     const char* pLabel;
     int* pInt;
     bool* pBool;
     int iMin, iMax;
     const char* pFormat;
     const char* (*pfnText)();
+    const char* const* ppNames;
 };
 struct Section
 {
@@ -220,6 +221,9 @@ void BuildPanel()
                 case Row::TEXT:
                     ImGui::TextUnformatted(r.pfnText ? r.pfnText() : "");
                     break;
+                case Row::CHOICE:
+                    ImGui::Combo(r.pLabel, r.pInt, r.ppNames, r.iMax);
+                    break;
                 }
             }
             ImGui::PopID();
@@ -377,21 +381,28 @@ void Frame(rhi::Device* apDevice)
 void AddInt(const char* apSection, const char* apLabel, int* apValue, int aiMin, int aiMax, const char* apFormat)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    Row r = {Row::INT, apLabel, apValue, nullptr, aiMin, aiMax, apFormat, nullptr};
+    Row r = {Row::INT, apLabel, apValue, nullptr, aiMin, aiMax, apFormat, nullptr, nullptr};
     FindSection(apSection).kRows.push_back(r);
 }
 
 void AddBool(const char* apSection, const char* apLabel, bool* apValue)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    Row r = {Row::BOOL, apLabel, nullptr, apValue, 0, 0, nullptr, nullptr};
+    Row r = {Row::BOOL, apLabel, nullptr, apValue, 0, 0, nullptr, nullptr, nullptr};
+    FindSection(apSection).kRows.push_back(r);
+}
+
+void AddChoice(const char* apSection, const char* apLabel, int* apValue, const char* const* apNames, int aiCount)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    Row r = {Row::CHOICE, apLabel, apValue, nullptr, 0, aiCount, nullptr, nullptr, apNames};
     FindSection(apSection).kRows.push_back(r);
 }
 
 void AddText(const char* apSection, const char* (*apfnText)())
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    Row r = {Row::TEXT, "", nullptr, nullptr, 0, 0, nullptr, apfnText};
+    Row r = {Row::TEXT, "", nullptr, nullptr, 0, 0, nullptr, apfnText, nullptr};
     FindSection(apSection).kRows.push_back(r);
 }
 }  // namespace overlay
@@ -407,6 +418,7 @@ bool WantsInput() { return false; }
 void Frame(rhi::Device*) {}
 void AddInt(const char*, const char*, int*, int, int, const char*) {}
 void AddBool(const char*, const char*, bool*) {}
+void AddChoice(const char*, const char*, int*, const char* const*, int) {}
 void AddText(const char*, const char* (*)()) {}
 }
 

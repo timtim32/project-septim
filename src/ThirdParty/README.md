@@ -12,6 +12,7 @@ for reuse (set from `iRHIHeapKeepMB`).
 | shaderc/include | google/shaderc C API headers (the library is loaded at run time) | SDK 1.3.243 | Apache-2.0 |
 | sse2neon | DLTcollab/sse2neon: SSE intrinsics on NEON, for aarch64 builds (Havok's SSE paths) | v1.9.1 | MIT (notice at the top of sse2neon.h) |
 | imgui | ocornut/imgui (Dear ImGui), core files only, for the F10 debug overlay (RHI/DebugOverlay.cpp) | v1.91.9 | MIT (LICENSE.txt) |
+| smaa | iryoku/smaa: SMAA.hlsl, AreaTex.h, SearchTex.h for post AA (RHI/Vulkan/VkPost.cpp); SMAAShader.inc is generated from SMAA.hlsl by toolchain/tools/embed_smaa.py | commit 71c806a | MIT (LICENSE.txt) |
 
 Run-time pieces not in the repo: `shaderc_shared.dll` and, for debugging, the Khronos validation layer
 (`VK_LAYER_PATH=C:\VulkanSDK\1.3.243.0\Bin`).

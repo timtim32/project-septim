@@ -23,6 +23,8 @@ void Frame(rhi::Device* apDevice);
 // Rows of the panel, grouped under apSection headers in the order added. The pointers must stay valid.
 void AddInt(const char* apSection, const char* apLabel, int* apValue, int aiMin, int aiMax, const char* apFormat = "%d");
 void AddBool(const char* apSection, const char* apLabel, bool* apValue);
+// A drop-down of aiCount names; *apValue is the index.
+void AddChoice(const char* apSection, const char* apLabel, int* apValue, const char* const* apNames, int aiCount);
 // A line of text from apfnText(), redrawn every frame.
 void AddText(const char* apSection, const char* (*apfnText)());
 }

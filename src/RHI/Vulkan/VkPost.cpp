@@ -1,0 +1,481 @@
+// The final post stage (Device::ApplyPostProcess): full-screen passes over the back buffer after the game's
+// image-space effects and before the interface. The back buffer is copied to a scratch image, which the passes read.
+// Effects run in a fixed order here: anti-aliasing first (FXAA or SMAA).
+#include "RHI/Vulkan/VkDevice.h"
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+
+namespace rhi
+{
+const char* volatile g_pPostProcessStatus = "not run yet";
+
+namespace vk
+{
+
+enum PostShader : uint32_t
+{
+    POST_FXAA = 1,
+    POST_SMAA_EDGES,
+    POST_SMAA_WEIGHTS,
+    POST_SMAA_BLEND,
+};
+
+static const char kPostVs[] =
+    "#version 450\n"
+    "layout(location = 0) out vec2 vUV;\n"
+    "void main() {\n"
+    "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
+    "    vUV = p * 0.5 + 0.5;\n"
+    "    gl_Position = vec4(p, 0.0, 1.0);\n"
+    "}\n";
+
+// Bindings 0-2 sample linear, 3 point; push constants: rcpFrame.xy, frame size.zw, then per-pass values.
+static const char kPostCommon[] =
+    "#version 450\n"
+    "layout(set = 0, binding = 0) uniform sampler2D uTex0;\n"
+    "layout(set = 0, binding = 1) uniform sampler2D uTex1;\n"
+    "layout(set = 0, binding = 2) uniform sampler2D uTex2;\n"
+    "layout(set = 0, binding = 3) uniform sampler2D uTex3;\n"
+    "layout(push_constant) uniform PC { vec4 frame; vec4 a; vec4 b; vec4 c; } pc;\n"
+    "layout(location = 0) in vec2 vUV;\n"
+    "layout(location = 0) out vec4 outColor;\n";
+
+// FXAA 3.11 (Timothy Lottes, NVIDIA, public domain), PC quality path with the steps of preset 29.
+static const char kFxaa[] =
+    "float Luma(vec2 p) { return dot(textureLod(uTex0, p, 0.0).rgb, vec3(0.299, 0.587, 0.114)); }\n"
+    "#define LumaO(p, o) dot(textureLodOffset(uTex0, p, 0.0, o).rgb, vec3(0.299, 0.587, 0.114))\n"
+    "const float kSteps[8] = float[8](1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0);\n"
+    "void main() {\n"
+    "    const float subpix = 0.75, edgeThreshold = 0.166, edgeThresholdMin = 0.0833;\n"
+    "    vec2 rcp = pc.frame.xy;\n"
+    "    vec2 posM = vUV;\n"
+    "    vec4 rgbyM = textureLod(uTex0, posM, 0.0);\n"
+    "    float lumaM = dot(rgbyM.rgb, vec3(0.299, 0.587, 0.114));\n"
+    "    float lumaS = LumaO(posM, ivec2(0, 1)), lumaE = LumaO(posM, ivec2(1, 0));\n"
+    "    float lumaN = LumaO(posM, ivec2(0, -1)), lumaW = LumaO(posM, ivec2(-1, 0));\n"
+    "    float rangeMax = max(max(lumaN, lumaW), max(lumaE, max(lumaS, lumaM)));\n"
+    "    float rangeMin = min(min(lumaN, lumaW), min(lumaE, min(lumaS, lumaM)));\n"
+    "    float range = rangeMax - rangeMin;\n"
+    "    if (range < max(edgeThresholdMin, rangeMax * edgeThreshold)) { outColor = vec4(rgbyM.rgb, 1.0); return; }\n"
+    "    float lumaNW = LumaO(posM, ivec2(-1, -1)), lumaSE = LumaO(posM, ivec2(1, 1));\n"
+    "    float lumaNE = LumaO(posM, ivec2(1, -1)), lumaSW = LumaO(posM, ivec2(-1, 1));\n"
+    "    float lumaNS = lumaN + lumaS, lumaWE = lumaW + lumaE;\n"
+    "    float subpixRcpRange = 1.0 / range;\n"
+    "    float subpixNSWE = lumaNS + lumaWE;\n"
+    "    float edgeHorz1 = -2.0 * lumaM + lumaNS, edgeVert1 = -2.0 * lumaM + lumaWE;\n"
+    "    float lumaNESE = lumaNE + lumaSE, lumaNWNE = lumaNW + lumaNE;\n"
+    "    float edgeHorz2 = -2.0 * lumaE + lumaNESE, edgeVert2 = -2.0 * lumaN + lumaNWNE;\n"
+    "    float lumaNWSW = lumaNW + lumaSW, lumaSWSE = lumaSW + lumaSE;\n"
+    "    float edgeHorz4 = abs(edgeHorz1) * 2.0 + abs(edgeHorz2), edgeVert4 = abs(edgeVert1) * 2.0 + abs(edgeVert2);\n"
+    "    float edgeHorz3 = -2.0 * lumaW + lumaNWSW, edgeVert3 = -2.0 * lumaS + lumaSWSE;\n"
+    "    float edgeHorz = abs(edgeHorz3) + edgeHorz4, edgeVert = abs(edgeVert3) + edgeVert4;\n"
+    "    float subpixNWSWNESE = lumaNWSW + lumaNESE;\n"
+    "    float lengthSign = rcp.x;\n"
+    "    bool horzSpan = edgeHorz >= edgeVert;\n"
+    "    float subpixA = subpixNSWE * 2.0 + subpixNWSWNESE;\n"
+    "    if (!horzSpan) { lumaN = lumaW; lumaS = lumaE; }\n"
+    "    if (horzSpan) lengthSign = rcp.y;\n"
+    "    float subpixB = subpixA * (1.0 / 12.0) - lumaM;\n"
+    "    float gradientN = lumaN - lumaM, gradientS = lumaS - lumaM;\n"
+    "    float lumaNN = lumaN + lumaM, lumaSS = lumaS + lumaM;\n"
+    "    bool pairN = abs(gradientN) >= abs(gradientS);\n"
+    "    float gradient = max(abs(gradientN), abs(gradientS));\n"
+    "    if (pairN) lengthSign = -lengthSign;\n"
+    "    float subpixC = clamp(abs(subpixB) * subpixRcpRange, 0.0, 1.0);\n"
+    "    vec2 posB = posM;\n"
+    "    vec2 offNP = vec2(horzSpan ? rcp.x : 0.0, horzSpan ? 0.0 : rcp.y);\n"
+    "    if (!horzSpan) posB.x += lengthSign * 0.5;\n"
+    "    if (horzSpan) posB.y += lengthSign * 0.5;\n"
+    "    vec2 posN = posB - offNP * kSteps[0], posP = posB + offNP * kSteps[0];\n"
+    "    float subpixD = -2.0 * subpixC + 3.0;\n"
+    "    float lumaEndN = Luma(posN), lumaEndP = Luma(posP);\n"
+    "    float subpixE = subpixC * subpixC;\n"
+    "    if (!pairN) lumaNN = lumaSS;\n"
+    "    float gradientScaled = gradient * 0.25;\n"
+    "    float lumaMM = lumaM - lumaNN * 0.5;\n"
+    "    float subpixF = subpixD * subpixE;\n"
+    "    bool lumaMLTZero = lumaMM < 0.0;\n"
+    "    lumaEndN -= lumaNN * 0.5;\n"
+    "    lumaEndP -= lumaNN * 0.5;\n"
+    "    bool doneN = abs(lumaEndN) >= gradientScaled, doneP = abs(lumaEndP) >= gradientScaled;\n"
+    "    if (!doneN) posN -= offNP * kSteps[1];\n"
+    "    if (!doneP) posP += offNP * kSteps[1];\n"
+    "    for (int i = 2; i < 8 && !(doneN && doneP); i++) {\n"
+    "        if (!doneN) lumaEndN = Luma(posN) - lumaNN * 0.5;\n"
+    "        if (!doneP) lumaEndP = Luma(posP) - lumaNN * 0.5;\n"
+    "        doneN = abs(lumaEndN) >= gradientScaled;\n"
+    "        doneP = abs(lumaEndP) >= gradientScaled;\n"
+    "        if (!doneN) posN -= offNP * kSteps[i];\n"
+    "        if (!doneP) posP += offNP * kSteps[i];\n"
+    "    }\n"
+    "    float dstN = horzSpan ? posM.x - posN.x : posM.y - posN.y;\n"
+    "    float dstP = horzSpan ? posP.x - posM.x : posP.y - posM.y;\n"
+    "    bool goodSpanN = (lumaEndN < 0.0) != lumaMLTZero, goodSpanP = (lumaEndP < 0.0) != lumaMLTZero;\n"
+    "    float spanLengthRcp = 1.0 / (dstP + dstN);\n"
+    "    bool directionN = dstN < dstP;\n"
+    "    float dst = min(dstN, dstP);\n"
+    "    bool goodSpan = directionN ? goodSpanN : goodSpanP;\n"
+    "    float subpixG = subpixF * subpixF;\n"
+    "    float pixelOffset = dst * -spanLengthRcp + 0.5;\n"
+    "    float subpixH = subpixG * subpix;\n"
+    "    float pixelOffsetSubpix = max(goodSpan ? pixelOffset : 0.0, subpixH);\n"
+    "    if (!horzSpan) posM.x += pixelOffsetSubpix * lengthSign;\n"
+    "    if (horzSpan) posM.y += pixelOffsetSubpix * lengthSign;\n"
+    "    outColor = vec4(textureLod(uTex0, posM, 0.0).rgb, 1.0);\n"
+    "}\n";
+
+// SMAA 1x (Jorge Jimenez et al., MIT), from src/ThirdParty/smaa/SMAA.hlsl in its GLSL mode. The vertex shader
+// offsets are computed per pixel (they are affine in the texture coordinate). The area texture is A8L8 (R8G8 seen as
+// luminance and alpha), so its two channels are .r and .a; the search texture is sampled through binding 3 (point).
+static const char kSmaaPrefix[] =
+    "#define SMAA_GLSL_4 1\n"
+    "#define SMAA_PRESET_HIGH 1\n"
+    "#define SMAA_RT_METRICS pc.frame\n"
+    "#define SMAA_INCLUDE_VS 1\n"
+    "#define SMAA_INCLUDE_PS 1\n"
+    "#define SMAA_AREATEX_SELECT(sample) vec2(sample.r, sample.a)\n"
+    "#define SMAA_SEARCHTEX_SELECT(sample) sample.r\n";
+static const char kSmaaLibrary[] =
+#include "ThirdParty/smaa/SMAAShader.inc"
+    ;
+static const char kSmaaEdges[] =
+    "void main() {\n"
+    "    vec4 offset[3];\n"
+    "    SMAAEdgeDetectionVS(vUV, offset);\n"
+    "    outColor = vec4(SMAALumaEdgeDetectionPS(vUV, offset, uTex0), 0.0, 0.0);\n"
+    "}\n";
+static const char kSmaaWeights[] =
+    "void main() {\n"
+    "    vec2 pixcoord;\n"
+    "    vec4 offset[3];\n"
+    "    SMAABlendingWeightCalculationVS(vUV, pixcoord, offset);\n"
+    "    outColor = SMAABlendingWeightCalculationPS(vUV, pixcoord, offset, uTex0, uTex1, uTex3, vec4(0.0));\n"
+    "}\n";
+static const char kSmaaBlend[] =
+    "void main() {\n"
+    "    vec4 offset;\n"
+    "    SMAANeighborhoodBlendingVS(vUV, offset);\n"
+    "    outColor = vec4(SMAANeighborhoodBlendingPS(vUV, offset, uTex0, uTex1).rgb, 1.0);\n"
+    "}\n";
+
+static std::string PostShaderSource(uint32_t uiShader)
+{
+    switch (uiShader)
+    {
+    case POST_FXAA: return kFxaa;
+    case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
+    case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
+    case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
+    default: return std::string();
+    }
+}
+
+void VulkanDevice::DestroyPostPass()
+{
+    for (auto& e : m_kPostPipes)
+        vkDestroyPipeline(m_hDevice, e.second, 0);
+    m_kPostPipes.clear();
+    for (auto& e : m_kPostPS)
+        vkDestroyShaderModule(m_hDevice, e.second, 0);
+    m_kPostPS.clear();
+    if (m_hPostVS)
+        vkDestroyShaderModule(m_hDevice, m_hPostVS, 0);
+    m_hPostVS = VK_NULL_HANDLE;
+    if (m_hPostPipeLayout)
+        vkDestroyPipelineLayout(m_hDevice, m_hPostPipeLayout, 0);
+    m_hPostPipeLayout = VK_NULL_HANDLE;
+    if (m_hPostSetLayout)
+        vkDestroyDescriptorSetLayout(m_hDevice, m_hPostSetLayout, 0);
+    m_hPostSetLayout = VK_NULL_HANDLE;
+    if (m_hPostLinear)
+        vkDestroySampler(m_hDevice, m_hPostLinear, 0);
+    if (m_hPostPoint)
+        vkDestroySampler(m_hDevice, m_hPostPoint, 0);
+    m_hPostLinear = m_hPostPoint = VK_NULL_HANDLE;
+    GpuImage* apImg[3] = {&m_kPostScratch, &m_kSmaaEdges, &m_kSmaaWeights};
+    for (GpuImage* p : apImg)
+    {
+        DestroyImage(*p);
+        *p = GpuImage();
+    }
+}
+
+bool VulkanDevice::EnsurePostPass()
+{
+    if (m_hPostVS && m_hPostPipeLayout && m_hPostLinear && m_hPostPoint)
+        return true;
+    if (!m_hPostSetLayout)
+    {
+        VkDescriptorSetLayoutBinding akBind[4];
+        for (uint32_t i = 0; i < 4; i++)
+            akBind[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0};
+        VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+        kSet.bindingCount = 4;
+        kSet.pBindings = akBind;
+        if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hPostSetLayout) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hPostPipeLayout)
+    {
+        VkPushConstantRange kRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16 * sizeof(float)};
+        VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        kLayout.setLayoutCount = 1;
+        kLayout.pSetLayouts = &m_hPostSetLayout;
+        kLayout.pushConstantRangeCount = 1;
+        kLayout.pPushConstantRanges = &kRange;
+        if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hPostPipeLayout) != VK_SUCCESS)
+            return false;
+    }
+    VkSampler* aphSamp[2] = {&m_hPostLinear, &m_hPostPoint};
+    for (int i = 0; i < 2; i++)
+    {
+        if (*aphSamp[i])
+            continue;
+        VkSamplerCreateInfo kSamp = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        kSamp.magFilter = kSamp.minFilter = i == 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        kSamp.addressModeU = kSamp.addressModeV = kSamp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(m_hDevice, &kSamp, 0, aphSamp[i]) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hPostVS)
+    {
+        ShaderModule kMod;
+        if (!CompileModule(kPostVs, false, "post_vs", kMod, false))
+            return false;
+        m_hPostVS = kMod.module;
+    }
+    return true;
+}
+
+VkPipeline VulkanDevice::PostPipeline(uint32_t uiShader, VkFormat eFormat)
+{
+    uint64_t uiKey = ((uint64_t)uiShader << 32) | (uint32_t)eFormat;
+    for (auto& e : m_kPostPipes)
+        if (e.first == uiKey)
+            return e.second;
+    VkShaderModule hPS = VK_NULL_HANDLE;
+    for (auto& e : m_kPostPS)
+        if (e.first == uiShader)
+            hPS = e.second;
+    if (!hPS)
+    {
+        std::string kBody = PostShaderSource(uiShader);
+        ShaderModule kMod;
+        if (kBody.empty() || !CompileModule(std::string(kPostCommon) + kBody, true, "post_ps", kMod, false))
+            return VK_NULL_HANDLE;
+        hPS = kMod.module;
+        m_kPostPS.push_back(std::make_pair((uint64_t)uiShader, hPS));
+    }
+    VkPipelineShaderStageCreateInfo akStages[2] = {
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, m_hPostVS, "main"},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_FRAGMENT_BIT, hPS, "main"},
+    };
+    VkPipelineVertexInputStateCreateInfo kVi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo kIa = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    kIa.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo kVp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    kVp.viewportCount = kVp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo kRs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    kRs.polygonMode = VK_POLYGON_MODE_FILL;
+    kRs.cullMode = VK_CULL_MODE_NONE;
+    kRs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    kRs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo kMs = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    kMs.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo kDs = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    VkPipelineColorBlendAttachmentState kAtt = {};
+    kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                          VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo kCb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    kCb.attachmentCount = 1;
+    kCb.pAttachments = &kAtt;
+    static const VkDynamicState akDyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo kDyn = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    kDyn.dynamicStateCount = 2;
+    kDyn.pDynamicStates = akDyn;
+    VkPipelineRenderingCreateInfo kRend = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    kRend.colorAttachmentCount = 1;
+    kRend.pColorAttachmentFormats = &eFormat;
+    VkGraphicsPipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    kInfo.pNext = &kRend;
+    kInfo.stageCount = 2;
+    kInfo.pStages = akStages;
+    kInfo.pVertexInputState = &kVi;
+    kInfo.pInputAssemblyState = &kIa;
+    kInfo.pViewportState = &kVp;
+    kInfo.pRasterizationState = &kRs;
+    kInfo.pMultisampleState = &kMs;
+    kInfo.pDepthStencilState = &kDs;
+    kInfo.pColorBlendState = &kCb;
+    kInfo.pDynamicState = &kDyn;
+    kInfo.layout = m_hPostPipeLayout;
+    VkPipeline hPipe = VK_NULL_HANDLE;
+    if (vkCreateGraphicsPipelines(m_hDevice, m_hPipelineCache, 1, &kInfo, 0, &hPipe) != VK_SUCCESS)
+        return VK_NULL_HANDLE;
+    m_kPostPipes.push_back(std::make_pair(uiKey, hPipe));
+    return hPipe;
+}
+
+bool VulkanDevice::EnsurePostImage(GpuImage& r, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName)
+{
+    if (r.image && r.width == uiWidth && r.height == uiHeight && r.format == eFormat)
+        return true;
+    DestroyImage(r);
+    r = GpuImage();
+    VkImageCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    kInfo.imageType = VK_IMAGE_TYPE_2D;
+    kInfo.format = eFormat;
+    kInfo.extent = {uiWidth, uiHeight, 1};
+    kInfo.mipLevels = kInfo.arrayLayers = 1;
+    kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    kInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    kInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    VmaAllocationCreateInfo kAlloc = {};
+    kAlloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    if (vmaCreateImage(m_hAllocator, &kInfo, &kAlloc, &r.image, &r.alloc, 0) != VK_SUCCESS)
+    {
+        r = GpuImage();
+        return false;
+    }
+    r.format = kInfo.format;
+    r.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    r.width = uiWidth;
+    r.height = uiHeight;
+    r.usage = kInfo.usage;
+    r.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    r.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    r.sampledView = CreateView(r, VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1, false, 0);
+    NameObject(VK_OBJECT_TYPE_IMAGE, (uint64_t)r.image, pName);
+    return r.sampledView != VK_NULL_HANDLE;
+}
+
+// One full-screen triangle into kTarget, sampling phInputs (all in SHADER_READ_ONLY layout) at bindings 0.., the
+// fourth binding through the point sampler.
+void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
+                            const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear)
+{
+    Transition(hCmd, kTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    kTarget.lastUse = kTarget.lastMainUse = m_uiSerial;
+    VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    kAtt.imageView = hTargetView;
+    kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    kAtt.loadOp = bClear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    kAtt.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+    kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRect2D kArea = {{0, 0}, {kTarget.width, kTarget.height}};
+    VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+    kPass.renderArea = kArea;
+    kPass.layerCount = 1;
+    kPass.colorAttachmentCount = 1;
+    kPass.pColorAttachments = &kAtt;
+    vkCmdBeginRendering(hCmd, &kPass);
+    vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hPipe);
+    VkViewport vp = {0.0f, 0.0f, (float)kTarget.width, (float)kTarget.height, 0.0f, 1.0f};
+    vkCmdSetViewport(hCmd, 0, 1, &vp);
+    vkCmdSetScissor(hCmd, 0, 1, &kArea);
+    VkDescriptorImageInfo akImg[4];
+    VkWriteDescriptorSet akWrites[4];
+    for (uint32_t i = 0; i < uiInputs && i < 4; i++)
+    {
+        akImg[i] = {i == 3 ? m_hPostPoint : m_hPostLinear, phInputs[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        akWrites[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        akWrites[i].dstBinding = i;
+        akWrites[i].descriptorCount = 1;
+        akWrites[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        akWrites[i].pImageInfo = &akImg[i];
+    }
+    vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPostPipeLayout, 0, std::min(uiInputs, 4u),
+                              akWrites);
+    vkCmdPushConstants(hCmd, m_hPostPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16 * sizeof(float), pfPush);
+    vkCmdDraw(hCmd, 3, 1, 0, 0);
+    vkCmdEndRendering(hCmd);
+}
+
+void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pSmaaArea, TexStorage* pSmaaSearch)
+{
+    if (m_bPostFailed || !m_pBackBuffer || !m_pBackBuffer->m_pStorage->hasImage)
+        return;
+    GpuImage& kBack = m_pBackBuffer->m_pStorage->img;
+    if (kBack.samples != 1 || !kBack.sampledView)
+    {
+        g_pPostProcessStatus = "skipped: multisampled back buffer (MSAA already smooths edges)";
+        return;
+    }
+    bool bSmaa = k.iAAMode == 2;
+    if (bSmaa && (!pSmaaArea || !pSmaaArea->hasImage || !pSmaaArea->img.sampledView || !pSmaaSearch ||
+                  !pSmaaSearch->hasImage || !pSmaaSearch->img.sampledView))
+    {
+        g_pPostProcessStatus = "skipped: SMAA lookup textures missing";
+        return;
+    }
+    EndRendering();
+    VkCommandBuffer hCmd = MainCmd();
+    uint32_t w = kBack.width, h = kBack.height;
+    bool bOk = EnsurePostPass() && EnsurePostImage(m_kPostScratch, w, h, kBack.format, "PostScratch");
+    VkPipeline hFxaa = VK_NULL_HANDLE, hEdges = VK_NULL_HANDLE, hWeights = VK_NULL_HANDLE, hBlend = VK_NULL_HANDLE;
+    if (bOk && !bSmaa)
+        bOk = (hFxaa = PostPipeline(POST_FXAA, kBack.format)) != VK_NULL_HANDLE;
+    if (bOk && bSmaa)
+        bOk = EnsurePostImage(m_kSmaaEdges, w, h, VK_FORMAT_R8G8_UNORM, "SMAAEdges") &&
+              EnsurePostImage(m_kSmaaWeights, w, h, VK_FORMAT_R8G8B8A8_UNORM, "SMAAWeights") &&
+              (hEdges = PostPipeline(POST_SMAA_EDGES, VK_FORMAT_R8G8_UNORM)) &&
+              (hWeights = PostPipeline(POST_SMAA_WEIGHTS, VK_FORMAT_R8G8B8A8_UNORM)) &&
+              (hBlend = PostPipeline(POST_SMAA_BLEND, kBack.format));
+    if (!bOk)
+    {
+        m_bPostFailed = true;
+        Log("Vulkan: post process stage unavailable (pipeline or image creation failed)");
+        g_pPostProcessStatus = "failed: pipeline or image creation (see log)";
+        return;
+    }
+
+    // The frame so far into the scratch image, which the passes read.
+    GpuImage& kScratch = m_kPostScratch;
+    Transition(hCmd, kBack, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    Transition(hCmd, kScratch, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageCopy kCopy = {};
+    kCopy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    kCopy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    kCopy.extent = {w, h, 1};
+    vkCmdCopyImage(hCmd, kBack.image, kBack.layout, kScratch.image, kScratch.layout, 1, &kCopy);
+    Transition(hCmd, kScratch, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    kScratch.lastUse = kScratch.lastMainUse = m_uiSerial;
+
+    float afPush[16] = {1.0f / w, 1.0f / h, (float)w, (float)h};
+    if (!bSmaa)
+    {
+        PostDraw(hCmd, kBack, m_pBackBuffer->AttachmentView(), hFxaa, &kScratch.sampledView, 1, afPush);
+        g_pPostProcessStatus = "FXAA";
+    }
+    else
+    {
+        TexStorage* apLut[2] = {pSmaaArea, pSmaaSearch};
+        for (TexStorage* p : apLut)
+        {
+            Transition(hCmd, p->img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            p->img.lastUse = p->img.lastMainUse = m_uiSerial;
+        }
+        PostDraw(hCmd, m_kSmaaEdges, m_kSmaaEdges.sampledView, hEdges, &kScratch.sampledView, 1, afPush, true);
+        Transition(hCmd, m_kSmaaEdges, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkImageView ahWeightIn[4] = {m_kSmaaEdges.sampledView, pSmaaArea->img.sampledView, pSmaaArea->img.sampledView,
+                                     pSmaaSearch->img.sampledView};
+        PostDraw(hCmd, m_kSmaaWeights, m_kSmaaWeights.sampledView, hWeights, ahWeightIn, 4, afPush, true);
+        Transition(hCmd, m_kSmaaWeights, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkImageView ahBlendIn[2] = {kScratch.sampledView, m_kSmaaWeights.sampledView};
+        PostDraw(hCmd, kBack, m_pBackBuffer->AttachmentView(), hBlend, ahBlendIn, 2, afPush);
+        g_pPostProcessStatus = "SMAA";
+    }
+
+    // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
+    m_hBoundPipeline = VK_NULL_HANDLE;
+    m_bDynValid = m_bPushValid = m_bVBValid = false;
+    m_hBoundUboBuffer = VK_NULL_HANDLE;
+    m_hBoundIB = VK_NULL_HANDLE;
+    m_bDynDirty = m_bKeyStateDirty = true;
+}
+
+}  // namespace vk
+}  // namespace rhi

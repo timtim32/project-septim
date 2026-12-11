@@ -3067,6 +3067,32 @@ SettingT<INISettingCollection> iSSAOStrength("iSSAOStrength:Display", 200);     
 SettingT<INISettingCollection> iSSAORadius("iSSAORadius:Display", 28);             // world units
 SettingT<INISettingCollection> iSSAOFadeDistance("iSSAOFadeDistance:Display", 14000);  // gone past this depth
 SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);            // show the occlusion only
+// Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
+SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
+
+static const char* PostProcessStatus()
+{
+    return rhi::g_pPostProcessStatus;
+}
+
+// The post stage over the finished world image in the back buffer; registers its overlay rows on first use.
+static void ApplyPostProcess()
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Post processing";
+        static const char* const kapAA[] = {"Off", "FXAA", "SMAA"};
+        overlay::AddChoice(kSection, "Anti-aliasing", &iPostAA.uValue.i, kapAA, 3);
+        overlay::AddText(kSection, PostProcessStatus);
+    }
+    if (!rhi::g_pActiveDevice)
+        return;
+    rhi::PostProcessParams kParams;
+    kParams.iAAMode = iPostAA.uValue.i < 0 ? 0 : iPostAA.uValue.i > 2 ? 2 : iPostAA.uValue.i;
+    rhi::g_pActiveDevice->ApplyPostProcess(kParams);
+}
 
 // Over the world as drawn so far, with the world camera's projection (the first person pass clears the depth next).
 static const char* AmbientOcclusionStatus()
@@ -3346,6 +3372,10 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             MainRenderPass_CopyBackBuffer(((NiD3DRenderer*)NiRenderer::GetRenderer()), apDestination);
 #endif
     }
+#ifdef TES4_PTR64
+    if (!apDestination)   // the world view in the back buffer, not a capture into a texture
+        ApplyPostProcess();
+#endif
     if (rhi::g_pActiveDevice)
         rhi::g_pActiveDevice->EndEvent();
     if (pTarget)

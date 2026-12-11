@@ -649,6 +649,7 @@ public:
     void W_EndEvent();
     void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
+    void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch);
 
     // ---- backend internals (VkDevice.cpp, VkResources.cpp, VkDraw.cpp)
     DeviceMutex m_kMutex;
@@ -923,6 +924,23 @@ public:
     VkPipeline OverlayPipeline(VkFormat eFormat, uint32_t uiSamples);
     void RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hView);
     void DestroyOverlayPass();
+    // Final post stage (VkPost.cpp): passes over the back buffer through a scratch copy.
+    VkDescriptorSetLayout m_hPostSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hPostPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hPostVS = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkShaderModule>> m_kPostPS;    // by PostShader
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kPostPipes;     // (PostShader << 32 | format)
+    VkSampler m_hPostLinear = VK_NULL_HANDLE, m_hPostPoint = VK_NULL_HANDLE;
+    GpuImage m_kPostScratch, m_kSmaaEdges, m_kSmaaWeights;
+    Texture* m_pSmaaArea = nullptr;     // front end: SMAA lookup textures, created on first use
+    Texture* m_pSmaaSearch = nullptr;
+    bool m_bPostFailed = false;
+    bool EnsurePostPass();
+    VkPipeline PostPipeline(uint32_t uiShader, VkFormat eFormat);
+    bool EnsurePostImage(GpuImage& kImg, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName);
+    void PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
+                  const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false);
+    void DestroyPostPass();
     bool CreateSwapchain();
     void DestroySwapchain();
     bool CreateBackBuffer(std::string& error);
@@ -1126,6 +1144,7 @@ public:
     void EndEvent() override;
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
+    void ApplyPostProcess(const PostProcessParams& kParams) override;
     enum { kProfCategories = 5, kProfQueries = 256 };  // water, offscreen, scene, post, other
     struct ProfCounters
     {

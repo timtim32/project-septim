@@ -36,6 +36,7 @@ enum Backend
 
 class Device;
 struct AmbientOcclusionParams;
+struct PostProcessParams;
 
 class Unknown
 {
@@ -290,6 +291,8 @@ public:
     // Screen-space ambient occlusion over the bound render target, from the bound depth buffer, inside the current
     // viewport. A no-op on backends without it.
     virtual void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) { (void)kParams; }
+    // The final post stage over the back buffer: after the image-space effects, before the interface.
+    virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
 
     // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
     // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
@@ -312,6 +315,15 @@ struct OverlayFrame
 {
     UINT commandCount, vertexCount, indexCount;
 };
+
+// The final post stage's settings; every effect off means no work.
+struct PostProcessParams
+{
+    int iAAMode;   // 0 off, 1 FXAA, 2 SMAA
+};
+
+// What the last post stage did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pPostProcessStatus;
 
 // What the last ambient occlusion pass did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pAmbientOcclusionStatus;

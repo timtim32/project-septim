@@ -7,6 +7,8 @@
 // [Display] iRHIWorkerThreads=0 executes every command inline on the calling thread (no worker).
 #include "RHI/Vulkan/VkDevice.h"
 #include "RHI/DebugOverlay.h"
+#include "ThirdParty/smaa/AreaTex.h"
+#include "ThirdParty/smaa/SearchTex.h"
 #include <chrono>
 #include "RHI/Vulkan/VkPlatform.h"
 
@@ -874,6 +876,45 @@ void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
 {
     AmbientOcclusionParams k = kParams;
     Emit([this, k]() { W_ApplyAmbientOcclusion(k); });
+}
+
+void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
+{
+    if (kParams.iAAMode <= 0)
+    {
+        g_pPostProcessStatus = "off";
+        return;
+    }
+    // SMAA's area and search lookup textures, uploaded once as ordinary managed textures.
+    if (kParams.iAAMode == 2 && !m_pSmaaArea)
+    {
+        struct Lut
+        {
+            Texture** pp;
+            UINT w, h, bpp;
+            D3DFORMAT fmt;
+            const unsigned char* bytes;
+        } akLut[2] = {{&m_pSmaaArea, AREATEX_WIDTH, AREATEX_HEIGHT, 2, D3DFMT_A8L8, areaTexBytes},
+                      {&m_pSmaaSearch, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, 1, D3DFMT_L8, searchTexBytes}};
+        for (Lut& l : akLut)
+        {
+            Texture* pTex = nullptr;
+            D3DLOCKED_RECT kRect;
+            if (FAILED(CreateTexture(l.w, l.h, 1, 0, l.fmt, D3DPOOL_MANAGED, &pTex, 0)) || !pTex)
+                continue;
+            if (SUCCEEDED(pTex->LockRect(0, &kRect, 0, 0)))
+            {
+                for (UINT y = 0; y < l.h; y++)
+                    memcpy((uint8_t*)kRect.pBits + (size_t)y * kRect.Pitch, l.bytes + (size_t)y * l.w * l.bpp, l.w * l.bpp);
+                pTex->UnlockRect(0);
+            }
+            *l.pp = pTex;
+        }
+    }
+    TexStorage* pArea = m_pSmaaArea ? &static_cast<VkTextureObj*>(m_pSmaaArea)->s : nullptr;
+    TexStorage* pSearch = m_pSmaaSearch ? &static_cast<VkTextureObj*>(m_pSmaaSearch)->s : nullptr;
+    PostProcessParams k = kParams;
+    Emit([this, k, pArea, pSearch]() { W_ApplyPostProcess(k, pArea, pSearch); });
 }
 
 void VulkanDevice::DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes)
