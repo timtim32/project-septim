@@ -154,7 +154,7 @@ def collect(selected, file_filter):
 
 # The render hardware interface (src\RHI) and its backends are not in the VS2005 projects (the Vulkan backend
 # needs a modern compiler): they build as project "RHI" with the Oblivion project's settings plus C++17 and the
-# vendored Vulkan headers, volk and VMA.
+# vendored Vulkan headers, volk and VMA, and Dear ImGui for the debug overlay (RHI\DebugOverlay.cpp).
 RHI_DIR = os.path.join(ROOT, 'src', 'RHI')
 THIRD_PARTY = os.path.join(ROOT, 'src', 'ThirdParty')
 
@@ -166,6 +166,8 @@ def rhi_units(flags_base, inc, file_filter):
     for d, _, fs in os.walk(RHI_DIR):
         srcs += [os.path.join(d, f) for f in fs if f.endswith(('.cpp', '.c'))]
     srcs.append(os.path.join(THIRD_PARTY, 'volk', 'volk.c'))
+    srcs += [os.path.join(THIRD_PARTY, 'imgui', f) for f in ('imgui.cpp', 'imgui_draw.cpp', 'imgui_tables.cpp',
+                                                             'imgui_widgets.cpp')]   # as CMakeLists.txt
     res = []
     for src in sorted(srcs):
         if file_filter and file_filter.lower() not in src.lower():

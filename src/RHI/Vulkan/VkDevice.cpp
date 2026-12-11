@@ -5,7 +5,30 @@
 #include "RHI/Vulkan/VkBaseline.h"
 #include "RHI/Vulkan/VkPlatform.h"
 
-#include <vulkan/vulkan_beta.h>  // VK_KHR_portability_subset
+// VK_KHR_portability_subset (MoltenVK) lives in the provisional header. Vulkan headers from December 2026 on may drop
+// it from there; the device still reports the extension, so fall back to local copies of its two structs (layout from
+// the registry). VK_RHI_TEST_NO_BETA_HEADER builds the fallback on purpose.
+#if !defined(VK_RHI_TEST_NO_BETA_HEADER) && __has_include(<vulkan/vulkan_beta.h>)
+#include <vulkan/vulkan_beta.h>
+#endif
+#ifndef VK_KHR_portability_subset
+#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"
+struct VkPhysicalDevicePortabilitySubsetFeaturesKHR
+{
+    VkStructureType sType;
+    void* pNext;
+    VkBool32 constantAlphaColorBlendFactors, events, imageViewFormatReinterpretation, imageViewFormatSwizzle,
+        imageView2DOn3DImage, multisampleArrayImage, mutableComparisonSamplers, pointPolygons, samplerMipLodBias,
+        separateStencilMaskRef, shaderSampleRateInterpolationFunctions, tessellationIsolines, tessellationPointMode,
+        triangleFans, vertexAttributeAccessBeyondStride;
+};
+struct VkPhysicalDevicePortabilitySubsetPropertiesKHR
+{
+    VkStructureType sType;
+    void* pNext;
+    uint32_t minVertexInputBindingStrideAlignment;
+};
+#endif
 #include <psapi.h>
 
 #include <stdio.h>
@@ -1878,6 +1901,8 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     VkCommandBuffer hCmd = MainCmd();
     GpuImage& kBackMS = m_pBackBuffer->m_pStorage->img;
     kBackMS.lastUse = kBackMS.lastMainUse = m_uiSerial;
+    if (!m_kOverlayFrame.empty())
+        RenderOverlay(hCmd, kBackMS, m_pBackBuffer->AttachmentView());
     GpuImage& kBack = kBackMS.samples > 1 ? *ResolveForRead(hCmd, kBackMS) : kBackMS;
     VkImage hSwap = m_kSwapImages[uiImage];
     // Keep the back buffer's aspect: scale to fit and clear the bars.

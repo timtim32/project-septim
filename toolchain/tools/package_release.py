@@ -212,6 +212,7 @@ def main():
             else:
                 copy(f, os.path.join(stage, leaf))
         shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
+        shutil.copytree(os.path.join(TC, 'luts'), os.path.join(stage, 'Data', 'LUTs'))   # color grading looks
         open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
             HOW_TO[family].format(version=a.version, platform=a.platform))
 

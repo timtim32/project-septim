@@ -647,6 +647,10 @@ public:
     HRESULT W_Reset(D3DPRESENT_PARAMETERS* pPresentationParameters);
     void W_BeginEvent(const char* pName);
     void W_EndEvent();
+    void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
+    void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
+    void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
+                            TexStorage* pLut);
 
     // ---- backend internals (VkDevice.cpp, VkResources.cpp, VkDraw.cpp)
     DeviceMutex m_kMutex;
@@ -894,6 +898,56 @@ public:
     void W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity);
     bool EnsureGammaPass();
     void DestroyGammaPass();
+    // Screen-space ambient occlusion (VkSSAO.cpp): occlusion, two blur passes, then a multiply over the target.
+    VkDescriptorSetLayout m_hAOSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hAOPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hAOVS = VK_NULL_HANDLE, m_hAOPS = VK_NULL_HANDLE, m_hAOBlurPS = VK_NULL_HANDLE,
+                   m_hAOCompositePS = VK_NULL_HANDLE;
+    VkPipeline m_hAOPipeline = VK_NULL_HANDLE, m_hAOBlurPipeline = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kAOComposite;   // (target format << 1 | debug) -> pipeline
+    VkSampler m_hAOSampler = VK_NULL_HANDLE;
+    GpuImage m_akAOImage[2];
+    bool m_bAOFailed = false;
+    bool EnsureAOPass();
+    VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply);
+    bool EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight);
+    void DestroyAOPass();
+    // Debug overlay (VkOverlay.cpp): the frame DrawOverlay queued, drawn over the back buffer at Present.
+    VkDescriptorSetLayout m_hOvSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hOvPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hOvVS = VK_NULL_HANDLE, m_hOvPS = VK_NULL_HANDLE;
+    VkSampler m_hOvSampler = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kOvPipelines;   // (format << 8 | samples)
+    std::vector<uint8_t> m_kOverlayFrame;
+    TexStorage* m_pOverlayFont = nullptr;
+    bool m_bOvFailed = false;
+    bool EnsureOverlayPass();
+    VkPipeline OverlayPipeline(VkFormat eFormat, uint32_t uiSamples);
+    void RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hView);
+    void DestroyOverlayPass();
+    // Final post stage (VkPost.cpp): passes over the back buffer through a scratch copy.
+    VkDescriptorSetLayout m_hPostSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hPostPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hPostVS = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkShaderModule>> m_kPostPS;    // by PostShader
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kPostPipes;     // (PostShader << 32 | format)
+    VkSampler m_hPostLinear = VK_NULL_HANDLE, m_hPostPoint = VK_NULL_HANDLE;
+    GpuImage m_kPostScratch, m_kPostScratch2, m_kSmaaEdges, m_kSmaaWeights;
+    Texture* m_pSmaaArea = nullptr;     // front end: SMAA lookup textures, created on first use
+    Texture* m_pSmaaSearch = nullptr;
+    Texture* m_pColorLut = nullptr;     // front end: the grading LUT strip of m_uiColorLutVersion
+    unsigned m_uiColorLutVersion = 0;
+    bool m_bPostFailed = false;
+    bool EnsurePostPass();
+    VkPipeline PostPipeline(uint32_t uiShader, VkFormat eFormat, uint32_t uiSamples = 1);
+    void W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& kParams);
+    void W_ApplyBloom(TexStorage* pBright, const BloomParams& kParams);
+    static const uint32_t kBloomLevels = 6;
+    GpuImage m_akBloomDown[kBloomLevels + 1], m_akBloomUp[kBloomLevels];   // [0] = thresholded copy of the input
+    bool EnsurePostImage(GpuImage& kImg, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName);
+    void PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
+                  const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false);
+    void DestroyPostPass();
     bool CreateSwapchain();
     void DestroySwapchain();
     bool CreateBackBuffer(std::string& error);
@@ -1095,7 +1149,28 @@ public:
     // ---- events, debug labels and the frame profiler (VkProfile.cpp)
     void BeginEvent(const char* pName) override;
     void EndEvent() override;
-    enum { kProfCategories = 5, kProfQueries = 256 };  // water, offscreen, scene, post, other
+    void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
+    void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
+    void ApplyPostProcess(const PostProcessParams& kParams) override;
+    void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
+    void ApplyBloom(Texture* pBright, const BloomParams& kParams) override;
+    // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
+    // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
+    enum { kProfCategories = 9, kProfOther = 4, kProfQueries = 256 };
+    struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
+    {
+        VulkanDevice* d;
+        ProfEffectScope(VulkanDevice* p, const char* pName) : d(p->m_bProfile ? p : nullptr)
+        {
+            if (d)
+                d->W_BeginEvent(pName);
+        }
+        ~ProfEffectScope()
+        {
+            if (d)
+                d->W_EndEvent();
+        }
+    };
     struct ProfCounters
     {
         uint32_t draws, pipelineBinds, pipelinesCreated, shadersCompiled, samplerPushes, uboBinds, readbacks;
@@ -1114,7 +1189,7 @@ public:
     bool m_bSubmittingFrame = false;  // the submit Present makes (ends the profiled frame)
     bool m_bLabels = false;
     std::vector<std::string> m_kEventStack;
-    int m_iCategory = 4;
+    int m_iCategory = kProfOther;
     struct SlotProfile
     {
         VkQueryPool pool = VK_NULL_HANDLE;

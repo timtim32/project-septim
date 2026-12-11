@@ -35,6 +35,10 @@ enum Backend
 };
 
 class Device;
+struct AmbientOcclusionParams;
+struct PostProcessParams;
+struct TonemapParams;
+struct BloomParams;
 
 class Unknown
 {
@@ -285,6 +289,91 @@ public:
     // Named GPU work ranges (D3DPERF events / Vulkan debug labels and profiler passes). Nestable.
     virtual void BeginEvent(const char* pName) { (void)pName; }
     virtual void EndEvent() {}
+
+    // Screen-space ambient occlusion over the bound render target, from the bound depth buffer, inside the current
+    // viewport. A no-op on backends without it.
+    virtual void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) { (void)kParams; }
+    // The final post stage over the back buffer: after the image-space effects, before the interface.
+    virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
+    // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
+    // through a filmic curve into the current render target and viewport (HDRShader, tonemap modes 1 and 2).
+    virtual void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) { (void)pHdr; (void)kParams; }
+    // Replaces the HDR blur stages: pBright (the game's bright pass, also the current render target) becomes a wide
+    // mip-chain glow of itself (HDRShader, bloom mode 1).
+    virtual void ApplyBloom(Texture* pBright, const BloomParams& kParams) { (void)pBright; (void)kParams; }
+
+    // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
+    // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
+    virtual void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) { (void)pFont, (void)pFrame, (void)uiBytes; }
+};
+
+// DrawOverlay's blob: the header, commandCount commands, vertexCount vertices, indexCount 16-bit indices, in pixels of
+// the back buffer. A vertex is Dear ImGui's ImDrawVert.
+struct OverlayVertex
+{
+    float x, y, u, v;
+    DWORD color;   // RGBA, R in the low byte
+};
+struct OverlayCommand
+{
+    float clip[4];   // x0, y0, x1, y1
+    UINT indexOffset, indexCount, vertexOffset;
+};
+struct OverlayFrame
+{
+    UINT commandCount, vertexCount, indexCount;
+};
+
+// The final post stage's settings; every effect off means no work.
+struct PostProcessParams
+{
+    int iAAMode;      // 0 off, 1 FXAA, 2 SMAA
+    float fSharpen;   // contrast-adaptive sharpening 0..1, 0 off; runs after AA
+    // Color grading between AA and sharpening; off when bGrade is false. afGrade: contrast, saturation (1 neutral),
+    // vibrance, temperature, tint (-1..1, 0 neutral), lift (0 neutral), gamma, gain (1 neutral).
+    bool bGrade;
+    float afGrade[8];
+    // Optional LUT strip in RGBA8 rows, iLutSize^2 wide and iLutSize high (ReShade layout); re-uploaded when
+    // uiLutVersion changes; null for none.
+    const unsigned char* pLutRGBA;
+    int iLutSize;
+    unsigned uiLutVersion;
+    float fLutAmount;   // 0..1
+    // Lens effects, last in the stage; all 0 skips the pass. Each 0..1; the vignette radius 0..1 moves its start.
+    float fVignette, fVignetteRadius, fGrain, fChromatic;
+};
+
+// What the last post stage did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pPostProcessStatus;
+
+struct TonemapParams
+{
+    int iMode;          // 1 ACES (Narkowicz fit), 2 AgX (default look)
+    float fExposure;    // linear multiplier (2^stops)
+    float fWhite;       // the game's HDR value (1 = its old clip point) that maps to white, 2-6
+};
+extern const char* volatile g_pTonemapStatus;
+
+struct BloomParams
+{
+    float fIntensity;   // multiplier on the glow, 1 = the energy of the bright pass
+    float fThreshold;   // extra soft-knee threshold on top of the game's bright pass, 0 = none
+    float fScatter;     // 0..1, how much each level takes from the wider one below it (larger = wider glow)
+};
+extern const char* volatile g_pBloomStatus;
+
+// What the last ambient occlusion pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pAmbientOcclusionStatus;
+
+// The camera's D3D projection (row vectors: clip = view * P) and the effect's settings, in world units.
+struct AmbientOcclusionParams
+{
+    float fP00, fP11, fP20, fP21, fP22, fP32;
+    float fRadius;       // sample radius
+    float fIntensity;    // 1 = default strength
+    float fFadeStart;    // view depth where the effect starts to fade out
+    float fFadeEnd;      // view depth past which it is gone
+    bool bDebug;         // write the occlusion itself instead of darkening the scene
 };
 
 // The device the renderer created (for engine code that marks passes without access to the renderer).

@@ -1,0 +1,35 @@
+# Spec Delta
+
+## Purpose
+
+Blurs parts of the world image by their distance from a focus distance, for distant blur and dialogue focus.
+
+## ADDED Requirements
+
+### Requirement: Distant blur
+In mode 1 or 2, world pixels SHALL blur progressively beyond the focus distance plus the transition, and pixels nearer than the focus distance SHALL stay sharp.
+
+#### Scenario: Lake view
+- **WHEN** mode 1 is on and the camera looks over Lake Rumare
+- **THEN** distant hills are soft and nearby walls are sharp
+
+### Requirement: Dialogue focus
+In mode 2, while a dialogue or barter menu is open, focus SHALL move to the speaker's distance so the speaker is sharp and the background blurs, and return when the menu closes.
+
+#### Scenario: Merchant
+- **WHEN** the player talks to a merchant with mode 2
+- **THEN** the merchant is sharp and the shop behind blurs
+
+### Requirement: First person sharp
+Pixels of the first-person view (weapon, hands) SHALL never be blurred.
+
+#### Scenario: Weapon drawn
+- **WHEN** depth of field is on and a weapon is drawn
+- **THEN** the weapon is as sharp as with depth of field off
+
+### Requirement: Settings
+Mode (0 off), strength, focus distance and transition SHALL be live and persist; mode 0 SHALL cost no GPU work, including no depth pyramid request when no other effect needs it.
+
+#### Scenario: Off
+- **WHEN** iDOF is 0
+- **THEN** no depth of field pass and no depth pyramid request for it are recorded

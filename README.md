@@ -19,6 +19,8 @@ included.
 - No frame cap, stable physics at any frame rate.
 - Video settings apply live, with resolution scale, adaptive resolution and UI scale.
 - HDR and anti-aliasing together.
+- Screen-space ambient occlusion, FXAA/SMAA, color grading with LUTs, CAS sharpening and lens effects (vignette,
+  film grain, chromatic aberration), with an F10 overlay to tune render effects live.
 - Controller support in every menu, with an on-screen keyboard and Xbox, PlayStation, Switch or Steam Deck button prompts.
 - OBSE script mods work without OBSE. OBSE plugins (.dll) won't load because they patch the original 32-bit exe.
   I'll look to port over the most popular plugins' features.
@@ -110,7 +112,9 @@ all of these.
 
 ## Settings
 
-Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:
+Most settings change in-game, in the Video and Controls menus. F10 (or Cmd/Ctrl+D) opens a debug overlay with live
+sliders for the render effects; Esc or F10 closes it, and changes are kept like menu changes. Ambient occlusion needs
+MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivion.ini keys added by the port:
 
 - [Display] iMaxFPS=0: frame cap, 0 for none
 - [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner
@@ -122,6 +126,44 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Display] iAdaptiveMinScale=60: lowest resolution scale adaptive resolution drops to
 - [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
+- [Display] iSSAOStrength=200: screen-space ambient occlusion strength in percent, 0 turns it off (Video menu:
+  Ambient Occlusion)
+- [Display] iSSAORadius=28: ambient occlusion radius in world units (Video menu: AO Radius)
+- [Display] iSSAOFadeDistance=14000: ambient occlusion fades out toward this distance in world units
+- [Display] bSSAODebug=0: show the occlusion term only
+- [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
+  keeps running (Video menu: Post AA)
+- [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA
+  (Video menu: Sharpening)
+- [Display] bColorGrading=0: color grading on/off (Video menu: Color Grading); the controls below are live in the F10
+  overlay and the pass is skipped while they are neutral
+  - iGradeContrast=100, iGradeSaturation=100, iGradeGamma=100, iGradeGain=100: percent, 100 neutral
+  - iGradeVibrance=0, iGradeTemperature=0, iGradeTint=0, iGradeLift=0: -100..100, 0 neutral
+  - sColorLUT=: a LUT strip PNG under Data (e.g. `LUTs\Warm.png`): 8-bit RGB(A), n*n x n pixels with n 16..64
+    (1024x32 or 4096x64, the ReShade LUT layout: blue picks the tile, red runs across it, green down). Make one by
+    grading a screenshot with a neutral strip pasted in, then cutting the strip out. A missing or malformed file is
+    reported in the log and the overlay and ignored. Releases ship `LUTs\Cyrodiil.png` (a subtle look: less green,
+    livelier foliage, warm highlights) and `LUTs\Neutral.png` (the starting strip); both come from
+    toolchain/tools/make_luts.py into toolchain/luts, so for a source build copy that folder to Data\LUTs
+  - iColorLUTAmount=100: percent of the LUT look blended in
+- [Display] lens effects, last in the post stage (after sharpening, so grain is not sharpened), F10 overlay only; all
+  0 skips the pass
+  - iVignette=0: corner darkening 0-100; on screens wider than 16:9 the corners match a 16:9 screen
+  - iVignetteRadius=50: 0-100, how far from the centre the vignette starts
+  - iFilmGrain=0: animated luma grain 0-100, strongest in the midtones
+  - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
+- [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; also in the
+  Video menu and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
+  to clip to white roll off instead. Shadows and dark midtones keep the original values (the curves' toes would crush
+  interiors); only the highlights change. Only with HDR on; Bloom and no-HDR are unchanged
+  - iTonemapExposure=0: tenths of a stop, -30..30, for the whole image
+  - iTonemapWhite=4: the HDR brightness (1 = the old clip point) that becomes white, 2-6
+- [Display] iBloom=0: HDR bloom (0 the game's blur passes, 1 a mip-chain bloom: 13-tap downsamples and tent upsamples
+  over six levels, wide and smooth with the same energy; F10 overlay). The game's bright pass and its per-interior
+  settings stay in charge of what glows. Only with HDR on; the game's Bloom mode is unchanged
+  - iBloomIntensity=100: percent of the glow, 0-300
+  - iBloomThreshold=0: an extra soft threshold on top of the game's bright pass, 0-100; raise it for a less hazy day
+  - iBloomRadius=50: 0-100, how wide the glow spreads
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches
@@ -134,3 +176,30 @@ On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 - [Switch] bAutoResolution=1: 720p handheld, 1080p docked
 - [Switch] iRenderScale=100: percent of that resolution
 - [Switch] iHandheldGpuMHz=460: handheld GPU clock
+
+## Render benchmarks (macOS)
+
+`toolchain/tools/bench/` measures rendering changes in fixed scenes (method in
+docs/rendering-research/09-benchmarking-methodology.md). Each scene in `scenes/` loads a save (by name prefix, default
+"Save 9"), sets the hour and weather and moves to a cell with the harness keys, then records `Measure` seconds after
+`Start`. Settings sets in `settings/` are `off` (port effects off) and `user` (the ini as it is); `--set` adds overrides.
+
+```
+python3 -I toolchain/tools/bench/bench.py run --game-dir ~/games/oblivion --scenes B1,B6 --configs off,user --runs 3
+python3 -I toolchain/tools/bench/bench.py compare build/macos/bench/<run> --a off --b user
+python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
+```
+
+- Results go to `build/macos/bench/<date>-<label>/`: per run the VkProfile.csv, harness log and a screenshot, and
+  `summary.md` / `results.json` with GPU and CPU mean, p50, p95 and p99, the per-effect GPU columns, run-to-run
+  spread and an image diff between configurations. Frames that create pipelines or compile shaders, and load spikes,
+  are counted apart and left out of the statistics; `--warmup` adds one discarded run per scene.
+- Configurations alternate per run (A B A B) to spread thermal drift. Leave the game window alone during a run.
+- The ini is backed up to `Oblivion.ini.bench-backup` and written back after every run, also on a crash or Ctrl+C,
+  and checked byte for byte at the end. If the runner itself is killed, `bench.py restore` puts it back.
+- Second driver (KosmicKrisp, Mesa's Vulkan-on-Metal driver, macOS 26 or newer): `brew install mesa`, then
+  `brew unlink mesa` so the loader does not pick it (or the CPU driver lavapipe) by default. Run the suite with
+  `VK_DRIVER_FILES=$(brew --prefix mesa)/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json` in front; the driver
+  file is recorded in the summary and `RHI.log` names the GPU and driver version (Mesa 26.3.2 is 0x06803002).
+- Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
+  rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

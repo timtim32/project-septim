@@ -6,6 +6,9 @@
 // without the device lock: uploads go through staging buffers and reach the worker as commands.
 // [Display] iRHIWorkerThreads=0 executes every command inline on the calling thread (no worker).
 #include "RHI/Vulkan/VkDevice.h"
+#include "RHI/DebugOverlay.h"
+#include "ThirdParty/smaa/AreaTex.h"
+#include "ThirdParty/smaa/SearchTex.h"
 #include <chrono>
 #include "RHI/Vulkan/VkPlatform.h"
 
@@ -869,6 +872,113 @@ void VulkanDevice::EndEvent()
     Emit([this]() { W_EndEvent(); });
 }
 
+void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
+{
+    AmbientOcclusionParams k = kParams;
+    Emit([this, k]() { W_ApplyAmbientOcclusion(k); });
+}
+
+void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
+{
+    if (kParams.iAAMode <= 0 && kParams.fSharpen <= 0.0f && !kParams.bGrade && kParams.fVignette <= 0.0f &&
+        kParams.fGrain <= 0.0f && kParams.fChromatic <= 0.0f)
+    {
+        g_pPostProcessStatus = "off";
+        return;
+    }
+    // SMAA's area and search lookup textures, uploaded once as ordinary managed textures.
+    if (kParams.iAAMode == 2 && !m_pSmaaArea)
+    {
+        struct Lut
+        {
+            Texture** pp;
+            UINT w, h, bpp;
+            D3DFORMAT fmt;
+            const unsigned char* bytes;
+        } akLut[2] = {{&m_pSmaaArea, AREATEX_WIDTH, AREATEX_HEIGHT, 2, D3DFMT_A8L8, areaTexBytes},
+                      {&m_pSmaaSearch, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, 1, D3DFMT_L8, searchTexBytes}};
+        for (Lut& l : akLut)
+        {
+            Texture* pTex = nullptr;
+            D3DLOCKED_RECT kRect;
+            if (FAILED(CreateTexture(l.w, l.h, 1, 0, l.fmt, D3DPOOL_MANAGED, &pTex, 0)) || !pTex)
+                continue;
+            if (SUCCEEDED(pTex->LockRect(0, &kRect, 0, 0)))
+            {
+                for (UINT y = 0; y < l.h; y++)
+                    memcpy((uint8_t*)kRect.pBits + (size_t)y * kRect.Pitch, l.bytes + (size_t)y * l.w * l.bpp, l.w * l.bpp);
+                pTex->UnlockRect(0);
+            }
+            *l.pp = pTex;
+        }
+    }
+    TexStorage* pArea = m_pSmaaArea ? &static_cast<VkTextureObj*>(m_pSmaaArea)->s : nullptr;
+    TexStorage* pSearch = m_pSmaaSearch ? &static_cast<VkTextureObj*>(m_pSmaaSearch)->s : nullptr;
+    // The grading LUT, a BGRA texture rebuilt when the game hands over a new one.
+    if (kParams.uiLutVersion != m_uiColorLutVersion)
+    {
+        m_uiColorLutVersion = kParams.uiLutVersion;
+        if (m_pColorLut)
+            m_pColorLut->Release();
+        m_pColorLut = nullptr;
+        UINT n = kParams.pLutRGBA ? (UINT)kParams.iLutSize : 0;
+        Texture* pTex = nullptr;
+        D3DLOCKED_RECT kRect;
+        if (n && SUCCEEDED(CreateTexture(n * n, n, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &pTex, 0)) && pTex)
+        {
+            if (SUCCEEDED(pTex->LockRect(0, &kRect, 0, 0)))
+            {
+                for (UINT y = 0; y < n; y++)
+                {
+                    const unsigned char* pSrc = kParams.pLutRGBA + (size_t)y * n * n * 4;
+                    uint8_t* pDst = (uint8_t*)kRect.pBits + (size_t)y * kRect.Pitch;
+                    for (UINT x = 0; x < n * n; x++, pSrc += 4, pDst += 4)
+                    {
+                        pDst[0] = pSrc[2];
+                        pDst[1] = pSrc[1];
+                        pDst[2] = pSrc[0];
+                        pDst[3] = 255;
+                    }
+                }
+                pTex->UnlockRect(0);
+            }
+            m_pColorLut = pTex;
+        }
+    }
+    PostProcessParams k = kParams;
+    k.pLutRGBA = nullptr;   // the worker reads the uploaded texture, not the game's pixels
+    CsRef<Texture> kLut(kParams.bGrade && kParams.fLutAmount > 0.0f ? m_pColorLut : nullptr);
+    Emit([this, k, pArea, pSearch, kLut = std::move(kLut)]()
+         { W_ApplyPostProcess(k, pArea, pSearch, kLut.p ? &static_cast<VkTextureObj*>(kLut.p)->s : nullptr); });
+}
+
+void VulkanDevice::ApplyTonemap(Texture* pHdr, const TonemapParams& kParams)
+{
+    if (!pHdr)
+        return;
+    CsRef<Texture> kHdr(pHdr);
+    TonemapParams k = kParams;
+    Emit([this, k, kHdr = std::move(kHdr)]() { W_ApplyTonemap(&static_cast<VkTextureObj*>(kHdr.p)->s, k); });
+}
+
+void VulkanDevice::ApplyBloom(Texture* pBright, const BloomParams& kParams)
+{
+    if (!pBright)
+        return;
+    CsRef<Texture> kBright(pBright);
+    BloomParams k = kParams;
+    Emit([this, k, kBright = std::move(kBright)]() { W_ApplyBloom(&static_cast<VkTextureObj*>(kBright.p)->s, k); });
+}
+
+void VulkanDevice::DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes)
+{
+    if (!pFont || !pFrame || uiBytes < sizeof(OverlayFrame))
+        return;
+    TexStorage* pStorage = &static_cast<VkTextureObj*>(pFont)->s;
+    auto pData = std::make_shared<std::vector<uint8_t>>((const uint8_t*)pFrame, (const uint8_t*)pFrame + uiBytes);
+    Emit([this, pStorage, pData]() { W_DrawOverlay(pStorage, *pData); });
+}
+
 void VulkanDevice::W_FrameCounters(uint32_t uiStateCalls, uint32_t uiDedupe, int64_t iApiTicks, uint64_t uiApiFrame)
 {
     m_kProf.stateCalls += uiStateCalls;
@@ -881,6 +991,7 @@ HRESULT VulkanDevice::Present(const RECT* pSourceRect, const RECT* pDestRect, HW
                               const RGNDATA* pDirtyRegion)
 {
     (void)pSourceRect, (void)pDestRect, (void)hDestWindowOverride, (void)pDirtyRegion;
+    overlay::Frame(this);   // the debug overlay, when open, over this frame
     uint32_t uiCalls = m_uiApiStateCalls, uiDedupe = m_uiApiDedupe;
     int64_t iTicks = m_iApiTicks;
     m_uiApiStateCalls = m_uiApiDedupe = 0;

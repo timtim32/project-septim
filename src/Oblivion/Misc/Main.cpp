@@ -782,6 +782,8 @@ class NiAVObject;
 #if defined(_WIN32) && defined(TES4_SDL)
 #include "RHI/RHI.h"
 #endif
+#include "RHI/DebugOverlay.h"
+#include "SDK/zlib/zlib121/zlib.h"
 
 // Frame counter, incremented once per Main::OnIdle.
 // GLOBAL PC1.2.1 0x00B02C54 XB1.2.1 ? PC1.2 0x00B02C54 PC1.1 0x00AC4ACC PC1.0 0x00AAF4D8 XB1.0 ?. Name src: OR PDB
@@ -3060,6 +3062,361 @@ class ShadowSceneNode;
 #define MAINRENDER_TARGET_WIDTH(apTarget) ((apTarget)->m_spRenderedTexture ? (apTarget)->m_spRenderedTexture->GetWidth() : 0)
 #define MAINRENDER_TARGET_HEIGHT(apTarget) ((apTarget)->m_spRenderedTexture ? (apTarget)->m_spRenderedTexture->GetHeight() : 0)
 
+#ifdef TES4_PTR64
+// Screen-space ambient occlusion (RHI/Vulkan/VkSSAO.cpp), in the Video menu and Oblivion.ini.
+SettingT<INISettingCollection> iSSAOStrength("iSSAOStrength:Display", 200);        // percent; 0 = off
+SettingT<INISettingCollection> iSSAORadius("iSSAORadius:Display", 28);             // world units
+SettingT<INISettingCollection> iSSAOFadeDistance("iSSAOFadeDistance:Display", 14000);  // gone past this depth
+SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);            // show the occlusion only
+// Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
+SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
+SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
+// Color grading (post stage, between AA and sharpening); neutral values skip the pass.
+SettingT<INISettingCollection> bColorGrading("bColorGrading:Display", false);
+SettingT<INISettingCollection> iGradeContrast("iGradeContrast:Display", 100);        // percent, 100 neutral
+SettingT<INISettingCollection> iGradeSaturation("iGradeSaturation:Display", 100);    // percent, 0 grey, 100 neutral
+SettingT<INISettingCollection> iGradeVibrance("iGradeVibrance:Display", 0);          // -100..100, boosts dull colours
+SettingT<INISettingCollection> iGradeTemperature("iGradeTemperature:Display", 0);    // -100 (cool) .. 100 (warm)
+SettingT<INISettingCollection> iGradeTint("iGradeTint:Display", 0);                  // -100 (green) .. 100 (magenta)
+SettingT<INISettingCollection> iGradeLift("iGradeLift:Display", 0);                  // -100..100, shadows (+-0.1)
+SettingT<INISettingCollection> iGradeGamma("iGradeGamma:Display", 100);              // percent, midtones
+SettingT<INISettingCollection> iGradeGain("iGradeGain:Display", 100);                // percent, highlights
+SettingT<INISettingCollection> sColorLUT("sColorLUT:Display", "");                   // PNG strip under Data, "" none
+SettingT<INISettingCollection> iColorLUTAmount("iColorLUTAmount:Display", 100);      // percent
+// Lens effects (post stage, last), F10 overlay only; all 0 skips the pass.
+SettingT<INISettingCollection> iVignette("iVignette:Display", 0);                   // strength 0-100
+SettingT<INISettingCollection> iVignetteRadius("iVignetteRadius:Display", 50);      // 0-100, where it starts
+SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 0);                 // strength 0-100
+SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Display", 0);  // strength 0-100
+// Filmic tonemapping of the HDR final combine (HDRShader); HDR only, Bloom and no-HDR modes are unchanged.
+SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                     // 0 original, 1 ACES, 2 AgX
+SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
+SettingT<INISettingCollection> iTonemapWhite("iTonemapWhite:Display", 4);           // HDR value shown as white, 2-6
+// Mip-chain bloom in place of the HDR blur passes (HDRShader); HDR only, the game's Bloom mode is unchanged.
+SettingT<INISettingCollection> iBloom("iBloom:Display", 0);                         // 0 game bloom, 1 mip chain
+SettingT<INISettingCollection> iBloomIntensity("iBloomIntensity:Display", 100);     // percent, 0-300
+SettingT<INISettingCollection> iBloomThreshold("iBloomThreshold:Display", 0);       // extra threshold 0-100
+SettingT<INISettingCollection> iBloomRadius("iBloomRadius:Display", 50);            // 0-100, glow width
+
+static const char* PostProcessStatus()
+{
+    return rhi::g_pPostProcessStatus;
+}
+
+// A PNG color LUT strip (ReShade layout: n*n x n, n = 16..64, 8-bit RGB or RGBA, not interlaced) decoded with zlib.
+static bool DecodeLutPng(const std::vector<unsigned char>& akFile, std::vector<unsigned char>& akRGBA, int& riSize,
+                         const char*& rpError)
+{
+    static const unsigned char kaSig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    if (akFile.size() < 33 || memcmp(akFile.data(), kaSig, 8))
+        return (rpError = "not a PNG file"), false;
+    auto BigEndian32 = [&](size_t o) { return (UInt32)akFile[o] << 24 | akFile[o + 1] << 16 | akFile[o + 2] << 8 | akFile[o + 3]; };
+    UInt32 w = 0, h = 0;
+    int iDepth = 0, iType = 0, iLace = 0;
+    std::vector<unsigned char> akZ;
+    for (size_t o = 8; o + 12 <= akFile.size();)
+    {
+        UInt32 uiLen = BigEndian32(o);
+        if (o + 12 + (size_t)uiLen > akFile.size())
+            return (rpError = "truncated PNG"), false;
+        const unsigned char* p = &akFile[o + 8];
+        if (!memcmp(&akFile[o + 4], "IHDR", 4) && uiLen >= 13)
+        {
+            w = BigEndian32(o + 8);
+            h = BigEndian32(o + 12);
+            iDepth = p[8];
+            iType = p[9];
+            iLace = p[12];
+        }
+        else if (!memcmp(&akFile[o + 4], "IDAT", 4))
+            akZ.insert(akZ.end(), p, p + uiLen);
+        else if (!memcmp(&akFile[o + 4], "IEND", 4))
+            break;
+        o += 12 + uiLen;
+    }
+    if (iDepth != 8 || (iType != 2 && iType != 6) || iLace)
+        return (rpError = "PNG must be 8-bit RGB or RGBA, not interlaced"), false;
+    if (h < 16 || h > 64 || w != h * h)
+        return (rpError = "LUT strip must be n*n x n pixels (e.g. 1024x32 or 4096x64)"), false;
+    int bpp = iType == 6 ? 4 : 3;
+    size_t uiRow = (size_t)w * bpp;
+    std::vector<unsigned char> akRaw((uiRow + 1) * h);
+    z_stream kZ = {};
+    kZ.next_in = akZ.data();
+    kZ.avail_in = (uInt)akZ.size();
+    kZ.next_out = akRaw.data();
+    kZ.avail_out = (uInt)akRaw.size();
+    bool bInflated = inflateInit(&kZ) == Z_OK;
+    bInflated = bInflated && inflate(&kZ, Z_FINISH) == Z_STREAM_END && kZ.total_out == akRaw.size();
+    inflateEnd(&kZ);
+    if (!bInflated)
+        return (rpError = "PNG image data is damaged"), false;
+    std::vector<unsigned char> akPix(uiRow * h);
+    for (UInt32 y = 0; y < h; y++)
+    {
+        const unsigned char* pSrc = &akRaw[y * (uiRow + 1) + 1];
+        unsigned char* pCur = &akPix[y * uiRow];
+        const unsigned char* pUp = y ? pCur - uiRow : nullptr;
+        int iFilter = akRaw[y * (uiRow + 1)];
+        for (size_t x = 0; x < uiRow; x++)
+        {
+            int a = x >= (size_t)bpp ? pCur[x - bpp] : 0, b = pUp ? pUp[x] : 0;
+            int c = pUp && x >= (size_t)bpp ? pUp[x - bpp] : 0;
+            int iPred = 0;
+            switch (iFilter)
+            {
+            case 0: iPred = 0; break;
+            case 1: iPred = a; break;
+            case 2: iPred = b; break;
+            case 3: iPred = (a + b) >> 1; break;
+            case 4:
+            {
+                int pa = abs(b - c), pb = abs(a - c), pc = abs(a + b - 2 * c);
+                iPred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+                break;
+            }
+            default: return (rpError = "PNG uses an unknown row filter"), false;
+            }
+            pCur[x] = (unsigned char)(pSrc[x] + iPred);
+        }
+    }
+    akRGBA.resize((size_t)w * h * 4);
+    for (size_t i = 0; i < (size_t)w * h; i++)
+    {
+        akRGBA[i * 4 + 0] = akPix[i * bpp + 0];
+        akRGBA[i * 4 + 1] = akPix[i * bpp + 1];
+        akRGBA[i * 4 + 2] = akPix[i * bpp + 2];
+        akRGBA[i * 4 + 3] = 255;
+    }
+    riSize = (int)h;
+    return true;
+}
+
+// The LUT named by sColorLUT, reloaded when the name changes; the status says what was loaded or why not.
+static std::string s_kLutName;
+static std::vector<unsigned char> s_akLut;
+static int s_iLutSize;
+static unsigned s_uiLutVersion;
+static char s_acLutStatus[160] = "none";
+
+static const char* ColorLutStatus()
+{
+    return s_acLutStatus;
+}
+
+static void UpdateColorLut()
+{
+    const char* pName = sColorLUT.uValue.str ? sColorLUT.uValue.str : "";
+    if (s_kLutName == pName)
+        return;
+    s_kLutName = pName;
+    s_akLut.clear();
+    s_iLutSize = 0;
+    s_uiLutVersion++;
+    if (!*pName)
+    {
+        strcpy(s_acLutStatus, "none");
+        return;
+    }
+    std::string kPath = std::string("Data/") + pName;
+    for (char& c : kPath)
+        if (c == '\\')
+            c = '/';
+    std::vector<unsigned char> akFile;
+    if (FILE* pFile = fopen(kPath.c_str(), "rb"))
+    {
+        unsigned char ac[65536];
+        size_t n;
+        while ((n = fread(ac, 1, sizeof(ac), pFile)) > 0)
+            akFile.insert(akFile.end(), ac, ac + n);
+        fclose(pFile);
+    }
+    const char* pError = nullptr;
+    if (akFile.empty())
+        pError = "file not found";
+    else if (DecodeLutPng(akFile, s_akLut, s_iLutSize, pError))
+    {
+        snprintf(s_acLutStatus, sizeof(s_acLutStatus), "%s (%dx%d)", pName, s_iLutSize * s_iLutSize, s_iLutSize);
+        return;
+    }
+    s_akLut.clear();
+    s_iLutSize = 0;
+    snprintf(s_acLutStatus, sizeof(s_acLutStatus), "not used: %s: %s", pName, pError);
+    rhi::Log("Color grading: LUT '%s' not used: %s", kPath.c_str(), pError);
+}
+
+// HDRShader's filmic tonemapping hooks: the mode, and the pass from its float target into the current render target.
+static int TonemapMode()
+{
+    if (!rhi::g_pActiveDevice)
+        return 0;
+    int iMode = iTonemap.uValue.i;
+    return iMode < 0 ? 0 : iMode > 2 ? 2 : iMode;
+}
+
+static void TonemapApply(BSRenderedTexture* apHdr)
+{
+    rhi::Texture* pHdr = (rhi::Texture*)((NiDX9TextureData*)apHdr->GetTexture()->GetRendererData())->GetAsRenderedTexture()->GetD3DTexture();
+    rhi::TonemapParams k;
+    k.iMode = TonemapMode();
+    int iEv = iTonemapExposure.uValue.i < -30 ? -30 : iTonemapExposure.uValue.i > 30 ? 30 : iTonemapExposure.uValue.i;
+    k.fExposure = powf(2.0f, iEv / 10.0f);
+    k.fWhite = (float)(iTonemapWhite.uValue.i < 2 ? 2 : iTonemapWhite.uValue.i > 6 ? 6 : iTonemapWhite.uValue.i);
+    rhi::g_pActiveDevice->ApplyTonemap(pHdr, k);
+}
+
+static int BloomMode()
+{
+    return rhi::g_pActiveDevice && iBloom.uValue.i > 0 ? 1 : 0;
+}
+
+static int Clamp100(int v, int iMax = 100)
+{
+    return v < 0 ? 0 : v > iMax ? iMax : v;
+}
+
+static void BloomApply(BSRenderedTexture* apBright)
+{
+    rhi::Texture* pBright = (rhi::Texture*)((NiDX9TextureData*)apBright->GetTexture()->GetRendererData())->GetAsRenderedTexture()->GetD3DTexture();
+    rhi::BloomParams k;
+    k.fIntensity = Clamp100(iBloomIntensity.uValue.i, 300) / 100.0f;
+    k.fThreshold = Clamp100(iBloomThreshold.uValue.i) / 50.0f;
+    k.fScatter = 0.35f + 0.55f * Clamp100(iBloomRadius.uValue.i) / 100.0f;
+    rhi::g_pActiveDevice->ApplyBloom(pBright, k);
+}
+
+static const char* BloomStatus()
+{
+    if (!BSShaderManager::bHDR)
+        return "HDR is off (Video menu), so the game's own output is used";
+    return BloomMode() == 0 ? "game bloom" : rhi::g_pBloomStatus;
+}
+
+static const char* TonemapStatus()
+{
+    if (!BSShaderManager::bHDR)
+        return "HDR is off (Video menu), so the game's own output is used";
+    return TonemapMode() == 0 ? "original" : rhi::g_pTonemapStatus;
+}
+
+// The post stage over the finished world image in the back buffer; registers its overlay rows on first use.
+static void ApplyPostProcess()
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Post processing";
+        static const char* const kapAA[] = {"Off", "FXAA", "SMAA"};
+        overlay::AddChoice(kSection, "Anti-aliasing", &iPostAA.uValue.i, kapAA, 3);
+        overlay::AddInt(kSection, "Sharpening (CAS)", &iSharpen.uValue.i, 0, 100, "%d%%");
+        static const char kGrade[] = "Color grading";
+        overlay::AddBool(kGrade, "Enabled", &bColorGrading.uValue.b);
+        overlay::AddInt(kGrade, "Contrast", &iGradeContrast.uValue.i, 50, 150, "%d%%");
+        overlay::AddInt(kGrade, "Saturation", &iGradeSaturation.uValue.i, 0, 200, "%d%%");
+        overlay::AddInt(kGrade, "Vibrance", &iGradeVibrance.uValue.i, -100, 100);
+        overlay::AddInt(kGrade, "Temperature", &iGradeTemperature.uValue.i, -100, 100);
+        overlay::AddInt(kGrade, "Tint", &iGradeTint.uValue.i, -100, 100);
+        overlay::AddInt(kGrade, "Lift (shadows)", &iGradeLift.uValue.i, -100, 100);
+        overlay::AddInt(kGrade, "Gamma (midtones)", &iGradeGamma.uValue.i, 50, 200, "%d%%");
+        overlay::AddInt(kGrade, "Gain (highlights)", &iGradeGain.uValue.i, 50, 200, "%d%%");
+        overlay::AddInt(kGrade, "LUT amount", &iColorLUTAmount.uValue.i, 0, 100, "%d%%");
+        overlay::AddText(kGrade, ColorLutStatus);
+        static const char kTone[] = "Tonemapping (HDR)";
+        static const char* const kapTone[] = {"Original", "ACES", "AgX"};
+        overlay::AddChoice(kTone, "Curve", &iTonemap.uValue.i, kapTone, 3);
+        overlay::AddInt(kTone, "Exposure (0.1 EV)", &iTonemapExposure.uValue.i, -30, 30, "%+d");
+        overlay::AddInt(kTone, "White point", &iTonemapWhite.uValue.i, 2, 6);
+        overlay::AddText(kTone, TonemapStatus);
+        HDRShader::pfnTonemapMode = TonemapMode;
+        HDRShader::pfnTonemapApply = TonemapApply;
+        static const char kBloom[] = "Bloom (HDR)";
+        static const char* const kapBloom[] = {"Game", "Mip chain"};
+        overlay::AddChoice(kBloom, "Mode", &iBloom.uValue.i, kapBloom, 2);
+        overlay::AddInt(kBloom, "Intensity (%)", &iBloomIntensity.uValue.i, 0, 300);
+        overlay::AddInt(kBloom, "Threshold", &iBloomThreshold.uValue.i, 0, 100);
+        overlay::AddInt(kBloom, "Radius", &iBloomRadius.uValue.i, 0, 100);
+        overlay::AddText(kBloom, BloomStatus);
+        HDRShader::pfnBloomMode = BloomMode;
+        HDRShader::pfnBloomApply = BloomApply;
+        static const char kLens[] = "Lens effects";
+        overlay::AddInt(kLens, "Vignette", &iVignette.uValue.i, 0, 100);
+        overlay::AddInt(kLens, "Vignette radius", &iVignetteRadius.uValue.i, 0, 100);
+        overlay::AddInt(kLens, "Film grain", &iFilmGrain.uValue.i, 0, 100);
+        overlay::AddInt(kLens, "Chromatic aberration", &iChromaticAberration.uValue.i, 0, 100);
+        overlay::AddText(kSection, PostProcessStatus);
+    }
+    if (!rhi::g_pActiveDevice)
+        return;
+    rhi::PostProcessParams kParams;
+    kParams.iAAMode = iPostAA.uValue.i < 0 ? 0 : iPostAA.uValue.i > 2 ? 2 : iPostAA.uValue.i;
+    int iSharp = iSharpen.uValue.i < 0 ? 0 : iSharpen.uValue.i > 100 ? 100 : iSharpen.uValue.i;
+    kParams.fSharpen = iSharp / 100.0f;
+    UpdateColorLut();
+    auto Clamp = [](int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; };
+    float* g = kParams.afGrade;
+    g[0] = Clamp(iGradeContrast.uValue.i, 0, 300) / 100.0f;
+    g[1] = Clamp(iGradeSaturation.uValue.i, 0, 300) / 100.0f;
+    g[2] = Clamp(iGradeVibrance.uValue.i, -100, 100) / 100.0f;
+    g[3] = Clamp(iGradeTemperature.uValue.i, -100, 100) / 100.0f;
+    g[4] = Clamp(iGradeTint.uValue.i, -100, 100) / 100.0f;
+    g[5] = Clamp(iGradeLift.uValue.i, -100, 100) / 1000.0f;
+    g[6] = Clamp(iGradeGamma.uValue.i, 10, 300) / 100.0f;
+    g[7] = Clamp(iGradeGain.uValue.i, 0, 300) / 100.0f;
+    kParams.pLutRGBA = s_akLut.empty() ? nullptr : s_akLut.data();
+    kParams.iLutSize = s_iLutSize;
+    kParams.uiLutVersion = s_uiLutVersion;
+    kParams.fLutAmount = s_akLut.empty() ? 0.0f : Clamp(iColorLUTAmount.uValue.i, 0, 100) / 100.0f;
+    static const float kafNeutral[8] = {1, 1, 0, 0, 0, 0, 1, 1};
+    kParams.fVignette = Clamp(iVignette.uValue.i, 0, 100) / 100.0f;
+    kParams.fVignetteRadius = Clamp(iVignetteRadius.uValue.i, 0, 100) / 100.0f;
+    kParams.fGrain = Clamp(iFilmGrain.uValue.i, 0, 100) / 100.0f;
+    kParams.fChromatic = Clamp(iChromaticAberration.uValue.i, 0, 100) / 100.0f;
+    kParams.bGrade = bColorGrading.uValue.b && (kParams.fLutAmount > 0.0f || memcmp(g, kafNeutral, sizeof(kafNeutral)));
+    rhi::g_pActiveDevice->ApplyPostProcess(kParams);
+}
+
+// Over the world as drawn so far, with the world camera's projection (the first person pass clears the depth next).
+static const char* AmbientOcclusionStatus()
+{
+    return iSSAOStrength.uValue.i <= 0 ? "off (strength 0)" : rhi::g_pAmbientOcclusionStatus;
+}
+
+static void ApplyAmbientOcclusion(NiD3DRenderer* apRenderer)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Ambient occlusion (SSAO)";
+        overlay::AddInt(kSection, "Strength", &iSSAOStrength.uValue.i, 0, 300, "%d%%");
+        overlay::AddInt(kSection, "Radius", &iSSAORadius.uValue.i, 8, 256, "%d units");
+        overlay::AddInt(kSection, "Fade distance", &iSSAOFadeDistance.uValue.i, 1000, 30000, "%d units");
+        overlay::AddBool(kSection, "Show occlusion only", &bSSAODebug.uValue.b);
+        overlay::AddText(kSection, AmbientOcclusionStatus);
+    }
+    if (!rhi::g_pActiveDevice || iSSAOStrength.uValue.i <= 0)
+        return;
+    const float* p = apRenderer->GetD3DProj();
+    if (p[11] == 0.0f)
+        return;   // orthographic
+    float fFade = (float)(iSSAOFadeDistance.uValue.i > 100 ? iSSAOFadeDistance.uValue.i : 100);
+    rhi::AmbientOcclusionParams kParams;
+    kParams.fP00 = p[0];
+    kParams.fP11 = p[5];
+    kParams.fP20 = p[8];
+    kParams.fP21 = p[9];
+    kParams.fP22 = p[10];
+    kParams.fP32 = p[14];
+    kParams.fRadius = (float)(iSSAORadius.uValue.i > 4 ? iSSAORadius.uValue.i : 4);
+    kParams.fIntensity = iSSAOStrength.uValue.i / 100.0f;
+    kParams.fFadeStart = fFade * 0.6f;
+    kParams.fFadeEnd = fFade;
+    kParams.bDebug = bSSAODebug.uValue.b;
+    rhi::g_pActiveDevice->ApplyAmbientOcclusion(kParams);
+}
+#endif
+
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x0040C830 XB1.2.1 0x821184B8 PC1.2 0x0040C800 PC1.1 0x004077A0 PC1.0 0x004078D0 XB1.0 ?.
 void Main::DrawWorld(BSRenderedTexture* apDestination)
@@ -3205,6 +3562,9 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         pSun->CalculateSunGlare(1);
     g_bHDRCapture = false;
     g_bHDRCaptureActive = false;
+#ifdef TES4_PTR64
+    ApplyAmbientOcclusion(pRenderer);
+#endif
 
     // The first person player is drawn last with its own shadow pass.
     bool bShadowPass = BSShaderManager::bImageSpaceEffects && BSShaderManager::bUseRefractionShader && BSShaderManager::eShaderLevel >= 2;
@@ -3294,6 +3654,10 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             MainRenderPass_CopyBackBuffer(((NiD3DRenderer*)NiRenderer::GetRenderer()), apDestination);
 #endif
     }
+#ifdef TES4_PTR64
+    if (!apDestination)   // the world view in the back buffer, not a capture into a texture
+        ApplyPostProcess();
+#endif
     if (rhi::g_pActiveDevice)
         rhi::g_pActiveDevice->EndEvent();
     if (pTarget)

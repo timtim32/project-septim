@@ -1,0 +1,47 @@
+schema: spec-driven
+
+# Project context, shown to AI when creating artifacts.
+context: |
+  viblivion is a source port of The Elder Scrolls IV: Oblivion (native 64-bit, SDL2, Vulkan).
+  This checkout is a personal fork (origin: timtim32/viblivion, upstream: new-coke/viblivion);
+  the work here is graphics features on top of the port. Built and tested on macOS arm64
+  (MoltenVK), CMake + Ninja (`ninja -C build/macos`), game data in /Users/tim.janssen/games/oblivion.
+
+  Renderer constraints that are not obvious from one file:
+  - The RHI (src/RHI) emulates the D3D9 API. Front-end methods (VkFront.cpp) only `Emit` lambdas;
+    a worker thread runs the `W_*` methods, which do all Vulkan recording. New render features
+    follow that split: a virtual on rhi::Device (no-op default), a front-end Emit, a W_ method.
+  - Vulkan: dynamic rendering, push descriptors, synchronization2 via Transition(), image layouts
+    tracked in GpuImage.layout, deferred destruction via lastUse serials. After recording a
+    custom pass, reset the bound-state caches (m_hBoundPipeline, m_bDynValid, ...), as
+    VkSSAO.cpp and VkOverlay.cpp do. Shaders are GLSL compiled at run time (CompileModule).
+  - Frame order in Main::DrawWorld: world scene -> (ambient occlusion) -> first-person pass,
+    which clears depth -> image-space effects (HDR/bloom, BSShader) -> UI -> Present
+    (gamma pass or blit). Effects that need world depth must run before the first-person clear.
+  - With MSAA (iMultiSample > 0) the depth buffer is not sampleable; depth-based effects skip.
+  - User-facing settings are ini settings (SettingT<INISettingCollection>, [Display]) shown in
+    the in-game debug overlay (F10, RHI/DebugOverlay.h: overlay::AddInt/AddBool/AddText) and,
+    for the main ones, as rows in the Video menu (VideoMenu.cpp port rows).
+  - Every effect can be turned off and costs nothing when off.
+
+  Roadmap (planned order; `openspec list` shows progress). Done and archived: ssao-and-debug-overlay,
+  post-antialiasing, cas-sharpening, color-grading, lens-effects, filmic-tonemapping, improve-bloom,
+  benchmark-suite (toolchain/tools/bench/, baseline in docs/rendering-research/appendix B).
+  Next, following the rendering research (docs/rendering-research/, section 13):
+  add-frame-params-and-depth-pyramid (FrameParams + depth pyramid, shared by all later effects),
+  improve-ambient-occlusion (GTAO at half resolution), add-contact-shadows, add-height-fog,
+  add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows, add-sky-ambient,
+  add-volumetric-lighting (froxel volume, needs the sun cascades), add-sun-shafts (cheap option for lower presets), then later add-screen-space-reflections, add-depth-of-field, add-motion-blur.
+  Post stage order: AA, motion blur, depth of field, grading, sharpening, lens effects.
+
+  Rendering research rules (docs/rendering-research/): label every number as measured, verified,
+  published, estimate or assumption; measure with the benchmark suite on this Mac; keep the
+  weather's colours as the palette and the original image as every effect's off state; do not
+  rely on features MoltenVK or KosmicKrisp lack (ray tracing, mesh shaders, VRS, geometry
+  shaders, draw-indirect-count) and keep render-pass breaks out of the main pass.
+
+rules:
+  proposal:
+    - State the visual goal and how to verify it in game (where to stand, what to compare).
+  tasks:
+    - End with build, an in-game check on the ultrawide window, and README/setting docs.

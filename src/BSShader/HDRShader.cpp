@@ -630,6 +630,11 @@ UInt32 HDRShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* a
 // GLOBAL PC1.2.1 0x00B2C7A4 XB1.2.1 ? PC1.2 0x00B27634 PC1.1 - PC1.0 - XB1.0 ?. Name src: OR PDB
 float HDRShader::fBrightMult = 1.0f;
 
+int (*HDRShader::pfnTonemapMode)() = 0;
+void (*HDRShader::pfnTonemapApply)(BSRenderedTexture* apHdr) = 0;
+int (*HDRShader::pfnBloomMode)() = 0;
+void (*HDRShader::pfnBloomApply)(BSRenderedTexture* apBright) = 0;
+
 // GLOBAL PC1.2.1 0x00B431E4 XB1.2.1 ? PC1.2 0x00B9ED24 PC1.1 0x00B694C0 PC1.0 0x00B4F840 XB1.0 ?. Name src: OR PDB
 bool HDRShader::bShowDebugTextures;
 
@@ -882,6 +887,14 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
     HDR_RENDER(uiClear, pTempC, 0);
     SInt32 iCount = g_bHDRPassSelect ? HDRShader::iBlurPassesInterior : HDRShader::iBlurPasses;
     iCount = abs(iCount);
+    // Mip-chain bloom: the bright pass in pTempC becomes the glow in place, instead of the blur passes below.
+    if (pfnBloomMode && pfnBloomApply && pfnBloomMode() > 0)
+    {
+        BSRenderedTexture::StartOffscreen(0, pTempC->GetRenderTargetGroup());
+        pfnBloomApply(pTempC);
+        BSRenderedTexture::StopOffscreen();
+        iCount = 0;
+    }
 #ifdef TES4_FPS_UNLOCK
     UInt32 auiStrides[64];
     UInt32 uiSubPasses = BuildHDRBlurSchedule(pTempC ? pTempC->GetHeight() : 256u, iCount, auiStrides, 64u);
@@ -937,14 +950,37 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
         kRect.m_right = fRatioX;
         kRect.m_top = fRatioY;
     }
-    if (*appTarget)
+    // Filmic tonemapping: the final combine draws unchanged into a float target of the destination's size (so nothing
+    // clips), then pfnTonemapApply maps it into the destination. Mode 0 keeps the game's path as it was.
+    BSRenderedTexture* pTone = 0;
+    if (uiCurrentPass == 9 && pfnTonemapMode && pfnTonemapApply && pfnTonemapMode() > 0)
+    {
+        UInt32 uiToneW = *appTarget ? (*appTarget)->GetWidth() : pGroup->GetWidth(0);
+        UInt32 uiToneH = *appTarget ? (*appTarget)->GetHeight() : pGroup->GetHeight(0);
+        pTone = BSShaderManager::pTextureManager->BorrowRenderedTexture(BSShaderManager::pRenderer, uiToneW, uiToneH, 0x22, 0x71, 0);
+    }
+    if (pTone)
+        BSRenderedTexture::StartOffscreen(7, pTone->GetRenderTargetGroup());
+    else if (*appTarget)
         BSRenderedTexture::StartOffscreen(7, (*appTarget)->GetRenderTargetGroup());
     else
         BSRenderedTexture::Start(7, 0);
     NiD3DRenderer* pRenderer = (NiD3DRenderer*)NiRenderer::GetRenderer();
     pRenderer->SetScreenSpaceCameraData((const NiRect<float>*)&kRect);
     ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
-    if (*appTarget)
+    if (pTone)
+    {
+        BSRenderedTexture::StopOffscreen();
+        if (*appTarget)
+            BSRenderedTexture::StartOffscreen(7, (*appTarget)->GetRenderTargetGroup());
+        else
+            BSRenderedTexture::Start(7, 0);
+        pfnTonemapApply(pTone);
+        if (*appTarget)
+            BSRenderedTexture::StopOffscreen();
+        BSShaderManager::pTextureManager->ReturnRenderedTexture(pTone);
+    }
+    else if (*appTarget)
         BSRenderedTexture::StopOffscreen();
     if (HDRShader::bShowDebugTextures)
     {
