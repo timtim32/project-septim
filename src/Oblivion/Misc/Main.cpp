@@ -5999,7 +5999,8 @@ inline void Main::SetActive(bool abValue)
 #endif
     }
 #ifdef VIBLIVION
-    // Harness always-active runs keep playing unfocused; pausing the timer there froze loading fades mid-way.
+    // Always-active runs (bAlwaysActive, or the harness's) keep playing unfocused; pausing the timer there froze loading
+    // fades mid-way.
     if (!FpsUnlock::QAlwaysActive())
 #endif
     {

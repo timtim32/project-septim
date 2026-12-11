@@ -196,6 +196,7 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   full speed after 0.4 seconds; a time of 0 turns it off
 - [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
+- [General] bAlwaysActive=0: keep playing while the window is inactive; keyboard and mouse still go to the focused app
 
 On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 

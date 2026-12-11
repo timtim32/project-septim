@@ -62,6 +62,7 @@ namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 SettingT<INISettingCollection> bPhysicsInterpolation("bPhysicsInterpolation:HAVOK", true);
 SettingT<INISettingCollection> bFPSLog("bFPSLog:General", false);
 SettingT<INISettingCollection> iRefreshRateSetting("iRefreshRate:Display", 0);
+SettingT<INISettingCollection> bAlwaysActive("bAlwaysActive:General", false);
 SettingT<INISettingCollection> sHarnessLoadSave("sHarnessLoadSave:General", "");
 SettingT<INISettingCollection> fHarnessQuitAfter("fHarnessQuitAfter:General", 0.0f);
 SettingT<INISettingCollection> bHarnessAlwaysActive("bHarnessAlwaysActive:General", false);
@@ -794,7 +795,7 @@ static void HarnessLogPos()
 
 bool FpsUnlock::QAlwaysActive()
 {
-    return bHarnessAlwaysActive.uValue.b;
+    return bAlwaysActive.uValue.b || bHarnessAlwaysActive.uValue.b;
 }
 
 #ifdef VIBLIVION_SDL

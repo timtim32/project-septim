@@ -5,6 +5,7 @@
 //   [Display] iRefreshRate=0           fullscreen refresh rate in Hz; 0 = driver default
 //   [HAVOK]   bPhysicsInterpolation=1  whole fMaxTime steps + render interpolation (needs iUpdateType=0)
 //   [General] bFPSLog=0                frame/physics stats to FPSUnlock.log every 2 s
+//   [General] bAlwaysActive=0          keep playing while the window is inactive (input still goes to the focused app)
 //
 // Test harness (toolchain\tools\harness.py; leave unset for normal play):
 //   [General] sHarnessLoadSave=        save to load from the main menu (no .ess)
