@@ -5,6 +5,7 @@
 #include "Port/Platform.h"
 #include "Port/PortLog.h"
 #include "Port/SDL/PortSDL.h"
+#include "RHI/DebugOverlay.h"
 #include "Port/Switch/SwitchPort.h"
 #include <SDL.h>
 #ifdef __APPLE__
@@ -383,6 +384,8 @@ namespace port
         SDL_Event e;
         while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0)
         {
+            if (overlay::HandleEvent(e))
+                continue;   // the debug overlay's toggle, or input while it is open
             InputEvent(e);
             switch (e.type)
             {

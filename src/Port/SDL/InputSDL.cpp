@@ -3,6 +3,7 @@
 
 #include "Port/Platform.h"
 #include "Port/SDL/PortSDL.h"
+#include "RHI/DebugOverlay.h"
 #include <SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -156,7 +157,7 @@ namespace port
                 aucKeys[i] = 0x80;
         }
         memset(s_aucHarnessKey, 0, sizeof(s_aucHarnessKey));
-        if (IsWindowActive())
+        if (IsWindowActive() && !overlay::WantsInput())
         {
             int iCount = 0;
             const Uint8* pState = SDL_GetKeyboardState(&iCount);
@@ -182,7 +183,7 @@ namespace port
         SInt32 iWheel = s_iWheel;
         s_uiButtonLatch = 0;
         s_iWheel = 0;
-        if (!IsWindowActive())
+        if (!IsWindowActive() || overlay::WantsInput())
             return;
         akState.lX = iX;
         akState.lY = iY;

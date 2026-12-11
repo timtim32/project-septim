@@ -19,6 +19,7 @@ included.
 - No frame cap, stable physics at any frame rate.
 - Video settings apply live, with resolution scale, adaptive resolution and UI scale.
 - HDR and anti-aliasing together.
+- Screen-space ambient occlusion, with an F10 overlay to tune render effects live.
 - Controller support in every menu, with an on-screen keyboard and Xbox, PlayStation, Switch or Steam Deck button prompts.
 - OBSE script mods work without OBSE. OBSE plugins (.dll) won't load because they patch the original 32-bit exe.
   I'll look to port over the most popular plugins' features.
@@ -110,7 +111,9 @@ all of these.
 
 ## Settings
 
-Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:
+Most settings change in-game, in the Video and Controls menus. F10 (or Cmd/Ctrl+D) opens a debug overlay with live
+sliders for the render effects; Esc or F10 closes it, and changes are kept like menu changes. Ambient occlusion needs
+MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivion.ini keys added by the port:
 
 - [Display] iMaxFPS=0: frame cap, 0 for none
 - [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner
@@ -122,6 +125,11 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Display] iAdaptiveMinScale=60: lowest resolution scale adaptive resolution drops to
 - [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
+- [Display] iSSAOStrength=200: screen-space ambient occlusion strength in percent, 0 turns it off (Video menu:
+  Ambient Occlusion)
+- [Display] iSSAORadius=28: ambient occlusion radius in world units (Video menu: AO Radius)
+- [Display] iSSAOFadeDistance=14000: ambient occlusion fades out toward this distance in world units
+- [Display] bSSAODebug=0: show the occlusion term only
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches

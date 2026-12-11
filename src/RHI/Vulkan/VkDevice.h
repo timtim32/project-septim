@@ -647,6 +647,8 @@ public:
     HRESULT W_Reset(D3DPRESENT_PARAMETERS* pPresentationParameters);
     void W_BeginEvent(const char* pName);
     void W_EndEvent();
+    void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
+    void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
 
     // ---- backend internals (VkDevice.cpp, VkResources.cpp, VkDraw.cpp)
     DeviceMutex m_kMutex;
@@ -894,6 +896,33 @@ public:
     void W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity);
     bool EnsureGammaPass();
     void DestroyGammaPass();
+    // Screen-space ambient occlusion (VkSSAO.cpp): occlusion, two blur passes, then a multiply over the target.
+    VkDescriptorSetLayout m_hAOSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hAOPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hAOVS = VK_NULL_HANDLE, m_hAOPS = VK_NULL_HANDLE, m_hAOBlurPS = VK_NULL_HANDLE,
+                   m_hAOCompositePS = VK_NULL_HANDLE;
+    VkPipeline m_hAOPipeline = VK_NULL_HANDLE, m_hAOBlurPipeline = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kAOComposite;   // (target format << 1 | debug) -> pipeline
+    VkSampler m_hAOSampler = VK_NULL_HANDLE;
+    GpuImage m_akAOImage[2];
+    bool m_bAOFailed = false;
+    bool EnsureAOPass();
+    VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply);
+    bool EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight);
+    void DestroyAOPass();
+    // Debug overlay (VkOverlay.cpp): the frame DrawOverlay queued, drawn over the back buffer at Present.
+    VkDescriptorSetLayout m_hOvSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hOvPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hOvVS = VK_NULL_HANDLE, m_hOvPS = VK_NULL_HANDLE;
+    VkSampler m_hOvSampler = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kOvPipelines;   // (format << 8 | samples)
+    std::vector<uint8_t> m_kOverlayFrame;
+    TexStorage* m_pOverlayFont = nullptr;
+    bool m_bOvFailed = false;
+    bool EnsureOverlayPass();
+    VkPipeline OverlayPipeline(VkFormat eFormat, uint32_t uiSamples);
+    void RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hView);
+    void DestroyOverlayPass();
     bool CreateSwapchain();
     void DestroySwapchain();
     bool CreateBackBuffer(std::string& error);
@@ -1095,6 +1124,8 @@ public:
     // ---- events, debug labels and the frame profiler (VkProfile.cpp)
     void BeginEvent(const char* pName) override;
     void EndEvent() override;
+    void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
+    void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     enum { kProfCategories = 5, kProfQueries = 256 };  // water, offscreen, scene, post, other
     struct ProfCounters
     {

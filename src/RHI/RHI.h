@@ -35,6 +35,7 @@ enum Backend
 };
 
 class Device;
+struct AmbientOcclusionParams;
 
 class Unknown
 {
@@ -285,6 +286,45 @@ public:
     // Named GPU work ranges (D3DPERF events / Vulkan debug labels and profiler passes). Nestable.
     virtual void BeginEvent(const char* pName) { (void)pName; }
     virtual void EndEvent() {}
+
+    // Screen-space ambient occlusion over the bound render target, from the bound depth buffer, inside the current
+    // viewport. A no-op on backends without it.
+    virtual void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) { (void)kParams; }
+
+    // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
+    // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
+    virtual void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) { (void)pFont, (void)pFrame, (void)uiBytes; }
+};
+
+// DrawOverlay's blob: the header, commandCount commands, vertexCount vertices, indexCount 16-bit indices, in pixels of
+// the back buffer. A vertex is Dear ImGui's ImDrawVert.
+struct OverlayVertex
+{
+    float x, y, u, v;
+    DWORD color;   // RGBA, R in the low byte
+};
+struct OverlayCommand
+{
+    float clip[4];   // x0, y0, x1, y1
+    UINT indexOffset, indexCount, vertexOffset;
+};
+struct OverlayFrame
+{
+    UINT commandCount, vertexCount, indexCount;
+};
+
+// What the last ambient occlusion pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pAmbientOcclusionStatus;
+
+// The camera's D3D projection (row vectors: clip = view * P) and the effect's settings, in world units.
+struct AmbientOcclusionParams
+{
+    float fP00, fP11, fP20, fP21, fP22, fP32;
+    float fRadius;       // sample radius
+    float fIntensity;    // 1 = default strength
+    float fFadeStart;    // view depth where the effect starts to fade out
+    float fFadeEnd;      // view depth past which it is gone
+    bool bDebug;         // write the occlusion itself instead of darkening the scene
 };
 
 // The device the renderer created (for engine code that marks passes without access to the renderer).

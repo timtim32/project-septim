@@ -1878,6 +1878,8 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     VkCommandBuffer hCmd = MainCmd();
     GpuImage& kBackMS = m_pBackBuffer->m_pStorage->img;
     kBackMS.lastUse = kBackMS.lastMainUse = m_uiSerial;
+    if (!m_kOverlayFrame.empty())
+        RenderOverlay(hCmd, kBackMS, m_pBackBuffer->AttachmentView());
     GpuImage& kBack = kBackMS.samples > 1 ? *ResolveForRead(hCmd, kBackMS) : kBackMS;
     VkImage hSwap = m_kSwapImages[uiImage];
     // Keep the back buffer's aspect: scale to fit and clear the bars.

@@ -6,6 +6,7 @@
 // without the device lock: uploads go through staging buffers and reach the worker as commands.
 // [Display] iRHIWorkerThreads=0 executes every command inline on the calling thread (no worker).
 #include "RHI/Vulkan/VkDevice.h"
+#include "RHI/DebugOverlay.h"
 #include <chrono>
 #include "RHI/Vulkan/VkPlatform.h"
 
@@ -869,6 +870,21 @@ void VulkanDevice::EndEvent()
     Emit([this]() { W_EndEvent(); });
 }
 
+void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
+{
+    AmbientOcclusionParams k = kParams;
+    Emit([this, k]() { W_ApplyAmbientOcclusion(k); });
+}
+
+void VulkanDevice::DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes)
+{
+    if (!pFont || !pFrame || uiBytes < sizeof(OverlayFrame))
+        return;
+    TexStorage* pStorage = &static_cast<VkTextureObj*>(pFont)->s;
+    auto pData = std::make_shared<std::vector<uint8_t>>((const uint8_t*)pFrame, (const uint8_t*)pFrame + uiBytes);
+    Emit([this, pStorage, pData]() { W_DrawOverlay(pStorage, *pData); });
+}
+
 void VulkanDevice::W_FrameCounters(uint32_t uiStateCalls, uint32_t uiDedupe, int64_t iApiTicks, uint64_t uiApiFrame)
 {
     m_kProf.stateCalls += uiStateCalls;
@@ -881,6 +897,7 @@ HRESULT VulkanDevice::Present(const RECT* pSourceRect, const RECT* pDestRect, HW
                               const RGNDATA* pDirtyRegion)
 {
     (void)pSourceRect, (void)pDestRect, (void)hDestWindowOverride, (void)pDirtyRegion;
+    overlay::Frame(this);   // the debug overlay, when open, over this frame
     uint32_t uiCalls = m_uiApiStateCalls, uiDedupe = m_uiApiDedupe;
     int64_t iTicks = m_iApiTicks;
     m_uiApiStateCalls = m_uiApiDedupe = 0;

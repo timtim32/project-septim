@@ -873,13 +873,15 @@ extern SettingT<INISettingCollection> uGridDistantTreeRange;
 extern SettingT<INISettingCollection> iMinGrassSize;
 extern SettingT<INISettingCollection> bAdaptiveResolution;
 extern SettingT<INISettingCollection> iUIScale;
+extern SettingT<INISettingCollection> iSSAOStrength;
+extern SettingT<INISettingCollection> iSSAORadius;
 extern SettingT<GameSettingCollection> sNormal;
 
 // Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
 enum PortRow
 {
     ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
-    ROW_UISCALE, ROW_SHOW_FPS, ROW_COUNT
+    ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_COUNT
 };
 static const SInt32 kiPortFirstID = 49;
 static const SInt32 kiRetailRows = 27;
@@ -902,6 +904,8 @@ static const PortRowInfo kaPortRows[ROW_COUNT] = {
     {"adaptive", "Adaptive Res.", false},
     {"uiscale", "UI Scale", false},
     {"showfps", "Show FPS", false},
+    {"ssao", "Ambient Occlusion", false},
+    {"ssaoradius", "AO Radius", false},
 };
 static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
 static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
@@ -911,6 +915,8 @@ static const UInt32 kauiAnisoSteps[] = {0, 2, 4, 8, 16};
 static const UInt32 kauiLODSteps[] = {5, 10, 15, 20, 25};
 static const UInt32 kauiGrassSteps[] = {60, 80, 100, 140, 200};   // iMinGrassSize: smaller is denser
 static const UInt32 kauiShadowSteps[] = {256, 512, 1024, 2048};
+static const UInt32 kauiSSAOSteps[] = {0, 50, 100, 150, 200, 250, 300};   // percent strength, 0 = off
+static const UInt32 kauiSSAORadiusSteps[] = {16, 20, 24, 28, 32, 48, 64};   // world units
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
@@ -1027,6 +1033,8 @@ static const VideoRow kaVideoRows[] = {
     {"antialias", "video_antialias_rect", -1},
     {"hdr", "video_hdr_button", -1},
     {"bloom", "video_bloom_button", -1},
+    {0, 0, ROW_SSAO},
+    {0, 0, ROW_SSAORADIUS},
     {"gamma", "video_gamma_slider_marker", -1},
     {0, 0, ROW_FOV},
     {"viewdist", "video_viewdist_slider_marker", -1},
@@ -1255,6 +1263,14 @@ void VideoMenu::SetPortRowText()
         case ROW_UISCALE:
             snprintf(ac, sizeof(ac), "%d%%", (int)(InterfaceManager::QUIScale() * 100.0f + 0.5f));
             break;
+        case ROW_SSAO:
+            snprintf(ac, sizeof(ac), "%d%%", (int)iSSAOStrength.uValue.i);
+            if (iSSAOStrength.uValue.i <= 0)
+                pText = sOff.uValue.str;
+            break;
+        case ROW_SSAORADIUS:
+            snprintf(ac, sizeof(ac), "%d", (int)iSSAORadius.uValue.i);
+            break;
         default:
             continue;
         }
@@ -1315,6 +1331,13 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         break;
     case ROW_SHADOWMAP:
         Renderer::iShadowMapResolution.uValue.u = STEP(kauiShadowSteps, Renderer::iShadowMapResolution.uValue.u, bUp);
+        break;
+    case ROW_SSAO:
+        // Live from the next frame.
+        iSSAOStrength.uValue.i = (SInt32)STEP(kauiSSAOSteps, (UInt32)(iSSAOStrength.uValue.i > 0 ? iSSAOStrength.uValue.i : 0), bUp);
+        break;
+    case ROW_SSAORADIUS:
+        iSSAORadius.uValue.i = (SInt32)STEP(kauiSSAORadiusSteps, (UInt32)(iSSAORadius.uValue.i > 0 ? iSSAORadius.uValue.i : 0), bUp);
         break;
     case ROW_UISCALE:
     {

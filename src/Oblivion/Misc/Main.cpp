@@ -782,6 +782,7 @@ class NiAVObject;
 #if defined(_WIN32) && defined(TES4_SDL)
 #include "RHI/RHI.h"
 #endif
+#include "RHI/DebugOverlay.h"
 
 // Frame counter, incremented once per Main::OnIdle.
 // GLOBAL PC1.2.1 0x00B02C54 XB1.2.1 ? PC1.2 0x00B02C54 PC1.1 0x00AC4ACC PC1.0 0x00AAF4D8 XB1.0 ?. Name src: OR PDB
@@ -3060,6 +3061,54 @@ class ShadowSceneNode;
 #define MAINRENDER_TARGET_WIDTH(apTarget) ((apTarget)->m_spRenderedTexture ? (apTarget)->m_spRenderedTexture->GetWidth() : 0)
 #define MAINRENDER_TARGET_HEIGHT(apTarget) ((apTarget)->m_spRenderedTexture ? (apTarget)->m_spRenderedTexture->GetHeight() : 0)
 
+#ifdef TES4_PTR64
+// Screen-space ambient occlusion (RHI/Vulkan/VkSSAO.cpp), in the Video menu and Oblivion.ini.
+SettingT<INISettingCollection> iSSAOStrength("iSSAOStrength:Display", 200);        // percent; 0 = off
+SettingT<INISettingCollection> iSSAORadius("iSSAORadius:Display", 28);             // world units
+SettingT<INISettingCollection> iSSAOFadeDistance("iSSAOFadeDistance:Display", 14000);  // gone past this depth
+SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);            // show the occlusion only
+
+// Over the world as drawn so far, with the world camera's projection (the first person pass clears the depth next).
+static const char* AmbientOcclusionStatus()
+{
+    return iSSAOStrength.uValue.i <= 0 ? "off (strength 0)" : rhi::g_pAmbientOcclusionStatus;
+}
+
+static void ApplyAmbientOcclusion(NiD3DRenderer* apRenderer)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Ambient occlusion (SSAO)";
+        overlay::AddInt(kSection, "Strength", &iSSAOStrength.uValue.i, 0, 300, "%d%%");
+        overlay::AddInt(kSection, "Radius", &iSSAORadius.uValue.i, 8, 256, "%d units");
+        overlay::AddInt(kSection, "Fade distance", &iSSAOFadeDistance.uValue.i, 1000, 30000, "%d units");
+        overlay::AddBool(kSection, "Show occlusion only", &bSSAODebug.uValue.b);
+        overlay::AddText(kSection, AmbientOcclusionStatus);
+    }
+    if (!rhi::g_pActiveDevice || iSSAOStrength.uValue.i <= 0)
+        return;
+    const float* p = apRenderer->GetD3DProj();
+    if (p[11] == 0.0f)
+        return;   // orthographic
+    float fFade = (float)(iSSAOFadeDistance.uValue.i > 100 ? iSSAOFadeDistance.uValue.i : 100);
+    rhi::AmbientOcclusionParams kParams;
+    kParams.fP00 = p[0];
+    kParams.fP11 = p[5];
+    kParams.fP20 = p[8];
+    kParams.fP21 = p[9];
+    kParams.fP22 = p[10];
+    kParams.fP32 = p[14];
+    kParams.fRadius = (float)(iSSAORadius.uValue.i > 4 ? iSSAORadius.uValue.i : 4);
+    kParams.fIntensity = iSSAOStrength.uValue.i / 100.0f;
+    kParams.fFadeStart = fFade * 0.6f;
+    kParams.fFadeEnd = fFade;
+    kParams.bDebug = bSSAODebug.uValue.b;
+    rhi::g_pActiveDevice->ApplyAmbientOcclusion(kParams);
+}
+#endif
+
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x0040C830 XB1.2.1 0x821184B8 PC1.2 0x0040C800 PC1.1 0x004077A0 PC1.0 0x004078D0 XB1.0 ?.
 void Main::DrawWorld(BSRenderedTexture* apDestination)
@@ -3205,6 +3254,9 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         pSun->CalculateSunGlare(1);
     g_bHDRCapture = false;
     g_bHDRCaptureActive = false;
+#ifdef TES4_PTR64
+    ApplyAmbientOcclusion(pRenderer);
+#endif
 
     // The first person player is drawn last with its own shadow pass.
     bool bShadowPass = BSShaderManager::bImageSpaceEffects && BSShaderManager::bUseRefractionShader && BSShaderManager::eShaderLevel >= 2;
