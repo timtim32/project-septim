@@ -19,7 +19,8 @@ included.
 - No frame cap, stable physics at any frame rate.
 - Video settings apply live, with resolution scale, adaptive resolution and UI scale.
 - HDR and anti-aliasing together.
-- Screen-space ambient occlusion, FXAA/SMAA and CAS sharpening, with an F10 overlay to tune render effects live.
+- Screen-space ambient occlusion, FXAA/SMAA, color grading with LUTs and CAS sharpening, with an F10 overlay to
+  tune render effects live.
 - Controller support in every menu, with an on-screen keyboard and Xbox, PlayStation, Switch or Steam Deck button prompts.
 - OBSE script mods work without OBSE. OBSE plugins (.dll) won't load because they patch the original 32-bit exe.
   I'll look to port over the most popular plugins' features.
@@ -134,6 +135,15 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   keeps running (Video menu: Post AA)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA
   (Video menu: Sharpening)
+- [Display] bColorGrading=0: color grading on/off (Video menu: Color Grading); the controls below are live in the F10
+  overlay and the pass is skipped while they are neutral
+  - iGradeContrast=100, iGradeSaturation=100, iGradeGamma=100, iGradeGain=100: percent, 100 neutral
+  - iGradeVibrance=0, iGradeTemperature=0, iGradeTint=0, iGradeLift=0: -100..100, 0 neutral
+  - sColorLUT=: a LUT strip PNG under Data (e.g. `LUTs\Warm.png`): 8-bit RGB(A), n*n x n pixels with n 16..64
+    (1024x32 or 4096x64, the ReShade LUT layout: blue picks the tile, red runs across it, green down). Make one by
+    grading a screenshot with a neutral strip pasted in, then cutting the strip out. A missing or malformed file is
+    reported in the log and the overlay and ignored
+  - iColorLUTAmount=100: percent of the LUT look blended in
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches

@@ -649,7 +649,8 @@ public:
     void W_EndEvent();
     void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
-    void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch);
+    void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
+                            TexStorage* pLut);
 
     // ---- backend internals (VkDevice.cpp, VkResources.cpp, VkDraw.cpp)
     DeviceMutex m_kMutex;
@@ -934,6 +935,8 @@ public:
     GpuImage m_kPostScratch, m_kPostScratch2, m_kSmaaEdges, m_kSmaaWeights;
     Texture* m_pSmaaArea = nullptr;     // front end: SMAA lookup textures, created on first use
     Texture* m_pSmaaSearch = nullptr;
+    Texture* m_pColorLut = nullptr;     // front end: the grading LUT strip of m_uiColorLutVersion
+    unsigned m_uiColorLutVersion = 0;
     bool m_bPostFailed = false;
     bool EnsurePostPass();
     VkPipeline PostPipeline(uint32_t uiShader, VkFormat eFormat);

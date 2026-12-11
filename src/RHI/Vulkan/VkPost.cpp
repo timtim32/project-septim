@@ -21,6 +21,7 @@ enum PostShader : uint32_t
     POST_SMAA_WEIGHTS,
     POST_SMAA_BLEND,
     POST_CAS,
+    POST_GRADE,
 };
 
 static const char kPostVs[] =
@@ -186,12 +187,47 @@ static const char kCas[] =
     "    outColor = vec4(clamp((b * wRGB + d * wRGB + f * wRGB + h * wRGB + e) * rcpWeightRGB, 0.0, 1.0), 1.0);\n"
     "}\n";
 
+// Color grading. White balance, lift and gain in (approximately) linear light, gamma, then contrast, saturation and
+// vibrance on the display-encoded value, then the LUT strip (n^2 x n, blue picks the tile) with a manual blend
+// between the two nearest blue tiles. The output is dithered against 8-bit banding.
+// pc.a = (contrast, saturation, vibrance, -), pc.b = (temperature, tint, lift, gain), pc.c = (gamma, lut size, -, lut amount)
+static const char kGrade[] =
+    "vec3 Luma3(vec3 c) { return vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))); }\n"
+    "vec3 Lut(vec3 c) {\n"
+    "    float n = pc.c.y;\n"
+    "    c = clamp(c, 0.0, 1.0) * (n - 1.0);\n"
+    "    float b0 = floor(c.b);\n"
+    "    float b1 = min(b0 + 1.0, n - 1.0);\n"
+    "    vec2 uv = vec2((c.r + 0.5) / (n * n), (c.g + 0.5) / n);\n"
+    "    vec3 l0 = textureLod(uTex1, uv + vec2(b0 / n, 0.0), 0.0).rgb;\n"
+    "    vec3 l1 = textureLod(uTex1, uv + vec2(b1 / n, 0.0), 0.0).rgb;\n"
+    "    return mix(l0, l1, c.b - b0);\n"
+    "}\n"
+    "void main() {\n"
+    "    vec3 c = texelFetch(uTex0, ivec2(gl_FragCoord.xy), 0).rgb;\n"
+    "    vec3 lin = pow(c, vec3(2.2));\n"
+    "    lin *= vec3(1.0 + 0.1 * pc.b.x, 1.0, 1.0 - 0.1 * pc.b.x);\n"
+    "    lin *= vec3(1.0 + 0.05 * pc.b.y, 1.0 - 0.1 * pc.b.y, 1.0 + 0.05 * pc.b.y);\n"
+    "    lin = pc.b.w * (lin + pc.b.z * (1.0 - lin));\n"
+    "    lin = pow(max(lin, 0.0), vec3(1.0 / pc.c.x));\n"
+    "    c = pow(lin, vec3(1.0 / 2.2));\n"
+    "    c = (c - 0.5) * pc.a.x + 0.5;\n"
+    "    c = mix(Luma3(c), c, pc.a.y);\n"
+    "    float sat = clamp(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.0, 1.0);\n"
+    "    c = clamp(mix(Luma3(c), c, 1.0 + pc.a.z * (1.0 - sat)), 0.0, 1.0);\n"
+    "    if (pc.c.w > 0.0)\n"
+    "        c = mix(c, Lut(c), pc.c.w);\n"
+    "    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n"
+    "    outColor = vec4(c + (noise - 0.5) / 255.0, 1.0);\n"
+    "}\n";
+
 static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
     {
     case POST_FXAA: return kFxaa;
     case POST_CAS: return kCas;
+    case POST_GRADE: return kGrade;
     case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
     case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
     case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
@@ -421,7 +457,8 @@ void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView
     vkCmdEndRendering(hCmd);
 }
 
-void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pSmaaArea, TexStorage* pSmaaSearch)
+void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
+                                      TexStorage* pLut)
 {
     if (m_bPostFailed || !m_pBackBuffer || !m_pBackBuffer->m_pStorage->hasImage)
         return;
@@ -434,6 +471,10 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     bool bAA = k.iAAMode > 0;
     bool bSmaa = k.iAAMode == 2;
     bool bCas = k.fSharpen > 0.0f;
+    bool bGrade = k.bGrade;
+    if (pLut && (!pLut->hasImage || !pLut->img.sampledView))
+        pLut = nullptr;
+    int iPasses = (bAA ? 1 : 0) + (bGrade ? 1 : 0) + (bCas ? 1 : 0);
     if (bSmaa && (!pSmaaArea || !pSmaaArea->hasImage || !pSmaaArea->img.sampledView || !pSmaaSearch ||
                   !pSmaaSearch->hasImage || !pSmaaSearch->img.sampledView))
     {
@@ -445,7 +486,7 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     uint32_t w = kBack.width, h = kBack.height;
     bool bOk = EnsurePostPass() && EnsurePostImage(m_kPostScratch, w, h, kBack.format, "PostScratch");
     VkPipeline hFxaa = VK_NULL_HANDLE, hEdges = VK_NULL_HANDLE, hWeights = VK_NULL_HANDLE, hBlend = VK_NULL_HANDLE,
-               hCas = VK_NULL_HANDLE;
+               hCas = VK_NULL_HANDLE, hGrade = VK_NULL_HANDLE;
     if (bOk && bAA && !bSmaa)
         bOk = (hFxaa = PostPipeline(POST_FXAA, kBack.format)) != VK_NULL_HANDLE;
     if (bOk && bSmaa)
@@ -456,8 +497,10 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
               (hBlend = PostPipeline(POST_SMAA_BLEND, kBack.format));
     if (bOk && bCas)
         bOk = (hCas = PostPipeline(POST_CAS, kBack.format)) != VK_NULL_HANDLE;
-    // With AA and sharpening both on, AA writes the second scratch image and sharpening reads it.
-    if (bOk && bAA && bCas)
+    if (bOk && bGrade)
+        bOk = (hGrade = PostPipeline(POST_GRADE, kBack.format)) != VK_NULL_HANDLE;
+    // With more than one pass the passes ping-pong between the second scratch image and the first (free once read).
+    if (bOk && iPasses > 1)
         bOk = EnsurePostImage(m_kPostScratch2, w, h, kBack.format, "PostScratch2");
     if (!bOk)
     {
@@ -479,11 +522,42 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     Transition(hCmd, kScratch, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     kScratch.lastUse = kScratch.lastMainUse = m_uiSerial;
 
+    // Each pass reads pIn and writes the next ping-pong image, the last one the back buffer.
+    GpuImage* pIn = &kScratch;
+    GpuImage* apPing[2] = {&m_kPostScratch2, &m_kPostScratch};
+    int iPing = 0;
+    GpuImage* pOut = nullptr;
+    VkImageView hOutView = VK_NULL_HANDLE;
+    auto NextTarget = [&]()
+    {
+        if (--iPasses == 0)
+        {
+            pOut = &kBack;
+            hOutView = m_pBackBuffer->AttachmentView();
+        }
+        else
+        {
+            pOut = apPing[iPing];
+            iPing ^= 1;
+            hOutView = pOut->sampledView;
+        }
+    };
+    auto PassDone = [&]()
+    {
+        if (pOut != &kBack)
+        {
+            Transition(hCmd, *pOut, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            pIn = pOut;
+        }
+    };
+
     float afPush[16] = {1.0f / w, 1.0f / h, (float)w, (float)h};
-    GpuImage& kAAOut = bCas ? m_kPostScratch2 : kBack;
-    VkImageView hAAOutView = bCas ? m_kPostScratch2.sampledView : m_pBackBuffer->AttachmentView();
     if (bAA && !bSmaa)
-        PostDraw(hCmd, kAAOut, hAAOutView, hFxaa, &kScratch.sampledView, 1, afPush);
+    {
+        NextTarget();
+        PostDraw(hCmd, *pOut, hOutView, hFxaa, &pIn->sampledView, 1, afPush);
+        PassDone();
+    }
     else if (bSmaa)
     {
         TexStorage* apLut[2] = {pSmaaArea, pSmaaSearch};
@@ -492,24 +566,48 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
             Transition(hCmd, p->img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             p->img.lastUse = p->img.lastMainUse = m_uiSerial;
         }
-        PostDraw(hCmd, m_kSmaaEdges, m_kSmaaEdges.sampledView, hEdges, &kScratch.sampledView, 1, afPush, true);
+        PostDraw(hCmd, m_kSmaaEdges, m_kSmaaEdges.sampledView, hEdges, &pIn->sampledView, 1, afPush, true);
         Transition(hCmd, m_kSmaaEdges, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkImageView ahWeightIn[4] = {m_kSmaaEdges.sampledView, pSmaaArea->img.sampledView, pSmaaArea->img.sampledView,
                                      pSmaaSearch->img.sampledView};
         PostDraw(hCmd, m_kSmaaWeights, m_kSmaaWeights.sampledView, hWeights, ahWeightIn, 4, afPush, true);
         Transition(hCmd, m_kSmaaWeights, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        VkImageView ahBlendIn[2] = {kScratch.sampledView, m_kSmaaWeights.sampledView};
-        PostDraw(hCmd, kAAOut, hAAOutView, hBlend, ahBlendIn, 2, afPush);
+        NextTarget();
+        VkImageView ahBlendIn[2] = {pIn->sampledView, m_kSmaaWeights.sampledView};
+        PostDraw(hCmd, *pOut, hOutView, hBlend, ahBlendIn, 2, afPush);
+        PassDone();
+    }
+    if (bGrade)
+    {
+        if (pLut)
+        {
+            Transition(hCmd, pLut->img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            pLut->img.lastUse = pLut->img.lastMainUse = m_uiSerial;
+        }
+        const float* g = k.afGrade;
+        float afGrade[16] = {1.0f / w, 1.0f / h, (float)w, (float)h,
+                             g[0], g[1], g[2], 0.0f,
+                             g[3], g[4], g[5], g[7],
+                             g[6] > 0.01f ? g[6] : 0.01f, pLut ? (float)k.iLutSize : 0.0f, 0.0f,
+                             pLut ? k.fLutAmount : 0.0f};
+        NextTarget();
+        // Binding 1 always holds an image: the LUT, or the input again when there is none (the shader skips it).
+        VkImageView ahIn[2] = {pIn->sampledView, pLut ? pLut->img.sampledView : pIn->sampledView};
+        PostDraw(hCmd, *pOut, hOutView, hGrade, ahIn, 2, afGrade);
+        PassDone();
     }
     if (bCas)
     {
-        GpuImage& kIn = bAA ? m_kPostScratch2 : kScratch;
-        Transition(hCmd, kIn, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         float afCas[16] = {1.0f / w, 1.0f / h, (float)w, (float)h, k.fSharpen};
-        PostDraw(hCmd, kBack, m_pBackBuffer->AttachmentView(), hCas, &kIn.sampledView, 1, afCas);
+        NextTarget();
+        PostDraw(hCmd, *pOut, hOutView, hCas, &pIn->sampledView, 1, afCas);
+        PassDone();
     }
-    static const char* const kapStatus[3][2] = {{"off", "CAS"}, {"FXAA", "FXAA + CAS"}, {"SMAA", "SMAA + CAS"}};
-    g_pPostProcessStatus = kapStatus[bSmaa ? 2 : bAA ? 1 : 0][bCas ? 1 : 0];
+    static char s_acStatus[64];
+    snprintf(s_acStatus, sizeof(s_acStatus), "%s%s%s%s%s", bSmaa ? "SMAA" : bAA ? "FXAA" : "",
+             bAA && (bGrade || bCas) ? " + " : "", bGrade ? (pLut ? "grading (LUT)" : "grading") : "",
+             bGrade && bCas ? " + " : "", bCas ? "CAS" : "");
+    g_pPostProcessStatus = s_acStatus;
 
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
     m_hBoundPipeline = VK_NULL_HANDLE;

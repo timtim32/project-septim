@@ -321,6 +321,16 @@ struct PostProcessParams
 {
     int iAAMode;      // 0 off, 1 FXAA, 2 SMAA
     float fSharpen;   // contrast-adaptive sharpening 0..1, 0 off; runs after AA
+    // Color grading between AA and sharpening; off when bGrade is false. afGrade: contrast, saturation (1 neutral),
+    // vibrance, temperature, tint (-1..1, 0 neutral), lift (0 neutral), gamma, gain (1 neutral).
+    bool bGrade;
+    float afGrade[8];
+    // Optional LUT strip in RGBA8 rows, iLutSize^2 wide and iLutSize high (ReShade layout); re-uploaded when
+    // uiLutVersion changes; null for none.
+    const unsigned char* pLutRGBA;
+    int iLutSize;
+    unsigned uiLutVersion;
+    float fLutAmount;   // 0..1
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).

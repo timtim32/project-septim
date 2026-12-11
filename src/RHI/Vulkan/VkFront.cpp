@@ -880,7 +880,7 @@ void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
 
 void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
 {
-    if (kParams.iAAMode <= 0 && kParams.fSharpen <= 0.0f)
+    if (kParams.iAAMode <= 0 && kParams.fSharpen <= 0.0f && !kParams.bGrade)
     {
         g_pPostProcessStatus = "off";
         return;
@@ -913,8 +913,42 @@ void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
     }
     TexStorage* pArea = m_pSmaaArea ? &static_cast<VkTextureObj*>(m_pSmaaArea)->s : nullptr;
     TexStorage* pSearch = m_pSmaaSearch ? &static_cast<VkTextureObj*>(m_pSmaaSearch)->s : nullptr;
+    // The grading LUT, a BGRA texture rebuilt when the game hands over a new one.
+    if (kParams.uiLutVersion != m_uiColorLutVersion)
+    {
+        m_uiColorLutVersion = kParams.uiLutVersion;
+        if (m_pColorLut)
+            m_pColorLut->Release();
+        m_pColorLut = nullptr;
+        UINT n = kParams.pLutRGBA ? (UINT)kParams.iLutSize : 0;
+        Texture* pTex = nullptr;
+        D3DLOCKED_RECT kRect;
+        if (n && SUCCEEDED(CreateTexture(n * n, n, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &pTex, 0)) && pTex)
+        {
+            if (SUCCEEDED(pTex->LockRect(0, &kRect, 0, 0)))
+            {
+                for (UINT y = 0; y < n; y++)
+                {
+                    const unsigned char* pSrc = kParams.pLutRGBA + (size_t)y * n * n * 4;
+                    uint8_t* pDst = (uint8_t*)kRect.pBits + (size_t)y * kRect.Pitch;
+                    for (UINT x = 0; x < n * n; x++, pSrc += 4, pDst += 4)
+                    {
+                        pDst[0] = pSrc[2];
+                        pDst[1] = pSrc[1];
+                        pDst[2] = pSrc[0];
+                        pDst[3] = 255;
+                    }
+                }
+                pTex->UnlockRect(0);
+            }
+            m_pColorLut = pTex;
+        }
+    }
     PostProcessParams k = kParams;
-    Emit([this, k, pArea, pSearch]() { W_ApplyPostProcess(k, pArea, pSearch); });
+    k.pLutRGBA = nullptr;   // the worker reads the uploaded texture, not the game's pixels
+    CsRef<Texture> kLut(kParams.bGrade && kParams.fLutAmount > 0.0f ? m_pColorLut : nullptr);
+    Emit([this, k, pArea, pSearch, kLut = std::move(kLut)]()
+         { W_ApplyPostProcess(k, pArea, pSearch, kLut.p ? &static_cast<VkTextureObj*>(kLut.p)->s : nullptr); });
 }
 
 void VulkanDevice::DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes)
