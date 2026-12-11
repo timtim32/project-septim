@@ -331,6 +331,8 @@ struct PostProcessParams
     int iLutSize;
     unsigned uiLutVersion;
     float fLutAmount;   // 0..1
+    // Lens effects, last in the stage; all 0 skips the pass. Each 0..1; the vignette radius 0..1 moves its start.
+    float fVignette, fVignetteRadius, fGrain, fChromatic;
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).

@@ -19,8 +19,8 @@ included.
 - No frame cap, stable physics at any frame rate.
 - Video settings apply live, with resolution scale, adaptive resolution and UI scale.
 - HDR and anti-aliasing together.
-- Screen-space ambient occlusion, FXAA/SMAA, color grading with LUTs and CAS sharpening, with an F10 overlay to
-  tune render effects live.
+- Screen-space ambient occlusion, FXAA/SMAA, color grading with LUTs, CAS sharpening and lens effects (vignette,
+  film grain, chromatic aberration), with an F10 overlay to tune render effects live.
 - Controller support in every menu, with an on-screen keyboard and Xbox, PlayStation, Switch or Steam Deck button prompts.
 - OBSE script mods work without OBSE. OBSE plugins (.dll) won't load because they patch the original 32-bit exe.
   I'll look to port over the most popular plugins' features.
@@ -146,6 +146,12 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
     livelier foliage, warm highlights) and `LUTs\Neutral.png` (the starting strip); both come from
     toolchain/tools/make_luts.py into toolchain/luts, so for a source build copy that folder to Data\LUTs
   - iColorLUTAmount=100: percent of the LUT look blended in
+- [Display] lens effects, last in the post stage (after sharpening, so grain is not sharpened), F10 overlay only; all
+  0 skips the pass
+  - iVignette=0: corner darkening 0-100; on screens wider than 16:9 the corners match a 16:9 screen
+  - iVignetteRadius=50: 0-100, how far from the centre the vignette starts
+  - iFilmGrain=0: animated luma grain 0-100, strongest in the midtones
+  - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches

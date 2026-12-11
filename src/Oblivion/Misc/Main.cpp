@@ -3083,6 +3083,11 @@ SettingT<INISettingCollection> iGradeGamma("iGradeGamma:Display", 100);         
 SettingT<INISettingCollection> iGradeGain("iGradeGain:Display", 100);                // percent, highlights
 SettingT<INISettingCollection> sColorLUT("sColorLUT:Display", "");                   // PNG strip under Data, "" none
 SettingT<INISettingCollection> iColorLUTAmount("iColorLUTAmount:Display", 100);      // percent
+// Lens effects (post stage, last), F10 overlay only; all 0 skips the pass.
+SettingT<INISettingCollection> iVignette("iVignette:Display", 0);                   // strength 0-100
+SettingT<INISettingCollection> iVignetteRadius("iVignetteRadius:Display", 50);      // 0-100, where it starts
+SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 0);                 // strength 0-100
+SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Display", 0);  // strength 0-100
 
 static const char* PostProcessStatus()
 {
@@ -3254,6 +3259,11 @@ static void ApplyPostProcess()
         overlay::AddInt(kGrade, "Gain (highlights)", &iGradeGain.uValue.i, 50, 200, "%d%%");
         overlay::AddInt(kGrade, "LUT amount", &iColorLUTAmount.uValue.i, 0, 100, "%d%%");
         overlay::AddText(kGrade, ColorLutStatus);
+        static const char kLens[] = "Lens effects";
+        overlay::AddInt(kLens, "Vignette", &iVignette.uValue.i, 0, 100);
+        overlay::AddInt(kLens, "Vignette radius", &iVignetteRadius.uValue.i, 0, 100);
+        overlay::AddInt(kLens, "Film grain", &iFilmGrain.uValue.i, 0, 100);
+        overlay::AddInt(kLens, "Chromatic aberration", &iChromaticAberration.uValue.i, 0, 100);
         overlay::AddText(kSection, PostProcessStatus);
     }
     if (!rhi::g_pActiveDevice)
@@ -3278,6 +3288,10 @@ static void ApplyPostProcess()
     kParams.uiLutVersion = s_uiLutVersion;
     kParams.fLutAmount = s_akLut.empty() ? 0.0f : Clamp(iColorLUTAmount.uValue.i, 0, 100) / 100.0f;
     static const float kafNeutral[8] = {1, 1, 0, 0, 0, 0, 1, 1};
+    kParams.fVignette = Clamp(iVignette.uValue.i, 0, 100) / 100.0f;
+    kParams.fVignetteRadius = Clamp(iVignetteRadius.uValue.i, 0, 100) / 100.0f;
+    kParams.fGrain = Clamp(iFilmGrain.uValue.i, 0, 100) / 100.0f;
+    kParams.fChromatic = Clamp(iChromaticAberration.uValue.i, 0, 100) / 100.0f;
     kParams.bGrade = bColorGrading.uValue.b && (kParams.fLutAmount > 0.0f || memcmp(g, kafNeutral, sizeof(kafNeutral)));
     rhi::g_pActiveDevice->ApplyPostProcess(kParams);
 }

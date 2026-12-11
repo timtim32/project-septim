@@ -22,6 +22,7 @@ enum PostShader : uint32_t
     POST_SMAA_BLEND,
     POST_CAS,
     POST_GRADE,
+    POST_LENS,
 };
 
 static const char kPostVs[] =
@@ -221,6 +222,43 @@ static const char kGrade[] =
     "    outColor = vec4(c + (noise - 0.5) / 255.0, 1.0);\n"
     "}\n";
 
+// Lens effects in one pass: chromatic aberration (red and blue fetched along the radius, apart), a vignette whose
+// corners match a 16:9 screen on wider ones (the falloff is an ellipse there, not darker corners), and film grain on
+// luma, strongest in the midtones, from an integer hash (PCG) of pixel and frame, so it moves and stays exact on any
+// GPU (a sin() hash loses precision at large pixel coordinates).
+// pc.a = (vignette, vignette radius, grain, chromatic), pc.b.x = frame seed
+static const char kLens[] =
+    "uint Pcg(uint v) {\n"
+    "    uint s = v * 747796405u + 2891336453u;\n"
+    "    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;\n"
+    "    return (w >> 22u) ^ w;\n"
+    "}\n"
+    "void main() {\n"
+    "    vec2 d = vUV - 0.5;\n"
+    "    vec3 c;\n"
+    "    if (pc.a.w > 0.0) {\n"
+    "        vec2 o = d * (pc.a.w * 0.012);\n"
+    "        c = vec3(textureLod(uTex0, vUV + o, 0.0).r, textureLod(uTex0, vUV, 0.0).g, textureLod(uTex0, vUV - o, 0.0).b);\n"
+    "    } else {\n"
+    "        c = texelFetch(uTex0, ivec2(gl_FragCoord.xy), 0).rgb;\n"
+    "    }\n"
+    "    if (pc.a.x > 0.0) {\n"
+    "        float k = min(pc.frame.z / pc.frame.w, 16.0 / 9.0);\n"
+    "        float r = length(vec2(d.x * k, d.y)) / length(vec2(0.5 * k, 0.5));\n"
+    "        float inner = mix(0.15, 0.85, pc.a.y);\n"
+    "        float f = smoothstep(inner, 1.1, r);\n"
+    "        c *= 1.0 - 0.75 * pc.a.x * f;\n"
+    "    }\n"
+    "    if (pc.a.z > 0.0) {\n"
+    "        uvec2 q = uvec2(gl_FragCoord.xy);\n"
+    "        uint h = Pcg(q.x + Pcg(q.y + Pcg(uint(pc.b.x))));\n"
+    "        float n = float(h & 0xffffu) / 65535.0 + float(h >> 16u) / 65535.0 - 1.0;\n"
+    "        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+    "        c += n * pc.a.z * 0.10 * (0.35 + 2.6 * l * (1.0 - l));\n"
+    "    }\n"
+    "    outColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
+    "}\n";
+
 static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
@@ -228,6 +266,7 @@ static std::string PostShaderSource(uint32_t uiShader)
     case POST_FXAA: return kFxaa;
     case POST_CAS: return kCas;
     case POST_GRADE: return kGrade;
+    case POST_LENS: return kLens;
     case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
     case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
     case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
@@ -472,9 +511,10 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     bool bSmaa = k.iAAMode == 2;
     bool bCas = k.fSharpen > 0.0f;
     bool bGrade = k.bGrade;
+    bool bLens = k.fVignette > 0.0f || k.fGrain > 0.0f || k.fChromatic > 0.0f;
     if (pLut && (!pLut->hasImage || !pLut->img.sampledView))
         pLut = nullptr;
-    int iPasses = (bAA ? 1 : 0) + (bGrade ? 1 : 0) + (bCas ? 1 : 0);
+    int iPasses = (bAA ? 1 : 0) + (bGrade ? 1 : 0) + (bCas ? 1 : 0) + (bLens ? 1 : 0);
     if (bSmaa && (!pSmaaArea || !pSmaaArea->hasImage || !pSmaaArea->img.sampledView || !pSmaaSearch ||
                   !pSmaaSearch->hasImage || !pSmaaSearch->img.sampledView))
     {
@@ -486,7 +526,7 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     uint32_t w = kBack.width, h = kBack.height;
     bool bOk = EnsurePostPass() && EnsurePostImage(m_kPostScratch, w, h, kBack.format, "PostScratch");
     VkPipeline hFxaa = VK_NULL_HANDLE, hEdges = VK_NULL_HANDLE, hWeights = VK_NULL_HANDLE, hBlend = VK_NULL_HANDLE,
-               hCas = VK_NULL_HANDLE, hGrade = VK_NULL_HANDLE;
+               hCas = VK_NULL_HANDLE, hGrade = VK_NULL_HANDLE, hLens = VK_NULL_HANDLE;
     if (bOk && bAA && !bSmaa)
         bOk = (hFxaa = PostPipeline(POST_FXAA, kBack.format)) != VK_NULL_HANDLE;
     if (bOk && bSmaa)
@@ -499,6 +539,8 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         bOk = (hCas = PostPipeline(POST_CAS, kBack.format)) != VK_NULL_HANDLE;
     if (bOk && bGrade)
         bOk = (hGrade = PostPipeline(POST_GRADE, kBack.format)) != VK_NULL_HANDLE;
+    if (bOk && bLens)
+        bOk = (hLens = PostPipeline(POST_LENS, kBack.format)) != VK_NULL_HANDLE;
     // With more than one pass the passes ping-pong between the second scratch image and the first (free once read).
     if (bOk && iPasses > 1)
         bOk = EnsurePostImage(m_kPostScratch2, w, h, kBack.format, "PostScratch2");
@@ -603,10 +645,26 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         PostDraw(hCmd, *pOut, hOutView, hCas, &pIn->sampledView, 1, afCas);
         PassDone();
     }
-    static char s_acStatus[64];
-    snprintf(s_acStatus, sizeof(s_acStatus), "%s%s%s%s%s", bSmaa ? "SMAA" : bAA ? "FXAA" : "",
-             bAA && (bGrade || bCas) ? " + " : "", bGrade ? (pLut ? "grading (LUT)" : "grading") : "",
-             bGrade && bCas ? " + " : "", bCas ? "CAS" : "");
+    if (bLens)
+    {
+        float afLens[16] = {1.0f / w, 1.0f / h, (float)w, (float)h, k.fVignette, k.fVignetteRadius, k.fGrain,
+                            k.fChromatic, (float)(m_uiSerial % 4096u)};
+        NextTarget();
+        PostDraw(hCmd, *pOut, hOutView, hLens, &pIn->sampledView, 1, afLens);
+        PassDone();
+    }
+    static char s_acStatus[96];
+    const char* apPart[4] = {bSmaa ? "SMAA" : bAA ? "FXAA" : nullptr,
+                             bGrade ? (pLut ? "grading (LUT)" : "grading") : nullptr, bCas ? "CAS" : nullptr,
+                             bLens ? "lens" : nullptr};
+    s_acStatus[0] = 0;
+    for (const char* p : apPart)
+        if (p)
+        {
+            if (s_acStatus[0])
+                strncat(s_acStatus, " + ", sizeof(s_acStatus) - strlen(s_acStatus) - 1);
+            strncat(s_acStatus, p, sizeof(s_acStatus) - strlen(s_acStatus) - 1);
+        }
     g_pPostProcessStatus = s_acStatus;
 
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
