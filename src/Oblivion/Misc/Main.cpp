@@ -3069,6 +3069,7 @@ SettingT<INISettingCollection> iSSAOFadeDistance("iSSAOFadeDistance:Display", 14
 SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);            // show the occlusion only
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
+SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
 
 static const char* PostProcessStatus()
 {
@@ -3085,12 +3086,15 @@ static void ApplyPostProcess()
         static const char kSection[] = "Post processing";
         static const char* const kapAA[] = {"Off", "FXAA", "SMAA"};
         overlay::AddChoice(kSection, "Anti-aliasing", &iPostAA.uValue.i, kapAA, 3);
+        overlay::AddInt(kSection, "Sharpening (CAS)", &iSharpen.uValue.i, 0, 100, "%d%%");
         overlay::AddText(kSection, PostProcessStatus);
     }
     if (!rhi::g_pActiveDevice)
         return;
     rhi::PostProcessParams kParams;
     kParams.iAAMode = iPostAA.uValue.i < 0 ? 0 : iPostAA.uValue.i > 2 ? 2 : iPostAA.uValue.i;
+    int iSharp = iSharpen.uValue.i < 0 ? 0 : iSharpen.uValue.i > 100 ? 100 : iSharpen.uValue.i;
+    kParams.fSharpen = iSharp / 100.0f;
     rhi::g_pActiveDevice->ApplyPostProcess(kParams);
 }
 

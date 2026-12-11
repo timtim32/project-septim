@@ -931,7 +931,7 @@ public:
     std::vector<std::pair<uint64_t, VkShaderModule>> m_kPostPS;    // by PostShader
     std::vector<std::pair<uint64_t, VkPipeline>> m_kPostPipes;     // (PostShader << 32 | format)
     VkSampler m_hPostLinear = VK_NULL_HANDLE, m_hPostPoint = VK_NULL_HANDLE;
-    GpuImage m_kPostScratch, m_kSmaaEdges, m_kSmaaWeights;
+    GpuImage m_kPostScratch, m_kPostScratch2, m_kSmaaEdges, m_kSmaaWeights;
     Texture* m_pSmaaArea = nullptr;     // front end: SMAA lookup textures, created on first use
     Texture* m_pSmaaSearch = nullptr;
     bool m_bPostFailed = false;

@@ -20,6 +20,7 @@ enum PostShader : uint32_t
     POST_SMAA_EDGES,
     POST_SMAA_WEIGHTS,
     POST_SMAA_BLEND,
+    POST_CAS,
 };
 
 static const char kPostVs[] =
@@ -160,11 +161,37 @@ static const char kSmaaBlend[] =
     "    outColor = vec4(SMAANeighborhoodBlendingPS(vUV, offset, uTex0, uTex1).rgb, 1.0);\n"
     "}\n";
 
+// AMD FidelityFX CAS (MIT), the no-scaling filter of ffx_cas.h: a 3x3 cross whose negative lobe weight comes from the
+// local min/max, so flat areas and strong edges get little sharpening and nothing rings. pc.a.x is the sharpness 0..1.
+static const char kCas[] =
+    "vec3 Tap(ivec2 p, int x, int y) {\n"
+    "    ivec2 q = clamp(p + ivec2(x, y), ivec2(0), ivec2(pc.frame.zw) - 1);\n"
+    "    return texelFetch(uTex0, q, 0).rgb;\n"
+    "}\n"
+    "void main() {\n"
+    "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
+    "    vec3 a = Tap(p, -1, -1), b = Tap(p, 0, -1), c = Tap(p, 1, -1);\n"
+    "    vec3 d = Tap(p, -1, 0), e = Tap(p, 0, 0), f = Tap(p, 1, 0);\n"
+    "    vec3 g = Tap(p, -1, 1), h = Tap(p, 0, 1), i = Tap(p, 1, 1);\n"
+    "    vec3 mnRGB = min(min(min(d, e), min(f, b)), h);\n"
+    "    vec3 mnRGB2 = min(mnRGB, min(min(a, c), min(g, i)));\n"
+    "    mnRGB += mnRGB2;\n"
+    "    vec3 mxRGB = max(max(max(d, e), max(f, b)), h);\n"
+    "    vec3 mxRGB2 = max(mxRGB, max(max(a, c), max(g, i)));\n"
+    "    mxRGB += mxRGB2;\n"
+    "    vec3 ampRGB = sqrt(clamp(min(mnRGB, 2.0 - mxRGB) / max(mxRGB, vec3(1e-5)), 0.0, 1.0));\n"
+    "    float peak = -1.0 / mix(8.0, 5.0, clamp(pc.a.x, 0.0, 1.0));\n"
+    "    vec3 wRGB = ampRGB * peak;\n"
+    "    vec3 rcpWeightRGB = 1.0 / (1.0 + 4.0 * wRGB);\n"
+    "    outColor = vec4(clamp((b * wRGB + d * wRGB + f * wRGB + h * wRGB + e) * rcpWeightRGB, 0.0, 1.0), 1.0);\n"
+    "}\n";
+
 static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
     {
     case POST_FXAA: return kFxaa;
+    case POST_CAS: return kCas;
     case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
     case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
     case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
@@ -194,7 +221,7 @@ void VulkanDevice::DestroyPostPass()
     if (m_hPostPoint)
         vkDestroySampler(m_hDevice, m_hPostPoint, 0);
     m_hPostLinear = m_hPostPoint = VK_NULL_HANDLE;
-    GpuImage* apImg[3] = {&m_kPostScratch, &m_kSmaaEdges, &m_kSmaaWeights};
+    GpuImage* apImg[4] = {&m_kPostScratch, &m_kPostScratch2, &m_kSmaaEdges, &m_kSmaaWeights};
     for (GpuImage* p : apImg)
     {
         DestroyImage(*p);
@@ -404,7 +431,9 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         g_pPostProcessStatus = "skipped: multisampled back buffer (MSAA already smooths edges)";
         return;
     }
+    bool bAA = k.iAAMode > 0;
     bool bSmaa = k.iAAMode == 2;
+    bool bCas = k.fSharpen > 0.0f;
     if (bSmaa && (!pSmaaArea || !pSmaaArea->hasImage || !pSmaaArea->img.sampledView || !pSmaaSearch ||
                   !pSmaaSearch->hasImage || !pSmaaSearch->img.sampledView))
     {
@@ -415,8 +444,9 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     VkCommandBuffer hCmd = MainCmd();
     uint32_t w = kBack.width, h = kBack.height;
     bool bOk = EnsurePostPass() && EnsurePostImage(m_kPostScratch, w, h, kBack.format, "PostScratch");
-    VkPipeline hFxaa = VK_NULL_HANDLE, hEdges = VK_NULL_HANDLE, hWeights = VK_NULL_HANDLE, hBlend = VK_NULL_HANDLE;
-    if (bOk && !bSmaa)
+    VkPipeline hFxaa = VK_NULL_HANDLE, hEdges = VK_NULL_HANDLE, hWeights = VK_NULL_HANDLE, hBlend = VK_NULL_HANDLE,
+               hCas = VK_NULL_HANDLE;
+    if (bOk && bAA && !bSmaa)
         bOk = (hFxaa = PostPipeline(POST_FXAA, kBack.format)) != VK_NULL_HANDLE;
     if (bOk && bSmaa)
         bOk = EnsurePostImage(m_kSmaaEdges, w, h, VK_FORMAT_R8G8_UNORM, "SMAAEdges") &&
@@ -424,6 +454,11 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
               (hEdges = PostPipeline(POST_SMAA_EDGES, VK_FORMAT_R8G8_UNORM)) &&
               (hWeights = PostPipeline(POST_SMAA_WEIGHTS, VK_FORMAT_R8G8B8A8_UNORM)) &&
               (hBlend = PostPipeline(POST_SMAA_BLEND, kBack.format));
+    if (bOk && bCas)
+        bOk = (hCas = PostPipeline(POST_CAS, kBack.format)) != VK_NULL_HANDLE;
+    // With AA and sharpening both on, AA writes the second scratch image and sharpening reads it.
+    if (bOk && bAA && bCas)
+        bOk = EnsurePostImage(m_kPostScratch2, w, h, kBack.format, "PostScratch2");
     if (!bOk)
     {
         m_bPostFailed = true;
@@ -432,7 +467,7 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         return;
     }
 
-    // The frame so far into the scratch image, which the passes read.
+    // The frame so far into the scratch image, which the first pass reads.
     GpuImage& kScratch = m_kPostScratch;
     Transition(hCmd, kBack, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(hCmd, kScratch, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -445,12 +480,11 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     kScratch.lastUse = kScratch.lastMainUse = m_uiSerial;
 
     float afPush[16] = {1.0f / w, 1.0f / h, (float)w, (float)h};
-    if (!bSmaa)
-    {
-        PostDraw(hCmd, kBack, m_pBackBuffer->AttachmentView(), hFxaa, &kScratch.sampledView, 1, afPush);
-        g_pPostProcessStatus = "FXAA";
-    }
-    else
+    GpuImage& kAAOut = bCas ? m_kPostScratch2 : kBack;
+    VkImageView hAAOutView = bCas ? m_kPostScratch2.sampledView : m_pBackBuffer->AttachmentView();
+    if (bAA && !bSmaa)
+        PostDraw(hCmd, kAAOut, hAAOutView, hFxaa, &kScratch.sampledView, 1, afPush);
+    else if (bSmaa)
     {
         TexStorage* apLut[2] = {pSmaaArea, pSmaaSearch};
         for (TexStorage* p : apLut)
@@ -465,9 +499,17 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         PostDraw(hCmd, m_kSmaaWeights, m_kSmaaWeights.sampledView, hWeights, ahWeightIn, 4, afPush, true);
         Transition(hCmd, m_kSmaaWeights, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkImageView ahBlendIn[2] = {kScratch.sampledView, m_kSmaaWeights.sampledView};
-        PostDraw(hCmd, kBack, m_pBackBuffer->AttachmentView(), hBlend, ahBlendIn, 2, afPush);
-        g_pPostProcessStatus = "SMAA";
+        PostDraw(hCmd, kAAOut, hAAOutView, hBlend, ahBlendIn, 2, afPush);
     }
+    if (bCas)
+    {
+        GpuImage& kIn = bAA ? m_kPostScratch2 : kScratch;
+        Transition(hCmd, kIn, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        float afCas[16] = {1.0f / w, 1.0f / h, (float)w, (float)h, k.fSharpen};
+        PostDraw(hCmd, kBack, m_pBackBuffer->AttachmentView(), hCas, &kIn.sampledView, 1, afCas);
+    }
+    static const char* const kapStatus[3][2] = {{"off", "CAS"}, {"FXAA", "FXAA + CAS"}, {"SMAA", "SMAA + CAS"}};
+    g_pPostProcessStatus = kapStatus[bSmaa ? 2 : bAA ? 1 : 0][bCas ? 1 : 0];
 
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
     m_hBoundPipeline = VK_NULL_HANDLE;

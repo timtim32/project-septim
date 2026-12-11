@@ -880,7 +880,7 @@ void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
 
 void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
 {
-    if (kParams.iAAMode <= 0)
+    if (kParams.iAAMode <= 0 && kParams.fSharpen <= 0.0f)
     {
         g_pPostProcessStatus = "off";
         return;

@@ -319,7 +319,8 @@ struct OverlayFrame
 // The final post stage's settings; every effect off means no work.
 struct PostProcessParams
 {
-    int iAAMode;   // 0 off, 1 FXAA, 2 SMAA
+    int iAAMode;      // 0 off, 1 FXAA, 2 SMAA
+    float fSharpen;   // contrast-adaptive sharpening 0..1, 0 off; runs after AA
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).
