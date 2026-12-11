@@ -632,6 +632,8 @@ float HDRShader::fBrightMult = 1.0f;
 
 int (*HDRShader::pfnTonemapMode)() = 0;
 void (*HDRShader::pfnTonemapApply)(BSRenderedTexture* apHdr) = 0;
+int (*HDRShader::pfnBloomMode)() = 0;
+void (*HDRShader::pfnBloomApply)(BSRenderedTexture* apBright) = 0;
 
 // GLOBAL PC1.2.1 0x00B431E4 XB1.2.1 ? PC1.2 0x00B9ED24 PC1.1 0x00B694C0 PC1.0 0x00B4F840 XB1.0 ?. Name src: OR PDB
 bool HDRShader::bShowDebugTextures;
@@ -885,6 +887,14 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
     HDR_RENDER(uiClear, pTempC, 0);
     SInt32 iCount = g_bHDRPassSelect ? HDRShader::iBlurPassesInterior : HDRShader::iBlurPasses;
     iCount = abs(iCount);
+    // Mip-chain bloom: the bright pass in pTempC becomes the glow in place, instead of the blur passes below.
+    if (pfnBloomMode && pfnBloomApply && pfnBloomMode() > 0)
+    {
+        BSRenderedTexture::StartOffscreen(0, pTempC->GetRenderTargetGroup());
+        pfnBloomApply(pTempC);
+        BSRenderedTexture::StopOffscreen();
+        iCount = 0;
+    }
 #ifdef TES4_FPS_UNLOCK
     UInt32 auiStrides[64];
     UInt32 uiSubPasses = BuildHDRBlurSchedule(pTempC ? pTempC->GetHeight() : 256u, iCount, auiStrides, 64u);

@@ -10,6 +10,7 @@
 namespace rhi
 {
 const char* volatile g_pTonemapStatus = "original";
+const char* volatile g_pBloomStatus = "game bloom";
 const char* volatile g_pPostProcessStatus = "not run yet";
 
 namespace vk
@@ -25,6 +26,9 @@ enum PostShader : uint32_t
     POST_GRADE,
     POST_LENS,
     POST_TONEMAP,
+    POST_BLOOM_PREFILTER,
+    POST_BLOOM_DOWN,
+    POST_BLOOM_UP,
 };
 
 static const char kPostVs[] =
@@ -295,7 +299,54 @@ static const char kTonemap[] =
     "        c = pow(clamp(Aces(0.6 * lin) / Aces(vec3(0.6 * w)), 0.0, 1.0), vec3(1.0 / 2.2));\n"
     "    else\n"
     "        c = clamp(Agx(lin * (16.29 / w)), 0.0, 1.0);\n"
-    "    outColor = vec4(c, 1.0);\n"
+    "    float k = smoothstep(0.3, 0.8, max(x.r, max(x.g, x.b)));\n"
+    "    outColor = vec4(mix(min(x, vec3(1.0)), c, k), 1.0);\n"
+    "}\n";
+
+// Mip-chain bloom (Jimenez, "Next generation post processing in Call of Duty: Advanced Warfare"): a thresholded copy,
+// 13-tap downsamples (the first with Karis averaging against fireflies) and 3x3 tent upsamples, each level blended
+// with the wider one below it by the scatter factor, so the result keeps the input's energy.
+// Prefilter: pc.a = (threshold, knee, -, -).
+static const char kBloomPrefilter[] =
+    "void main() {\n"
+    "    vec3 c = min(textureLod(uTex0, vUV, 0.0).rgb, vec3(256.0));\n"
+    "    float t = pc.a.x, k = pc.a.y;\n"
+    "    if (t > 0.0) {\n"
+    "        float br = max(c.r, max(c.g, c.b));\n"
+    "        float rq = clamp(br - t + k, 0.0, 2.0 * k);\n"
+    "        rq = rq * rq / (4.0 * k + 1e-5);\n"
+    "        c *= max(rq, br - t) / max(br, 1e-4);\n"
+    "    }\n"
+    "    outColor = vec4(max(c, vec3(0.0)), 1.0);\n"
+    "}\n";
+// Down: pc.b = (input texel w, h, karis, -).
+static const char kBloomDown[] =
+    "vec3 S(vec2 o) { return textureLod(uTex0, vUV + o * pc.b.xy, 0.0).rgb; }\n"
+    "float W(vec3 c) { return 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))); }\n"
+    "void main() {\n"
+    "    vec3 a = S(vec2(-2, -2)), b = S(vec2(0, -2)), c = S(vec2(2, -2));\n"
+    "    vec3 d = S(vec2(-2, 0)), e = S(vec2(0, 0)), f = S(vec2(2, 0));\n"
+    "    vec3 g = S(vec2(-2, 2)), h = S(vec2(0, 2)), i = S(vec2(2, 2));\n"
+    "    vec3 j = S(vec2(-1, -1)), k = S(vec2(1, -1)), l = S(vec2(-1, 1)), m = S(vec2(1, 1));\n"
+    "    vec3 r;\n"
+    "    if (pc.b.z > 0.5) {\n"
+    "        vec3 g0 = (j + k + l + m) * 0.25, g1 = (a + b + d + e) * 0.25, g2 = (b + c + e + f) * 0.25;\n"
+    "        vec3 g3 = (d + e + g + h) * 0.25, g4 = (e + f + h + i) * 0.25;\n"
+    "        float w0 = 0.5 * W(g0), w1 = 0.125 * W(g1), w2 = 0.125 * W(g2), w3 = 0.125 * W(g3), w4 = 0.125 * W(g4);\n"
+    "        r = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);\n"
+    "    } else {\n"
+    "        r = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;\n"
+    "    }\n"
+    "    outColor = vec4(r, 1.0);\n"
+    "}\n";
+// Up: uTex0 = this level, uTex1 = the wider level below; pc.b = (wider level's texel w, h, scatter, intensity).
+static const char kBloomUp[] =
+    "vec3 T(vec2 o) { return textureLod(uTex1, vUV + o * pc.b.xy, 0.0).rgb; }\n"
+    "void main() {\n"
+    "    vec3 wide = (T(vec2(-1, -1)) + T(vec2(1, -1)) + T(vec2(-1, 1)) + T(vec2(1, 1))\n"
+    "               + 2.0 * (T(vec2(0, -1)) + T(vec2(-1, 0)) + T(vec2(1, 0)) + T(vec2(0, 1))) + 4.0 * T(vec2(0, 0))) / 16.0;\n"
+    "    vec3 here = textureLod(uTex0, vUV, 0.0).rgb;\n"
+    "    outColor = vec4(mix(here, wide, pc.b.z) * pc.b.w, 1.0);\n"
     "}\n";
 
 static std::string PostShaderSource(uint32_t uiShader)
@@ -307,6 +358,9 @@ static std::string PostShaderSource(uint32_t uiShader)
     case POST_GRADE: return kGrade;
     case POST_LENS: return kLens;
     case POST_TONEMAP: return kTonemap;
+    case POST_BLOOM_PREFILTER: return kBloomPrefilter;
+    case POST_BLOOM_DOWN: return kBloomDown;
+    case POST_BLOOM_UP: return kBloomUp;
     case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
     case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
     case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
@@ -774,6 +828,81 @@ void VulkanDevice::W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& k)
     vkCmdDraw(hCmd, 3, 1, 0, 0);
     vkCmdEndRendering(hCmd);
     g_pTonemapStatus = k.iMode == 2 ? "AgX" : "ACES";
+
+    // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
+    m_hBoundPipeline = VK_NULL_HANDLE;
+    m_bDynValid = m_bPushValid = m_bVBValid = false;
+    m_hBoundUboBuffer = VK_NULL_HANDLE;
+    m_hBoundIB = VK_NULL_HANDLE;
+    m_bDynDirty = m_bKeyStateDirty = true;
+}
+
+void VulkanDevice::W_ApplyBloom(TexStorage* pBright, const BloomParams& k)
+{
+    VkSurfaceObj* pRT = m_apRT[0];
+    if (m_bPostFailed || !pRT || !pRT->m_pStorage->hasImage || !pBright || !pBright->hasImage ||
+        !pBright->img.sampledView || pRT->m_pStorage != pBright)
+    {
+        g_pBloomStatus = "skipped: the bright pass is not the render target";
+        return;
+    }
+    GpuImage& kBright = pBright->img;
+    uint32_t w = kBright.width, h = kBright.height;
+    const VkFormat eFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    EndRendering();
+    VkCommandBuffer hCmd = MainCmd();
+    bool bOk = EnsurePostPass();
+    for (uint32_t i = 0; bOk && i <= kBloomLevels; i++)
+    {
+        uint32_t lw = std::max(1u, w >> i), lh = std::max(1u, h >> i);
+        bOk = EnsurePostImage(m_akBloomDown[i], lw, lh, eFormat, "BloomDown") &&
+              (i == 0 || i == kBloomLevels || EnsurePostImage(m_akBloomUp[i], lw, lh, eFormat, "BloomUp"));
+    }
+    VkPipeline hPre = bOk ? PostPipeline(POST_BLOOM_PREFILTER, eFormat) : VK_NULL_HANDLE;
+    VkPipeline hDown = bOk ? PostPipeline(POST_BLOOM_DOWN, eFormat) : VK_NULL_HANDLE;
+    VkPipeline hUp = bOk ? PostPipeline(POST_BLOOM_UP, eFormat) : VK_NULL_HANDLE;
+    VkPipeline hFinal = bOk ? PostPipeline(POST_BLOOM_UP, kBright.format, kBright.samples) : VK_NULL_HANDLE;
+    if (!hPre || !hDown || !hUp || !hFinal)
+    {
+        m_bPostFailed = true;
+        Log("Vulkan: bloom unavailable (pipeline or image creation failed)");
+        g_pBloomStatus = "failed: pipeline or image creation (see log)";
+        return;
+    }
+    auto Read = [&](GpuImage& r) {
+        Transition(hCmd, r, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        r.lastUse = r.lastMainUse = m_uiSerial;
+        return r.sampledView;
+    };
+    float afPush[16] = {};
+    // Thresholded copy of the bright pass, so the final pass can read it while writing the render target.
+    afPush[4] = k.fThreshold;
+    afPush[5] = k.fThreshold * 0.5f;
+    VkImageView hIn = Read(kBright);
+    PostDraw(hCmd, m_akBloomDown[0], m_akBloomDown[0].sampledView, hPre, &hIn, 1, afPush);
+    for (uint32_t i = 1; i <= kBloomLevels; i++)
+    {
+        GpuImage& kSrc = m_akBloomDown[i - 1];
+        float afDown[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1.0f / kSrc.width, 1.0f / kSrc.height, i == 1 ? 1.0f : 0.0f, 0};
+        hIn = Read(kSrc);
+        PostDraw(hCmd, m_akBloomDown[i], m_akBloomDown[i].sampledView, hDown, &hIn, 1, afDown);
+    }
+    // Up: Up[i] = mix(Down[i], tent(Up[i + 1]), scatter); the widest level has no wider one, Up[kBloomLevels] = Down.
+    for (uint32_t i = kBloomLevels; i-- > 0;)
+    {
+        GpuImage& kWide = i + 1 == kBloomLevels ? m_akBloomDown[kBloomLevels] : m_akBloomUp[i + 1];
+        float afUp[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1.0f / kWide.width, 1.0f / kWide.height, k.fScatter,
+                          i == 0 ? k.fIntensity : 1.0f};
+        VkImageView ahIn[2] = {Read(m_akBloomDown[i]), Read(kWide)};
+        if (i == 0)
+        {
+            Transition(hCmd, kBright, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            PostDraw(hCmd, kBright, pRT->AttachmentView(), hFinal, ahIn, 2, afUp);
+        }
+        else
+            PostDraw(hCmd, m_akBloomUp[i], m_akBloomUp[i].sampledView, hUp, ahIn, 2, afUp);
+    }
+    g_pBloomStatus = "mip chain";
 
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
     m_hBoundPipeline = VK_NULL_HANDLE;

@@ -38,6 +38,7 @@ class Device;
 struct AmbientOcclusionParams;
 struct PostProcessParams;
 struct TonemapParams;
+struct BloomParams;
 
 class Unknown
 {
@@ -297,6 +298,9 @@ public:
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
     // through a filmic curve into the current render target and viewport (HDRShader, tonemap modes 1 and 2).
     virtual void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) { (void)pHdr; (void)kParams; }
+    // Replaces the HDR blur stages: pBright (the game's bright pass, also the current render target) becomes a wide
+    // mip-chain glow of itself (HDRShader, bloom mode 1).
+    virtual void ApplyBloom(Texture* pBright, const BloomParams& kParams) { (void)pBright; (void)kParams; }
 
     // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
     // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
@@ -349,6 +353,14 @@ struct TonemapParams
     float fWhite;       // the game's HDR value (1 = its old clip point) that maps to white, 2-6
 };
 extern const char* volatile g_pTonemapStatus;
+
+struct BloomParams
+{
+    float fIntensity;   // multiplier on the glow, 1 = the energy of the bright pass
+    float fThreshold;   // extra soft-knee threshold on top of the game's bright pass, 0 = none
+    float fScatter;     // 0..1, how much each level takes from the wider one below it (larger = wider glow)
+};
+extern const char* volatile g_pBloomStatus;
 
 // What the last ambient occlusion pass did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pAmbientOcclusionStatus;

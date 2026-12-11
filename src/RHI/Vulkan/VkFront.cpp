@@ -961,6 +961,15 @@ void VulkanDevice::ApplyTonemap(Texture* pHdr, const TonemapParams& kParams)
     Emit([this, k, kHdr = std::move(kHdr)]() { W_ApplyTonemap(&static_cast<VkTextureObj*>(kHdr.p)->s, k); });
 }
 
+void VulkanDevice::ApplyBloom(Texture* pBright, const BloomParams& kParams)
+{
+    if (!pBright)
+        return;
+    CsRef<Texture> kBright(pBright);
+    BloomParams k = kParams;
+    Emit([this, k, kBright = std::move(kBright)]() { W_ApplyBloom(&static_cast<VkTextureObj*>(kBright.p)->s, k); });
+}
+
 void VulkanDevice::DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes)
 {
     if (!pFont || !pFrame || uiBytes < sizeof(OverlayFrame))

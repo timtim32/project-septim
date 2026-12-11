@@ -941,6 +941,9 @@ public:
     bool EnsurePostPass();
     VkPipeline PostPipeline(uint32_t uiShader, VkFormat eFormat, uint32_t uiSamples = 1);
     void W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& kParams);
+    void W_ApplyBloom(TexStorage* pBright, const BloomParams& kParams);
+    static const uint32_t kBloomLevels = 6;
+    GpuImage m_akBloomDown[kBloomLevels + 1], m_akBloomUp[kBloomLevels];   // [0] = thresholded copy of the input
     bool EnsurePostImage(GpuImage& kImg, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName);
     void PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
                   const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false);
@@ -1150,6 +1153,7 @@ public:
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
+    void ApplyBloom(Texture* pBright, const BloomParams& kParams) override;
     enum { kProfCategories = 5, kProfQueries = 256 };  // water, offscreen, scene, post, other
     struct ProfCounters
     {

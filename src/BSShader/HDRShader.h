@@ -19,6 +19,10 @@ public:
     // maps the unclipped combine result in the given float target into the current render target.
     static int (*pfnTonemapMode)();
     static void (*pfnTonemapApply)(BSRenderedTexture* apHdr);
+    // Mip-chain bloom (Main.cpp): the mode (0 = the game's blur passes) and, for mode 1, the call that turns the
+    // bright pass in the given target (bound as the render target) into the glow the final combine reads.
+    static int (*pfnBloomMode)();
+    static void (*pfnBloomApply)(BSRenderedTexture* apBright);
     // GLOBAL PC1.2.1 0x00B431E4 XB1.2.1 ? PC1.2 0x00B9ED24 PC1.1 0x00B694C0 PC1.0 0x00B4F840 XB1.0 ?. Name src: OR PDB
     static bool bShowDebugTextures;
     // GLOBAL PC1.2.1 0x00B4321C XB1.2.1 ? PC1.2 0x00B9ED5C PC1.1 0x00B694F8 PC1.0 0x00B4F878 XB1.0 ?. Name src: OR PDB

@@ -158,6 +158,12 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   interiors); only the highlights change. Only with HDR on; Bloom and no-HDR are unchanged
   - iTonemapExposure=0: tenths of a stop, -30..30, for the whole image
   - iTonemapWhite=4: the HDR brightness (1 = the old clip point) that becomes white, 2-6
+- [Display] iBloom=0: HDR bloom (0 the game's blur passes, 1 a mip-chain bloom: 13-tap downsamples and tent upsamples
+  over six levels, wide and smooth with the same energy; F10 overlay). The game's bright pass and its per-interior
+  settings stay in charge of what glows. Only with HDR on; the game's Bloom mode is unchanged
+  - iBloomIntensity=100: percent of the glow, 0-300
+  - iBloomThreshold=0: an extra soft threshold on top of the game's bright pass, 0-100; raise it for a less hazy day
+  - iBloomRadius=50: 0-100, how wide the glow spreads
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches

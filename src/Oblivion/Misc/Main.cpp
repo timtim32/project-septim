@@ -3092,6 +3092,11 @@ SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Displa
 SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                     // 0 original, 1 ACES, 2 AgX
 SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
 SettingT<INISettingCollection> iTonemapWhite("iTonemapWhite:Display", 4);           // HDR value shown as white, 2-6
+// Mip-chain bloom in place of the HDR blur passes (HDRShader); HDR only, the game's Bloom mode is unchanged.
+SettingT<INISettingCollection> iBloom("iBloom:Display", 0);                         // 0 game bloom, 1 mip chain
+SettingT<INISettingCollection> iBloomIntensity("iBloomIntensity:Display", 100);     // percent, 0-300
+SettingT<INISettingCollection> iBloomThreshold("iBloomThreshold:Display", 0);       // extra threshold 0-100
+SettingT<INISettingCollection> iBloomRadius("iBloomRadius:Display", 50);            // 0-100, glow width
 
 static const char* PostProcessStatus()
 {
@@ -3260,6 +3265,33 @@ static void TonemapApply(BSRenderedTexture* apHdr)
     rhi::g_pActiveDevice->ApplyTonemap(pHdr, k);
 }
 
+static int BloomMode()
+{
+    return rhi::g_pActiveDevice && iBloom.uValue.i > 0 ? 1 : 0;
+}
+
+static int Clamp100(int v, int iMax = 100)
+{
+    return v < 0 ? 0 : v > iMax ? iMax : v;
+}
+
+static void BloomApply(BSRenderedTexture* apBright)
+{
+    rhi::Texture* pBright = (rhi::Texture*)((NiDX9TextureData*)apBright->GetTexture()->GetRendererData())->GetAsRenderedTexture()->GetD3DTexture();
+    rhi::BloomParams k;
+    k.fIntensity = Clamp100(iBloomIntensity.uValue.i, 300) / 100.0f;
+    k.fThreshold = Clamp100(iBloomThreshold.uValue.i) / 50.0f;
+    k.fScatter = 0.35f + 0.55f * Clamp100(iBloomRadius.uValue.i) / 100.0f;
+    rhi::g_pActiveDevice->ApplyBloom(pBright, k);
+}
+
+static const char* BloomStatus()
+{
+    if (!BSShaderManager::bHDR)
+        return "HDR is off (Video menu), so the game's own output is used";
+    return BloomMode() == 0 ? "game bloom" : rhi::g_pBloomStatus;
+}
+
 static const char* TonemapStatus()
 {
     if (!BSShaderManager::bHDR)
@@ -3298,6 +3330,15 @@ static void ApplyPostProcess()
         overlay::AddText(kTone, TonemapStatus);
         HDRShader::pfnTonemapMode = TonemapMode;
         HDRShader::pfnTonemapApply = TonemapApply;
+        static const char kBloom[] = "Bloom (HDR)";
+        static const char* const kapBloom[] = {"Game", "Mip chain"};
+        overlay::AddChoice(kBloom, "Mode", &iBloom.uValue.i, kapBloom, 2);
+        overlay::AddInt(kBloom, "Intensity (%)", &iBloomIntensity.uValue.i, 0, 300);
+        overlay::AddInt(kBloom, "Threshold", &iBloomThreshold.uValue.i, 0, 100);
+        overlay::AddInt(kBloom, "Radius", &iBloomRadius.uValue.i, 0, 100);
+        overlay::AddText(kBloom, BloomStatus);
+        HDRShader::pfnBloomMode = BloomMode;
+        HDRShader::pfnBloomApply = BloomApply;
         static const char kLens[] = "Lens effects";
         overlay::AddInt(kLens, "Vignette", &iVignette.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Vignette radius", &iVignetteRadius.uValue.i, 0, 100);
