@@ -9,6 +9,7 @@
 
 namespace rhi
 {
+const char* volatile g_pTonemapStatus = "original";
 const char* volatile g_pPostProcessStatus = "not run yet";
 
 namespace vk
@@ -23,6 +24,7 @@ enum PostShader : uint32_t
     POST_CAS,
     POST_GRADE,
     POST_LENS,
+    POST_TONEMAP,
 };
 
 static const char kPostVs[] =
@@ -259,6 +261,41 @@ static const char kLens[] =
     "    outColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
     "}\n";
 
+// Filmic tonemapping of the HDR final combine (scene * target/adapted luminance + bloom, unclipped). That value is
+// display-encoded (1 = the old clip point), so it is linearised with 2.2, exposed, mapped and encoded again. The white
+// point W (pc.a.z, in the game's units) is where both curves reach white. pc.frame = (viewport x, y, 1/w, 1/h),
+// pc.a = (mode, exposure, W, -).
+static const char kTonemap[] =
+    "vec3 Aces(vec3 x) { return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); }\n"
+    "vec3 AgxContrast(vec3 x) {\n"
+    "    vec3 x2 = x * x, x4 = x2 * x2;\n"
+    "    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;\n"
+    "}\n"
+    "vec3 Agx(vec3 v) {\n"
+    "    const mat3 kIn = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,\n"
+    "                          0.0784335999999992, 0.878468636469772, 0.0784336,\n"
+    "                          0.0792237451477643, 0.0791661274605434, 0.879142973793104);\n"
+    "    const mat3 kOut = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,\n"
+    "                           -0.0980208811401368, 1.15190312990417, -0.0980434501171241,\n"
+    "                           -0.0990297440797205, -0.0989611768448433, 1.15107367264116);\n"
+    "    const float kMinEv = -12.47393, kMaxEv = 4.026069;\n"
+    "    v = clamp(log2(max(kIn * v, vec3(1e-10))), kMinEv, kMaxEv);\n"
+    "    v = AgxContrast((v - kMinEv) / (kMaxEv - kMinEv));\n"
+    "    return kOut * v;\n"
+    "}\n"
+    "void main() {\n"
+    "    vec2 uv = (gl_FragCoord.xy - pc.frame.xy) * pc.frame.zw;\n"
+    "    vec3 x = max(textureLod(uTex0, uv, 0.0).rgb, vec3(0.0));\n"
+    "    float w = pow(max(pc.a.z, 1.0), 2.2);\n"
+    "    vec3 lin = pow(x, vec3(2.2)) * pc.a.y;\n"
+    "    vec3 c;\n"
+    "    if (pc.a.x < 1.5)\n"
+    "        c = pow(clamp(Aces(0.6 * lin) / Aces(vec3(0.6 * w)), 0.0, 1.0), vec3(1.0 / 2.2));\n"
+    "    else\n"
+    "        c = clamp(Agx(lin * (16.29 / w)), 0.0, 1.0);\n"
+    "    outColor = vec4(c, 1.0);\n"
+    "}\n";
+
 static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
@@ -267,6 +304,7 @@ static std::string PostShaderSource(uint32_t uiShader)
     case POST_CAS: return kCas;
     case POST_GRADE: return kGrade;
     case POST_LENS: return kLens;
+    case POST_TONEMAP: return kTonemap;
     case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
     case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
     case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
@@ -352,9 +390,9 @@ bool VulkanDevice::EnsurePostPass()
     return true;
 }
 
-VkPipeline VulkanDevice::PostPipeline(uint32_t uiShader, VkFormat eFormat)
+VkPipeline VulkanDevice::PostPipeline(uint32_t uiShader, VkFormat eFormat, uint32_t uiSamples)
 {
-    uint64_t uiKey = ((uint64_t)uiShader << 32) | (uint32_t)eFormat;
+    uint64_t uiKey = ((uint64_t)uiShader << 40) | ((uint64_t)uiSamples << 32) | (uint32_t)eFormat;
     for (auto& e : m_kPostPipes)
         if (e.first == uiKey)
             return e.second;
@@ -386,7 +424,7 @@ VkPipeline VulkanDevice::PostPipeline(uint32_t uiShader, VkFormat eFormat)
     kRs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     kRs.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo kMs = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    kMs.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    kMs.rasterizationSamples = (VkSampleCountFlagBits)uiSamples;
     VkPipelineDepthStencilStateCreateInfo kDs = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     VkPipelineColorBlendAttachmentState kAtt = {};
     kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
@@ -666,6 +704,74 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
             strncat(s_acStatus, p, sizeof(s_acStatus) - strlen(s_acStatus) - 1);
         }
     g_pPostProcessStatus = s_acStatus;
+
+    // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
+    m_hBoundPipeline = VK_NULL_HANDLE;
+    m_bDynValid = m_bPushValid = m_bVBValid = false;
+    m_hBoundUboBuffer = VK_NULL_HANDLE;
+    m_hBoundIB = VK_NULL_HANDLE;
+    m_bDynDirty = m_bKeyStateDirty = true;
+}
+
+void VulkanDevice::W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& k)
+{
+    VkSurfaceObj* pRT = m_apRT[0];
+    if (m_bPostFailed || !pRT || !pRT->m_pStorage->hasImage || !pHdr || !pHdr->hasImage || !pHdr->img.sampledView)
+    {
+        g_pTonemapStatus = "skipped: no target or HDR image";
+        return;
+    }
+    GpuImage& kTarget = pRT->m_pStorage->img;
+    GpuImage& kHdr = pHdr->img;
+    uint32_t w = pRT->Width(), h = pRT->Height();
+    int32_t iVX = std::max<int32_t>(0, (int32_t)m_kViewport.X), iVY = std::max<int32_t>(0, (int32_t)m_kViewport.Y);
+    int32_t iVW = std::min<int32_t>((int32_t)m_kViewport.Width, (int32_t)w - iVX);
+    int32_t iVH = std::min<int32_t>((int32_t)m_kViewport.Height, (int32_t)h - iVY);
+    if (iVW <= 0 || iVH <= 0)
+        return;
+    EndRendering();
+    VkCommandBuffer hCmd = MainCmd();
+    VkPipeline hPipe = EnsurePostPass() ? PostPipeline(POST_TONEMAP, kTarget.format, kTarget.samples) : VK_NULL_HANDLE;
+    if (!hPipe)
+    {
+        m_bPostFailed = true;
+        Log("Vulkan: tonemapping unavailable (pipeline creation failed)");
+        g_pTonemapStatus = "failed: pipeline creation (see log)";
+        return;
+    }
+    Transition(hCmd, kHdr, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    kHdr.lastUse = kHdr.lastMainUse = m_uiSerial;
+    Transition(hCmd, kTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    kTarget.lastUse = kTarget.lastMainUse = m_uiSerial;
+
+    VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    kAtt.imageView = pRT->AttachmentView();
+    kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    kAtt.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRect2D kArea = {{iVX, iVY}, {(uint32_t)iVW, (uint32_t)iVH}};
+    VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+    kPass.renderArea = kArea;
+    kPass.layerCount = 1;
+    kPass.colorAttachmentCount = 1;
+    kPass.pColorAttachments = &kAtt;
+    vkCmdBeginRendering(hCmd, &kPass);
+    vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hPipe);
+    VkViewport vp = {(float)iVX, (float)iVY, (float)iVW, (float)iVH, 0.0f, 1.0f};
+    vkCmdSetViewport(hCmd, 0, 1, &vp);
+    vkCmdSetScissor(hCmd, 0, 1, &kArea);
+    VkDescriptorImageInfo kImg = {m_hPostLinear, kHdr.sampledView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet kWrite = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    kWrite.dstBinding = 0;
+    kWrite.descriptorCount = 1;
+    kWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    kWrite.pImageInfo = &kImg;
+    vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPostPipeLayout, 0, 1, &kWrite);
+    float afPush[16] = {(float)iVX, (float)iVY, 1.0f / iVW, 1.0f / iVH, (float)k.iMode, k.fExposure, k.fWhite};
+    vkCmdPushConstants(hCmd, m_hPostPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(afPush), afPush);
+    vkCmdDraw(hCmd, 3, 1, 0, 0);
+    vkCmdEndRendering(hCmd);
+    g_pTonemapStatus = k.iMode == 2 ? "AgX" : "ACES";
 
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
     m_hBoundPipeline = VK_NULL_HANDLE;

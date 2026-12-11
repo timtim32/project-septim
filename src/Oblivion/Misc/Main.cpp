@@ -3088,6 +3088,10 @@ SettingT<INISettingCollection> iVignette("iVignette:Display", 0);               
 SettingT<INISettingCollection> iVignetteRadius("iVignetteRadius:Display", 50);      // 0-100, where it starts
 SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 0);                 // strength 0-100
 SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Display", 0);  // strength 0-100
+// Filmic tonemapping of the HDR final combine (HDRShader); HDR only, Bloom and no-HDR modes are unchanged.
+SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                     // 0 original, 1 ACES, 2 AgX
+SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
+SettingT<INISettingCollection> iTonemapWhite("iTonemapWhite:Display", 4);           // HDR value shown as white, 1-16
 
 static const char* PostProcessStatus()
 {
@@ -3236,6 +3240,33 @@ static void UpdateColorLut()
     rhi::Log("Color grading: LUT '%s' not used: %s", kPath.c_str(), pError);
 }
 
+// HDRShader's filmic tonemapping hooks: the mode, and the pass from its float target into the current render target.
+static int TonemapMode()
+{
+    if (!rhi::g_pActiveDevice)
+        return 0;
+    int iMode = iTonemap.uValue.i;
+    return iMode < 0 ? 0 : iMode > 2 ? 2 : iMode;
+}
+
+static void TonemapApply(BSRenderedTexture* apHdr)
+{
+    rhi::Texture* pHdr = (rhi::Texture*)((NiDX9TextureData*)apHdr->GetTexture()->GetRendererData())->GetAsRenderedTexture()->GetD3DTexture();
+    rhi::TonemapParams k;
+    k.iMode = TonemapMode();
+    int iEv = iTonemapExposure.uValue.i < -30 ? -30 : iTonemapExposure.uValue.i > 30 ? 30 : iTonemapExposure.uValue.i;
+    k.fExposure = powf(2.0f, iEv / 10.0f);
+    k.fWhite = (float)(iTonemapWhite.uValue.i < 1 ? 1 : iTonemapWhite.uValue.i > 16 ? 16 : iTonemapWhite.uValue.i);
+    rhi::g_pActiveDevice->ApplyTonemap(pHdr, k);
+}
+
+static const char* TonemapStatus()
+{
+    if (!BSShaderManager::bHDR)
+        return "HDR is off (Video menu), so the game's own output is used";
+    return TonemapMode() == 0 ? "original" : rhi::g_pTonemapStatus;
+}
+
 // The post stage over the finished world image in the back buffer; registers its overlay rows on first use.
 static void ApplyPostProcess()
 {
@@ -3259,6 +3290,14 @@ static void ApplyPostProcess()
         overlay::AddInt(kGrade, "Gain (highlights)", &iGradeGain.uValue.i, 50, 200, "%d%%");
         overlay::AddInt(kGrade, "LUT amount", &iColorLUTAmount.uValue.i, 0, 100, "%d%%");
         overlay::AddText(kGrade, ColorLutStatus);
+        static const char kTone[] = "Tonemapping (HDR)";
+        static const char* const kapTone[] = {"Original", "ACES", "AgX"};
+        overlay::AddChoice(kTone, "Curve", &iTonemap.uValue.i, kapTone, 3);
+        overlay::AddInt(kTone, "Exposure (0.1 EV)", &iTonemapExposure.uValue.i, -30, 30, "%+d");
+        overlay::AddInt(kTone, "White point", &iTonemapWhite.uValue.i, 1, 16);
+        overlay::AddText(kTone, TonemapStatus);
+        HDRShader::pfnTonemapMode = TonemapMode;
+        HDRShader::pfnTonemapApply = TonemapApply;
         static const char kLens[] = "Lens effects";
         overlay::AddInt(kLens, "Vignette", &iVignette.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Vignette radius", &iVignetteRadius.uValue.i, 0, 100);

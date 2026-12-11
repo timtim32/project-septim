@@ -37,6 +37,7 @@ enum Backend
 class Device;
 struct AmbientOcclusionParams;
 struct PostProcessParams;
+struct TonemapParams;
 
 class Unknown
 {
@@ -293,6 +294,9 @@ public:
     virtual void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) { (void)kParams; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
+    // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
+    // through a filmic curve into the current render target and viewport (HDRShader, tonemap modes 1 and 2).
+    virtual void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) { (void)pHdr; (void)kParams; }
 
     // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
     // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
@@ -337,6 +341,14 @@ struct PostProcessParams
 
 // What the last post stage did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pPostProcessStatus;
+
+struct TonemapParams
+{
+    int iMode;          // 1 ACES (Narkowicz fit), 2 AgX (default look)
+    float fExposure;    // linear multiplier (2^stops)
+    float fWhite;       // the game's HDR value (1 = its old clip point) that maps to white
+};
+extern const char* volatile g_pTonemapStatus;
 
 // What the last ambient occlusion pass did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pAmbientOcclusionStatus;

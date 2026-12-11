@@ -15,6 +15,10 @@ public:
     // Name src: inferred.
     // FUNCTION PC1.2.1 0x007C0B80 XB1.2.1 0x826D1858 PC1.2 0x007CF730 PC1.1 0x00870770 PC1.0 0x00870560 XB1.0 ?.
     static BSShaderManager::SDInfo* CreateShader();
+    // Filmic tonemapping (Main.cpp): the mode (0 = the game's own final combine) and, for modes above 0, the call that
+    // maps the unclipped combine result in the given float target into the current render target.
+    static int (*pfnTonemapMode)();
+    static void (*pfnTonemapApply)(BSRenderedTexture* apHdr);
     // GLOBAL PC1.2.1 0x00B431E4 XB1.2.1 ? PC1.2 0x00B9ED24 PC1.1 0x00B694C0 PC1.0 0x00B4F840 XB1.0 ?. Name src: OR PDB
     static bool bShowDebugTextures;
     // GLOBAL PC1.2.1 0x00B4321C XB1.2.1 ? PC1.2 0x00B9ED5C PC1.1 0x00B694F8 PC1.0 0x00B4F878 XB1.0 ?. Name src: OR PDB

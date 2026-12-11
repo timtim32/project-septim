@@ -952,6 +952,15 @@ void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
          { W_ApplyPostProcess(k, pArea, pSearch, kLut.p ? &static_cast<VkTextureObj*>(kLut.p)->s : nullptr); });
 }
 
+void VulkanDevice::ApplyTonemap(Texture* pHdr, const TonemapParams& kParams)
+{
+    if (!pHdr)
+        return;
+    CsRef<Texture> kHdr(pHdr);
+    TonemapParams k = kParams;
+    Emit([this, k, kHdr = std::move(kHdr)]() { W_ApplyTonemap(&static_cast<VkTextureObj*>(kHdr.p)->s, k); });
+}
+
 void VulkanDevice::DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes)
 {
     if (!pFont || !pFrame || uiBytes < sizeof(OverlayFrame))

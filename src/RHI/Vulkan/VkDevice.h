@@ -939,7 +939,8 @@ public:
     unsigned m_uiColorLutVersion = 0;
     bool m_bPostFailed = false;
     bool EnsurePostPass();
-    VkPipeline PostPipeline(uint32_t uiShader, VkFormat eFormat);
+    VkPipeline PostPipeline(uint32_t uiShader, VkFormat eFormat, uint32_t uiSamples = 1);
+    void W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& kParams);
     bool EnsurePostImage(GpuImage& kImg, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName);
     void PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
                   const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false);
@@ -1148,6 +1149,7 @@ public:
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
+    void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
     enum { kProfCategories = 5, kProfQueries = 256 };  // water, offscreen, scene, post, other
     struct ProfCounters
     {
