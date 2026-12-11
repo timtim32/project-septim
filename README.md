@@ -176,3 +176,30 @@ On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 - [Switch] bAutoResolution=1: 720p handheld, 1080p docked
 - [Switch] iRenderScale=100: percent of that resolution
 - [Switch] iHandheldGpuMHz=460: handheld GPU clock
+
+## Render benchmarks (macOS)
+
+`toolchain/tools/bench/` measures rendering changes in fixed scenes (method in
+docs/rendering-research/09-benchmarking-methodology.md). Each scene in `scenes/` loads a save (by name prefix, default
+"Save 9"), sets the hour and weather and moves to a cell with the harness keys, then records `Measure` seconds after
+`Start`. Settings sets in `settings/` are `off` (port effects off) and `user` (the ini as it is); `--set` adds overrides.
+
+```
+python3 -I toolchain/tools/bench/bench.py run --game-dir ~/games/oblivion --scenes B1,B6 --configs off,user --runs 3
+python3 -I toolchain/tools/bench/bench.py compare build/macos/bench/<run> --a off --b user
+python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
+```
+
+- Results go to `build/macos/bench/<date>-<label>/`: per run the VkProfile.csv, harness log and a screenshot, and
+  `summary.md` / `results.json` with GPU and CPU mean, p50, p95 and p99, the per-effect GPU columns, run-to-run
+  spread and an image diff between configurations. Frames that create pipelines or compile shaders, and load spikes,
+  are counted apart and left out of the statistics; `--warmup` adds one discarded run per scene.
+- Configurations alternate per run (A B A B) to spread thermal drift. Leave the game window alone during a run.
+- The ini is backed up to `Oblivion.ini.bench-backup` and written back after every run, also on a crash or Ctrl+C,
+  and checked byte for byte at the end. If the runner itself is killed, `bench.py restore` puts it back.
+- Second driver (KosmicKrisp, Mesa's Vulkan-on-Metal driver, macOS 26 or newer): `brew install mesa`, then
+  `brew unlink mesa` so the loader does not pick it (or the CPU driver lavapipe) by default. Run the suite with
+  `VK_DRIVER_FILES=$(brew --prefix mesa)/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json` in front; the driver
+  file is recorded in the summary and `RHI.log` names the GPU and driver version (Mesa 26.3.2 is 0x06803002).
+- Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
+  rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

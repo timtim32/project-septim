@@ -43,7 +43,9 @@ Two consequences of the M5 changes matter directly:
 **Recommendation:**
 
 - Keep MoltenVK as the default for now; it is what everything was tested on.
-- Add KosmicKrisp as a second ICD in the benchmark suite (Phase 1).
+- Add KosmicKrisp as a second ICD in the benchmark suite (Phase 1). Done on 2026-12-11: Mesa 26.3.2 runs the port
+  correctly but 3–15× slower than MoltenVK in B1 and B6, and its timestamps were invalid in B6 (appendix B,
+  "Second driver") **[measured]**. MoltenVK stays the default.
 - Avoid depending on anything only one of the two offers without a fallback. See the table in 3.3.
 
 ## 3.3 Capability matrix

@@ -593,6 +593,7 @@ void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView
 void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                                       TexStorage* pLut)
 {
+    ProfEffectScope kProf(this, "fx_post");
     if (m_bPostFailed || !m_pBackBuffer || !m_pBackBuffer->m_pStorage->hasImage)
         return;
     GpuImage& kBack = m_pBackBuffer->m_pStorage->img;
@@ -771,6 +772,7 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
 
 void VulkanDevice::W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& k)
 {
+    ProfEffectScope kProf(this, "fx_tonemap");
     VkSurfaceObj* pRT = m_apRT[0];
     if (m_bPostFailed || !pRT || !pRT->m_pStorage->hasImage || !pHdr || !pHdr->hasImage || !pHdr->img.sampledView)
     {
@@ -839,6 +841,7 @@ void VulkanDevice::W_ApplyTonemap(TexStorage* pHdr, const TonemapParams& k)
 
 void VulkanDevice::W_ApplyBloom(TexStorage* pBright, const BloomParams& k)
 {
+    ProfEffectScope kProf(this, "fx_bloom");
     VkSurfaceObj* pRT = m_apRT[0];
     if (m_bPostFailed || !pRT || !pRT->m_pStorage->hasImage || !pBright || !pBright->hasImage ||
         !pBright->img.sampledView || pRT->m_pStorage != pBright)

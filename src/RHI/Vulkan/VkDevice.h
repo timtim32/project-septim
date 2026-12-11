@@ -1154,7 +1154,23 @@ public:
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
     void ApplyBloom(Texture* pBright, const BloomParams& kParams) override;
-    enum { kProfCategories = 5, kProfQueries = 256 };  // water, offscreen, scene, post, other
+    // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
+    // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
+    enum { kProfCategories = 9, kProfOther = 4, kProfQueries = 256 };
+    struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
+    {
+        VulkanDevice* d;
+        ProfEffectScope(VulkanDevice* p, const char* pName) : d(p->m_bProfile ? p : nullptr)
+        {
+            if (d)
+                d->W_BeginEvent(pName);
+        }
+        ~ProfEffectScope()
+        {
+            if (d)
+                d->W_EndEvent();
+        }
+    };
     struct ProfCounters
     {
         uint32_t draws, pipelineBinds, pipelinesCreated, shadersCompiled, samplerPushes, uboBinds, readbacks;
@@ -1173,7 +1189,7 @@ public:
     bool m_bSubmittingFrame = false;  // the submit Present makes (ends the profiled frame)
     bool m_bLabels = false;
     std::vector<std::string> m_kEventStack;
-    int m_iCategory = 4;
+    int m_iCategory = kProfOther;
     struct SlotProfile
     {
         VkQueryPool pool = VK_NULL_HANDLE;

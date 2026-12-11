@@ -308,6 +308,7 @@ bool VulkanDevice::EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight)
 
 void VulkanDevice::W_ApplyAmbientOcclusion(const AmbientOcclusionParams& k)
 {
+    ProfEffectScope kProf(this, "fx_ao");
     VkSurfaceObj* pRT = m_apRT[0];
     VkSurfaceObj* pDS = m_pDS;
     if (m_bAOFailed || !pRT || !pDS || !pRT->m_pStorage->hasImage || !pDS->m_pStorage->hasImage)
