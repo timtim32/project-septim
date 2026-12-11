@@ -142,7 +142,9 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   - sColorLUT=: a LUT strip PNG under Data (e.g. `LUTs\Warm.png`): 8-bit RGB(A), n*n x n pixels with n 16..64
     (1024x32 or 4096x64, the ReShade LUT layout: blue picks the tile, red runs across it, green down). Make one by
     grading a screenshot with a neutral strip pasted in, then cutting the strip out. A missing or malformed file is
-    reported in the log and the overlay and ignored
+    reported in the log and the overlay and ignored. Releases ship `LUTs\Cyrodiil.png` (a subtle look: less green,
+    livelier foliage, warm highlights) and `LUTs\Neutral.png` (the starting strip); both come from
+    toolchain/tools/make_luts.py into toolchain/luts, so for a source build copy that folder to Data\LUTs
   - iColorLUTAmount=100: percent of the LUT look blended in
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
