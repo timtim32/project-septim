@@ -17,5 +17,5 @@
 
 ## 4. Finish
 
-- [ ] 4.1 Record the shadow cost per preset in the benchmark scenes and document the settings in README.md
+- [ ] 4.1 Record a basic shadow cost per preset in the benchmark scenes (one run each, machine state noted; the ms limits are verified in measure-render-costs) and document the settings in README.md
 - [ ] 4.2 Final check on the ultrawide window: City Isle 16:00, Market District noon, Great Forest morning, dusk, night, interior

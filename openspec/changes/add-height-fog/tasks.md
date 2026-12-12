@@ -4,7 +4,7 @@
 
 - [ ] 1.1 Implement the analytic height fog pass after AO using FrameParams and the depth pyramid; verify Lake Rumare at dawn
 - [ ] 1.2 Add the palette lock and the subtraction of the engine's distance fog; verify the distant fog wall and the horizon are unchanged
-- [ ] 1.3 Add density, falloff and base height to the overlay and an on/off Video menu row; verify density 0 records nothing and record the pass cost in the benchmark suite
+- [ ] 1.3 Add density, falloff and base height to the overlay and an on/off Video menu row; verify density 0 records nothing and record a basic pass cost (one benchmark run, machine state noted; the ms limits are verified in measure-render-costs)
 
 ## 2. Finish
 

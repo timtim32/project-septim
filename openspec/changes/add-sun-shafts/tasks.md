@@ -8,7 +8,7 @@
 ## 2. Shaft passes
 
 - [ ] 2.1 Implement mask, two-step radial blur and additive composite at half resolution; verify beams in the Great Forest
-- [ ] 2.2 Add iSunShafts, length and samples to the overlay and an on/off Video menu row; verify intensity 0 records no pass and record the cost in the benchmark suite
+- [ ] 2.2 Add iSunShafts, length and samples to the overlay and an on/off Video menu row; verify intensity 0 records no pass and record a basic cost (one benchmark run, machine state noted; the ms limits are verified in measure-render-costs)
 
 ## 3. Finish
 
