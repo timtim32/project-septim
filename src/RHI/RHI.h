@@ -302,6 +302,10 @@ public:
     virtual void ApplyContactShadows(const ContactShadowParams& kParams) { (void)kParams; }
     // Height fog over the world depth, on top of the engine's distance fog (FrameParams fog colour and distances).
     virtual void ApplyHeightFog(const HeightFogParams& kParams) { (void)kParams; }
+    // Replacement shaders: bit (ReplacementClass - 1) of uiMask draws that class with its hand-written shaders instead
+    // of the translated originals, from the next draw on. iCompare 1 draws every replaced shader through a module that
+    // runs both and counts where they differ (g_pReplacementStatus), while showing the original.
+    virtual void SetReplacementShaders(uint32_t uiMask, int iCompare) { (void)uiMask; (void)iCompare; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
@@ -418,6 +422,23 @@ struct HeightFogParams
     float fFalloff;      // b: per world unit of height
     float fBaseHeight;   // world z where the density is a
 };
+
+// Replacement shader classes (bit c - 1 of SetReplacementShaders' mask).
+enum ReplacementClass
+{
+    kReplaceSLS = 1,  // ShadowLightShader exterior first pass (SLS2xxx: ambient, sun, texture)
+    kReplaceClassCount = 1,
+};
+// Replacement shaders for the debug overlay: how many are registered and built, and the comparison counters
+// (set by the render thread; the counters are those of the last frame the comparison mode drew).
+struct ReplacementStatus
+{
+    uint32_t uiRegistered, uiBuilt, uiFailed;
+    uint64_t uiPixels;        // comparison: replaced pixels drawn
+    uint64_t auiOver[4];      // pixels whose largest channel difference exceeds 1/4096, 1/1024, 1/256, 1/64
+    float fMaxDiff;           // largest channel difference (linear, before fog)
+};
+extern ReplacementStatus g_kReplacementStatus;
 
 // One frame's camera, sun and weather data, filled by Main::DrawWorld from the world camera, the renderer and the
 // sky once the world is drawn (SetFrameParams).

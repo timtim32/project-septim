@@ -53,6 +53,7 @@ enum : uint32_t
     kBindingFFState = 3,
     kBindingPSSampler0 = 16,
     kBindingVSSampler0 = 32,
+    kBindingCompare = 48,  // storage buffer: replacement comparison counters (comparison modules only)
     kNumPSSamplers = 16,
     kNumVSSamplers = 4,
 };

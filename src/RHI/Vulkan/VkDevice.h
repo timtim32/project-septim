@@ -23,6 +23,7 @@
 #include <pthread.h>
 #endif
 #include <functional>
+#include <memory>
 #include <thread>
 
 namespace rhi
@@ -316,6 +317,12 @@ struct ShaderModule
     bool pixel = false;
     uint8_t ff = 0;          // fixed function: ffKey is its FFVSKey/FFPSKey (pipeline manifest)
     uint8_t ffKey[128];
+    uint64_t codeHash = 0;   // FNV-1a of the D3D9 bytecode (the replacement registry key)
+    // Replacement shaders (VkReplacement.cpp): built with the original when the registry lists its bytecode.
+    // repl draws instead of this module while its class is on; cmp runs both and records their difference.
+    uint8_t replClass = 0;   // 1-based ReplacementClass, 0 = none
+    bool compare = false;    // this is a cmp module: draws push the comparison buffer
+    std::unique_ptr<ShaderModule> repl, cmp;
 };
 
 class VkVertexShaderObj : public RefCounted<VertexShader>
@@ -845,6 +852,7 @@ public:
              beyondStride = true;
     } m_kPortability;
     bool m_bSamplerAnisotropy = false, m_bFillModeNonSolid = false, m_bIndependentBlend = false;  // features enabled
+    bool m_bFragmentAtomics = false;  // fragmentStoresAndAtomics: the replacement comparison mode
     bool m_bMemoryPriority = false, m_bPageable = false;
     // Memory accounting (bytes), logged with LogMemory.
     std::atomic<int64_t> m_aTexCpuBytes{0}, m_aShadowBytes{0}, m_aCsChunkBytes{0};
@@ -1171,6 +1179,16 @@ public:
     void StopShaderWorkers();
     void QueueShader(ShaderModule& m);
     void BuildShader(ShaderModule& m, bool bCount);
+    // Replacement shaders (VkReplacement.cpp).
+    void BuildReplacement(ShaderModule& m, const std::string& kGlsl, bool bCount);
+    void DestroyReplacements();
+    void W_SetReplacementShaders(uint32_t uiMask, int iCompare);
+    const ShaderModule* SelectReplacement(const ShaderModule* p) const;
+    void PushCompareBuffer(VkCommandBuffer hCmd);
+    void CompareFrameEnd();
+    uint32_t m_uiReplMask = 0;  // worker: bit (class - 1) = draw that class with its replacement
+    int m_iReplCompare = 0;     // worker: 1 = draw replaced shaders through their comparison module
+    GpuBuffer m_akCompareBuf[kFrames];  // per frame slot: the comparison counters (host visible)
     // Waits for a queued shader (building it here if no worker has started it); bCancel drops it instead.
     void WaitShader(ShaderModule& m, bool bCancel = false);
     bool PrepareDraw(D3DPRIMITIVETYPE eType);
@@ -1210,6 +1228,7 @@ public:
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
     void ApplyContactShadows(const ContactShadowParams& kParams) override;
     void ApplyHeightFog(const HeightFogParams& kParams) override;
+    void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;

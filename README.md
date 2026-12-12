@@ -143,6 +143,13 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   own fog wall
 - [Display] iHeightFogFalloff=600: height in world units over which the height fog thins by a factor e (100-10000)
 - [Display] iHeightFogBase=0: height of the densest fog relative to the cell's water level, in world units
+- [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
+  hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
+  the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
+  the originals (debug overlay: Replacement shaders)
+- [Display] iReplaceCompare=0: 1 runs every replaced shader next to its original on the same pixels and shows the
+  original; the overlay and the log (every 300 frames, per permutation) report how many pixels differ and by how
+  much. Needs fragment atomics; a debugging aid that costs GPU time
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
   keeps running (Video menu: Post AA)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA
