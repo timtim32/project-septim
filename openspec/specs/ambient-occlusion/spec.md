@@ -27,9 +27,9 @@ distant terrain is not darkened.
 - **THEN** those pixels are identical to the image with ambient occlusion off
 
 ### Requirement: Settings in the ini, the Video menu and the overlay
-Strength (percent, 0 turns the pass off), radius (world units), fade distance (world units) and a debug view SHALL be
-`[Display]` ini settings, applied from the next frame when changed in the Video menu or the debug overlay, and kept
-on exit.
+Strength (percent, 0 turns the pass off), radius (world units), fade distance (world units), quality (low, medium,
+high) and a debug view SHALL be `[Display]` ini settings, applied from the next frame when changed in the Video menu
+or the debug overlay, and kept on exit.
 
 #### Scenario: Turning it off
 - **WHEN** strength is set to 0 in the Video menu
@@ -39,6 +39,10 @@ on exit.
 - **WHEN** the debug view is enabled
 - **THEN** the world area of the screen shows the occlusion term in grey scale instead of the scene
 
+#### Scenario: Quality
+- **WHEN** quality is lowered from high to low
+- **THEN** the occlusion still darkens corners and the pass costs less GPU time
+
 ### Requirement: Unsupported configurations skip cleanly
 When the world depth cannot be sampled (MSAA on) or the pass cannot be created, the renderer SHALL skip ambient
 occlusion without errors and report the reason in the debug overlay.
@@ -46,3 +50,10 @@ occlusion without errors and report the reason in the debug overlay.
 #### Scenario: MSAA enabled
 - **WHEN** iMultiSample is above 0
 - **THEN** the game renders normally without occlusion and the overlay status names multisampling as the reason
+
+### Requirement: Cost limit
+At native 3024×1834 on the target Mac with quality high, the occlusion pass SHALL take at most 1.5 ms GPU on average in the City Isle and Vilverin benchmark scenes.
+
+#### Scenario: Interior benchmark
+- **WHEN** the Vilverin benchmark runs with strength 145 and quality high
+- **THEN** the ambient-occlusion column of VkProfile.csv averages 1.5 ms or less
