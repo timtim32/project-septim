@@ -878,6 +878,12 @@ void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
     Emit([this, k]() { W_ApplyAmbientOcclusion(k); });
 }
 
+void VulkanDevice::ApplyContactShadows(const ContactShadowParams& kParams)
+{
+    ContactShadowParams k = kParams;
+    Emit([this, k]() { W_ApplyContactShadows(k); });
+}
+
 void VulkanDevice::SetFrameParams(const FrameParams& kParams)
 {
     EmitData(&kParams, sizeof(kParams), [this](const void* d) {

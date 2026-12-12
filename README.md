@@ -132,6 +132,12 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iSSAOFadeDistance=14000: ambient occlusion fades out toward this distance in world units
 - [Display] iSSAOQuality=2: ambient occlusion quality, 0 low, 1 medium, 2 high (2, 3 or 4 slice directions per pixel)
 - [Display] bSSAODebug=0: show the occlusion term only
+- [Display] iContactShadowStrength=0: contact shadows toward the sun (Bend Studio's screen-space shadows) in percent,
+  0 = off; scaled by the sun's share of the light, daytime exteriors only
+- [Display] iContactShadowLength=60: contact shadow length in pixels (16-124)
+- [Display] iContactShadowThickness=5: assumed thickness of each depth sample, in 0.1% of the depth left to the far
+  plane (1-50)
+- [Display] bContactShadowDebug=0: show the contact shadow term only
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
   keeps running (Video menu: Post AA)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA
@@ -214,6 +220,7 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
   file is recorded in the summary and `RHI.log` names the GPU and driver version (Mesa 26.3.2 is 0x06803002).
 - `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
   `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
-  the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary).
+  the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary), as have the contact
+  shadows (`gpu_fx_cs`, "contact shadows").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

@@ -2,7 +2,7 @@
 
 ## 1. Spike
 
-- [ ] 1.1 Build the inject and integrate passes with sun only and a slice debug view; verify shafts in the Great Forest with the sun behind the camera and record the cost in design.md
+- [ ] 1.1 Build the inject and integrate passes with sun only and a slice debug view; verify shafts in the Great Forest with the sun behind the camera and record a basic cost in design.md (one run, machine state noted)
 
 ## 2. Volume
 
@@ -13,5 +13,5 @@
 
 ## 3. Finish
 
-- [ ] 3.1 Add quality, density, scattering, anisotropy, local light strength and the debug view to the ini, overlay and Video menu; record the cost per quality in the benchmark suite and document the settings in README.md
+- [ ] 3.1 Add quality, density, scattering, anisotropy, local light strength and the debug view to the ini, overlay and Video menu; record a basic cost per quality (one run each, machine state noted; the ms limits are verified in measure-render-costs, including the 1.5 ms Ultra limit) and document the settings in README.md
 - [ ] 3.2 Final check on the ultrawide window: Great Forest morning, Lake Rumare dawn, noon, rain, night, an Oblivion plane, Vilverin, quality 0
