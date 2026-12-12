@@ -39,6 +39,8 @@ struct AmbientOcclusionParams;
 struct PostProcessParams;
 struct TonemapParams;
 struct BloomParams;
+struct FrameParams;
+struct DebugViewParams;
 
 class Unknown
 {
@@ -302,6 +304,16 @@ public:
     // mip-chain glow of itself (HDRShader, bloom mode 1).
     virtual void ApplyBloom(Texture* pBright, const BloomParams& kParams) { (void)pBright; (void)kParams; }
 
+    // The frame's camera, sun and weather data (see FrameParams), sent once per world frame before the world
+    // effects run; backend effects read the last one sent. A no-op on backends without frame data.
+    virtual void SetFrameParams(const FrameParams& kParams) { (void)kParams; }
+    // Builds the depth pyramid (linear depth and min/max levels, see "Depth pyramid" below) from the bound depth buffer
+    // with the last FrameParams' projection. Called only when an effect uses it, after the world and before the first
+    // person pass clears the depth. A no-op on backends without it.
+    virtual void BuildDepthPyramid() {}
+    // Debug views over the back buffer, after the post stage (see DebugViewParams). No-op elsewhere.
+    virtual void DrawDebugView(const DebugViewParams& kParams) { (void)kParams; }
+
     // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
     // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
     virtual void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) { (void)pFont, (void)pFrame, (void)uiBytes; }
@@ -375,6 +387,70 @@ struct AmbientOcclusionParams
     float fFadeEnd;      // view depth past which it is gone
     bool bDebug;         // write the occlusion itself instead of darkening the scene
 };
+
+// One frame's camera, sun and weather data, filled by Main::DrawWorld from the world camera, the renderer and the
+// sky once the world is drawn (SetFrameParams).
+//
+// Conventions (as the engine has them; the backend's Vulkan viewport flip is applied where it already is, so these
+// stay D3D9-shaped):
+// - Matrices are row-major with row vectors, as D3D9: clip = float4(p, 1) * M. View space is left-handed: +x right,
+//   +y up, +z forward (view depth). Clip depth is D3D's 0 (near) .. 1 (far), not reversed.
+// - The engine renders camera-relative (NiRenderer::PosAdjust): the view matrix holds only the camera's rotation, and
+//   a "world" position given to these matrices is relative to the camera, p - afCameraPos. Absolute world positions
+//   are afCameraPos + p.
+// - afPrevViewProj is the previous world frame's view-projection, re-based on this frame's camera: it takes the same
+//   camera-relative p as afViewProj, so reprojection is p * afPrevViewProj.
+// - Screen y: NDC +1 is the top row of the image (row 0), as in D3D9.
+// - World axes: z up (Gamebryo). Directions are unit vectors in world space.
+// - Colours are the engine's linear 0..1 floats (weather colours are bytes / 255).
+struct FrameParams
+{
+    float afView[16], afProj[16], afViewProj[16];
+    float afInvView[16], afInvProj[16], afInvViewProj[16];
+    float afPrevViewProj[16];
+    float afCameraPos[3];   // world units
+    float fNear, fFar;      // the projection's near and far planes (view depth)
+    // Toward the sun light the shaders use (the sky's directional light; in interiors the cell's directional light).
+    float afSunDir[3];
+    // Toward the visible sun disc (exteriors). It follows the same arc as afSunDir in azimuth but not in height:
+    // with the default fSunZExtreme the light stays ~14 degrees up [estimate, from the Sun::Update formula] while the
+    // disc sets. Equal to afSunDir without a disc.
+    float afSunDiscDir[3];
+    float afSunColor[3];    // the light's diffuse colour (weather SUNLIGHT; in interiors the cell's directional colour)
+    float fSunIntensity;    // the light's dimmer (multiplies afSunColor in the engine's lighting)
+    // Weather colours as Sky::UpdateColors blended them for this hour and transition (in interiors: the cell's
+    // lighting colours, Sky mode 1).
+    float afSkyUpper[3], afSkyLower[3], afHorizon[3], afAmbient[3], afFog[3];
+    float fFogNear, fFogFar;   // Sky::UpdateFog distances (world units)
+    float fGameHour;           // 0..24
+    float fWaterHeight;        // world z of the water the camera's cell has; -FLT_MAX when it has none
+    bool bInterior;            // the player is in an interior cell
+    uint32_t uiFrame;          // counts SetFrameParams calls
+};
+
+// Debug views drawn over the back buffer by DrawDebugView; everything off means no work.
+struct DebugViewParams
+{
+    // Depth pyramid: 0 off, 1 linear depth, 2 minimum, 3 maximum; iPyramidLevel the level of the min/max chain
+    // (0 = half resolution). Needs BuildDepthPyramid this frame.
+    int iPyramid;
+    int iPyramidLevel;
+    // Frame data: a row of the weather colour swatches (sky upper, sky lower, horizon, ambient, fog, sun) and markers
+    // where afSunDir (yellow ring) and afSunDiscDir (cyan ring) project on screen.
+    bool bFrameData;
+};
+
+// Depth pyramid (backend images, for backend effects; built by BuildDepthPyramid):
+// - linear depth: R16F at half the depth buffer's size (rounded up), the view depth of the texel at (2x, 2y) of the
+//   depth buffer divided by fFar (0 = camera, 1 = far plane and sky);
+// - min/max chain: RG16F at the same size with a full mip chain, r the minimum and g the maximum of the same
+//   normalised view depth over the 2x2 depth texels (level 0) or the 2x2 texels of the level above. Level i is
+//   max(1, size >> i), a normal mip chain; where a level above has an odd size, the last row and column also take
+//   its odd texel, so every texel is covered.
+// It covers the whole depth buffer; the world viewport is a rectangle of it, as for the depth buffer itself.
+
+// What the last depth pyramid and debug view did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pDepthPyramidStatus;
 
 // The device the renderer created (for engine code that marks passes without access to the renderer).
 extern Device* g_pActiveDevice;

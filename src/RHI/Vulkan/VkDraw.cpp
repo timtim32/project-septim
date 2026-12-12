@@ -421,6 +421,7 @@ void VulkanDevice::DestroyDrawResources()
     StopPipelineWorker();
     DestroyGammaPass();
     DestroyAOPass();
+    DestroyFrameDataPass();
     DestroyOverlayPass();
     DestroyPostPass();
     if (m_kResolve.sampledView)

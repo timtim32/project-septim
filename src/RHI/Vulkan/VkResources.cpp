@@ -2008,6 +2008,13 @@ HRESULT VulkanDevice::SetFVF(DWORD FVF)
 
 bool VulkanDevice::CompileModule(const std::string& glsl, bool bPixel, const char* pName, ShaderModule& kOut, bool bCount)
 {
+    return CompileModule(glsl, bPixel ? ShaderCompiler::STAGE_FRAGMENT : ShaderCompiler::STAGE_VERTEX, pName, kOut,
+                         bCount);
+}
+
+bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName,
+                                 ShaderModule& kOut, bool bCount)
+{
     std::vector<uint32_t> kSpirv;
     std::string kLog;
     int64_t tCompile = Ticks();
@@ -2024,7 +2031,7 @@ bool VulkanDevice::CompileModule(const std::string& glsl, bool bPixel, const cha
             d->m_aProfShadersCompiled.fetch_add(1, std::memory_order_relaxed);
         }
     } kTimer = {this, tCompile, bCount};
-    if (!m_kCompiler.Compile(glsl, bPixel, pName, kSpirv, kLog))
+    if (!m_kCompiler.Compile(glsl, eStage, pName, kSpirv, kLog))
     {
         static std::atomic<int> s_iFails{0};
         int nFail = s_iFails.fetch_add(1, std::memory_order_relaxed);

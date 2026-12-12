@@ -3,6 +3,7 @@
 #
 #   python3 -I toolchain/tools/bench/bench.py run --game-dir DIR [--scenes B1,B6|all] [--configs off,user]
 #                                                 [--runs 3] [--set Display:iSSAOStrength=0 ...] [--label NAME]
+#                                                 [--shots 20,30]
 #   python3 -I toolchain/tools/bench/bench.py summary RUN_DIR
 #   python3 -I toolchain/tools/bench/bench.py compare RUN_A [RUN_B] [--a CONFIG] [--b CONFIG]
 #   python3 -I toolchain/tools/bench/bench.py restore
@@ -19,8 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 SPIKE_MS = 200.0
 COLUMNS = ['gpu_ms', 'cpu_ms', 'gpu_water', 'gpu_offscreen', 'gpu_scene', 'gpu_post', 'gpu_other', 'gpu_fx_ao',
-           'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'draws', 'fence_ms', 'submit_ms']
-EFFECTS = ['gpu_fx_ao', 'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom']
+           'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth', 'draws', 'fence_ms', 'submit_ms']
+EFFECTS = ['gpu_fx_ao', 'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth']
 OUTPUTS = ['VkProfile.csv', 'Harness.log', 'FPSFrames.csv', 'FPSPhases.csv', 'RHI.log']
 
 
@@ -241,8 +242,12 @@ def run_one(a, guard, game_dir, scene, cfg_name, cfg_sets, run_dir):
     for sec, k, v in frag:
         if sec.lower() != 'bench':
             text = ini_set(text, sec, k, v)
+    for s in a.set:   # --set overrides the scene too (its console commands, hour)
+        text = ini_set(text, *parse_set(s))
+    shot = max(start - 1, 1)
+    shots = sorted({shot} | {float(t) for t in a.shots.split(',') if t.strip()})
     for sec, k, v in [('General', 'sHarnessLoadSave', save), ('General', 'fHarnessQuitAfter', f'{start + measure + 1:g}'),
-                      ('General', 'sHarnessShots', f'{max(start - 1, 1):g}'), ('General', 'iHarnessShotMethod', '1'),
+                      ('General', 'sHarnessShots', ','.join(f'{t:g}' for t in shots)), ('General', 'iHarnessShotMethod', '1'),
                       ('General', 'bHarnessConsoleLog', '1'), ('General', 'bHarnessGodMode', '1'),
                       ('General', 'bHarnessAlwaysActive', '1'), ('Display', 'bVkProfile', '1')]:
         text = ini_set(text, sec, k, v)
@@ -275,7 +280,9 @@ def run_one(a, guard, game_dir, scene, cfg_name, cfg_sets, run_dir):
         if os.path.exists(p):
             shutil.move(p, os.path.join(run_dir, f))
     for p in glob.glob(os.path.join(game_dir, 'HarnessShot_*')):
-        shutil.move(p, os.path.join(run_dir, 'shot' + os.path.splitext(p)[1]))
+        t = os.path.splitext(os.path.basename(p))[0][len('HarnessShot_'):]
+        name = 'shot' if t == f'{shot:g}' else f'shot_{t}'   # the default shot keeps its name (image diff)
+        shutil.move(p, os.path.join(run_dir, name + os.path.splitext(p)[1]))
     csv_path = os.path.join(run_dir, 'VkProfile.csv')
     res = analyse(csv_path, measure) if os.path.exists(csv_path) else {'error': 'no VkProfile.csv'}
     res.update(status=status, wall_s=round(time.time() - t0, 1), save=save)
@@ -352,15 +359,15 @@ def write_summary(out, results):
              f"GPU and CPU in ms; statistics leave out warm-up frames and load spikes. Label: measured.", '']
     for sid, cfgs in results['scenes'].items():
         lines += [f'## {sid}', '',
-                  '| config | runs | fps | GPU mean | p50 | p95 | p99 | spread | CPU mean | CPU p99 | draws | AO | post | tonemap | bloom | scene | warm-up | spikes |',
-                  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
+                  '| config | runs | fps | GPU mean | p50 | p95 | p99 | spread | CPU mean | CPU p99 | draws | AO | post | tonemap | bloom | depth pyramid | scene | warm-up | spikes |',
+                  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
         base = None
         for name, d in cfgs.items():
             s = d.get('summary') or {}
             c = s.get('columns', {})
             g, cpu = c.get('gpu_ms'), c.get('cpu_ms')
             if not s:
-                lines.append(f'| {name} | 0 | failed | | | | | | | | | | | | | | | |')
+                lines.append(f'| {name} | 0 | failed | | | | | | | | | | | | | | | | |')
                 continue
             lines.append(f"| {name} | {s['runs']} | {s['fps']} | {fmt(g)} | {fmt(g, 'p50')} | {fmt(g, 'p95')} | {fmt(g, 'p99')} | "
                          f"{fmt(g, 'spread')} | {fmt(cpu)} | {fmt(cpu, 'p99')} | {fmt(c.get('draws'))} | "
@@ -369,7 +376,7 @@ def write_summary(out, results):
             if base is None:
                 base = (name, g)
             elif g and base[1]:
-                lines.append(f"| {name} vs {base[0]} | | | {g['mean'] - base[1]['mean']:+.2f} | | {g['p95'] - base[1]['p95']:+.2f} | | | | | | | | | | | | |")
+                lines.append(f"| {name} vs {base[0]} | | | {g['mean'] - base[1]['mean']:+.2f} | | {g['p95'] - base[1]['p95']:+.2f} | | | | | | | | | | | | | |")
         names = list(cfgs)
         shot_a = first_shot(out, sid, names[0])
         for name in names[1:]:
@@ -431,7 +438,9 @@ def main():
     r.add_argument('--scenes', default='all', help='comma-separated IDs (B1,B6) or all')
     r.add_argument('--configs', default='off,user', help='settings sets from settings/, alternated per run')
     r.add_argument('--runs', type=int, default=1)
-    r.add_argument('--set', action='append', default=[], help='Section:Key=Value, applied to every configuration')
+    r.add_argument('--set', action='append', default=[],
+                   help='Section:Key=Value, applied to every configuration, after the scene (it overrides the scene)')
+    r.add_argument('--shots', default='', help='extra screenshot times in s after the harness starts, kept as shot_<t>.png')
     r.add_argument('--warmup', action='store_true', help='one discarded run per scene first (fills the caches)')
     r.add_argument('--label', default='')
     r.add_argument('--out', default=os.path.join(REPO, 'build', 'macos', 'bench'))

@@ -164,6 +164,16 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   - iBloomIntensity=100: percent of the glow, 0-300
   - iBloomThreshold=0: an extra soft threshold on top of the game's bright pass, 0-100; raise it for a less hazy day
   - iBloomRadius=50: 0-100, how wide the glow spreads
+- [Display] debug views of the frame data and the depth pyramid that later effects read (F10 overlay, sections
+  "Frame data" and "Depth pyramid"); off by default and free when off
+  - bFrameDataDebug=0: the frame's weather colour swatches in the top-right corner (sky upper, sky lower, horizon,
+    ambient, fog, sunlight), a yellow ring where the sun light comes from and a cyan ring on the sun disc, and a
+    line per second of the frame data in RHI.log. The overlay shows the values as text (sun direction and height,
+    colours, fog distances, game hour, interior or exterior, water height, camera)
+  - iDepthPyramidDebug=0: shows the depth pyramid instead of the image: 0 off, 1 linear depth (half resolution),
+    2 minimum, 3 maximum (log scale, near black, far white). The pyramid is built only while something uses it,
+    so this also turns it on; it is the world's depth before the first person view, so the weapon is not in it
+  - iDepthPyramidLevel=0: the min/max level shown, 0 (half resolution) up to the 1x1 level
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches
@@ -201,5 +211,8 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
   `brew unlink mesa` so the loader does not pick it (or the CPU driver lavapipe) by default. Run the suite with
   `VK_DRIVER_FILES=$(brew --prefix mesa)/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json` in front; the driver
   file is recorded in the summary and `RHI.log` names the GPU and driver version (Mesa 26.3.2 is 0x06803002).
+- `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
+  `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
+  the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary).
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

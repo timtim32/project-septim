@@ -76,7 +76,9 @@ shaderc_compilation_result_t compile_into_spv(const shaderc_compiler_t, const ch
 {
     shaderc_compilation_result* r = new shaderc_compilation_result;
     const std::string kSource(pSource, uiSize);
-    const glslang_stage_t eStage = eKind == shaderc_fragment_shader ? GLSLANG_STAGE_FRAGMENT : GLSLANG_STAGE_VERTEX;
+    const glslang_stage_t eStage = eKind == shaderc_fragment_shader  ? GLSLANG_STAGE_FRAGMENT
+                                   : eKind == shaderc_compute_shader ? GLSLANG_STAGE_COMPUTE
+                                                                     : GLSLANG_STAGE_VERTEX;
     glslang_input_t kIn = {};
     kIn.language = GLSLANG_SOURCE_GLSL;
     kIn.stage = eStage;

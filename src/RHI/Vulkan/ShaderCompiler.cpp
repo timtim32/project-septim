@@ -327,7 +327,7 @@ void ShaderCompiler::Shutdown()
     d.shippedDir.clear();
 }
 
-bool ShaderCompiler::Compile(const std::string& glsl, bool isPixel, const char* name, std::vector<uint32_t>& spirv,
+bool ShaderCompiler::Compile(const std::string& glsl, Stage eStage, const char* name, std::vector<uint32_t>& spirv,
                              std::string& log)
 {
     Impl& d = *m_pImpl;
@@ -344,7 +344,7 @@ bool ShaderCompiler::Compile(const std::string& glsl, bool isPixel, const char* 
     {
         Hash128 h;
         h.Add(kCacheSalt, sizeof(kCacheSalt));
-        h.Add(isPixel ? "frag" : "vert", 4);
+        h.Add(eStage == STAGE_FRAGMENT ? "frag" : eStage == STAGE_COMPUTE ? "comp" : "vert", 4);
         h.Add(glsl.data(), glsl.size());
         const std::string kFile = h.Hex() + ".spv";
         if (!d.shippedDir.empty() && ReadSpirv(d.shippedDir / kFile, spirv))
@@ -359,7 +359,10 @@ bool ShaderCompiler::Compile(const std::string& glsl, bool isPixel, const char* 
 
     // shaderc_compile_into_spv is safe to call concurrently on one compiler; the options object is only read.
     shaderc_compilation_result_t result =
-        d.compileIntoSpv(d.compiler, glsl.data(), glsl.size(), isPixel ? shaderc_fragment_shader : shaderc_vertex_shader,
+        d.compileIntoSpv(d.compiler, glsl.data(), glsl.size(),
+                         eStage == STAGE_FRAGMENT  ? shaderc_fragment_shader
+                         : eStage == STAGE_COMPUTE ? shaderc_compute_shader
+                                                   : shaderc_vertex_shader,
                          name && *name ? name : "shader", "main", d.options);
     if (!result)
     {

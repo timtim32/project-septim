@@ -3097,6 +3097,10 @@ SettingT<INISettingCollection> iBloom("iBloom:Display", 0);                     
 SettingT<INISettingCollection> iBloomIntensity("iBloomIntensity:Display", 100);     // percent, 0-300
 SettingT<INISettingCollection> iBloomThreshold("iBloomThreshold:Display", 0);       // extra threshold 0-100
 SettingT<INISettingCollection> iBloomRadius("iBloomRadius:Display", 50);            // 0-100, glow width
+// Frame data and depth pyramid (RHI/Vulkan/VkFrameData.cpp): debug views, F10 overlay only.
+SettingT<INISettingCollection> bFrameDataDebug("bFrameDataDebug:Display", false);   // weather swatches, sun markers, log
+SettingT<INISettingCollection> iDepthPyramidDebug("iDepthPyramidDebug:Display", 0); // 0 off, 1 linear, 2 min, 3 max
+SettingT<INISettingCollection> iDepthPyramidLevel("iDepthPyramidLevel:Display", 0); // min/max level shown, 0 = half size
 
 static const char* PostProcessStatus()
 {
@@ -3415,6 +3419,284 @@ static void ApplyAmbientOcclusion(NiD3DRenderer* apRenderer)
     kParams.bDebug = bSSAODebug.uValue.b;
     rhi::g_pActiveDevice->ApplyAmbientOcclusion(kParams);
 }
+
+// ---- frame data (RHI.h FrameParams) and the depth pyramid --------------------------------------------------------
+
+// Row-vector 4x4 matrices as D3D9: out = a * b.
+static void Mul44(const float* a, const float* b, float* out)
+{
+    float r[16];
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
+    memcpy(out, r, sizeof(r));
+}
+
+// General 4x4 inverse (cofactors, in double); identity if singular.
+static void Invert44(const float* m, float* out)
+{
+    double a[16], inv[16];
+    for (int i = 0; i < 16; i++)
+        a[i] = m[i];
+    inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10];
+    inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10];
+    inv[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15] + a[8] * a[7] * a[13] + a[12] * a[5] * a[11] - a[12] * a[7] * a[9];
+    inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14] - a[8] * a[6] * a[13] - a[12] * a[5] * a[10] + a[12] * a[6] * a[9];
+    inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15] - a[9] * a[3] * a[14] - a[13] * a[2] * a[11] + a[13] * a[3] * a[10];
+    inv[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15] + a[8] * a[3] * a[14] + a[12] * a[2] * a[11] - a[12] * a[3] * a[10];
+    inv[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15] - a[8] * a[3] * a[13] - a[12] * a[1] * a[11] + a[12] * a[3] * a[9];
+    inv[13] = a[0] * a[9] * a[14] - a[0] * a[10] * a[13] - a[8] * a[1] * a[14] + a[8] * a[2] * a[13] + a[12] * a[1] * a[10] - a[12] * a[2] * a[9];
+    inv[2] = a[1] * a[6] * a[15] - a[1] * a[7] * a[14] - a[5] * a[2] * a[15] + a[5] * a[3] * a[14] + a[13] * a[2] * a[7] - a[13] * a[3] * a[6];
+    inv[6] = -a[0] * a[6] * a[15] + a[0] * a[7] * a[14] + a[4] * a[2] * a[15] - a[4] * a[3] * a[14] - a[12] * a[2] * a[7] + a[12] * a[3] * a[6];
+    inv[10] = a[0] * a[5] * a[15] - a[0] * a[7] * a[13] - a[4] * a[1] * a[15] + a[4] * a[3] * a[13] + a[12] * a[1] * a[7] - a[12] * a[3] * a[5];
+    inv[14] = -a[0] * a[5] * a[14] + a[0] * a[6] * a[13] + a[4] * a[1] * a[14] - a[4] * a[2] * a[13] - a[12] * a[1] * a[6] + a[12] * a[2] * a[5];
+    inv[3] = -a[1] * a[6] * a[11] + a[1] * a[7] * a[10] + a[5] * a[2] * a[11] - a[5] * a[3] * a[10] - a[9] * a[2] * a[7] + a[9] * a[3] * a[6];
+    inv[7] = a[0] * a[6] * a[11] - a[0] * a[7] * a[10] - a[4] * a[2] * a[11] + a[4] * a[3] * a[10] + a[8] * a[2] * a[7] - a[8] * a[3] * a[6];
+    inv[11] = -a[0] * a[5] * a[11] + a[0] * a[7] * a[9] + a[4] * a[1] * a[11] - a[4] * a[3] * a[9] - a[8] * a[1] * a[7] + a[8] * a[3] * a[5];
+    inv[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10] + a[4] * a[2] * a[9] + a[8] * a[1] * a[6] - a[8] * a[2] * a[5];
+    double det = a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12];
+    if (det == 0.0)
+    {
+        for (int i = 0; i < 16; i++)
+            out[i] = (i % 5) ? 0.0f : 1.0f;
+        return;
+    }
+    for (int i = 0; i < 16; i++)
+        out[i] = (float)(inv[i] / det);
+}
+
+static void Normalize3(float* v)
+{
+    float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l > 0.0f)
+    {
+        v[0] /= l;
+        v[1] /= l;
+        v[2] /= l;
+    }
+}
+
+static rhi::FrameParams s_kFrameParams;                 // the last block sent (engine thread; the overlay reads it)
+static float s_afPrevView[16], s_afPrevProj[16], s_afPrevCamera[3];
+static bool s_bHavePrevFrame = false;
+
+// Whether an effect that reads the depth pyramid is on this frame (only the debug view so far).
+static bool DepthPyramidWanted()
+{
+    return iDepthPyramidDebug.uValue.i > 0;
+}
+
+static const char* DepthPyramidStatus()
+{
+    return DepthPyramidWanted() ? rhi::g_pDepthPyramidStatus : "off (no effect uses it)";
+}
+
+static void ColorText(char* apOut, size_t auiSize, const char* apName, const float* c)
+{
+    snprintf(apOut, auiSize, "%s %.3f %.3f %.3f", apName, c[0], c[1], c[2]);
+}
+
+static const char* FrameDataSunText()
+{
+    static char ac[160];
+    const rhi::FrameParams& f = s_kFrameParams;
+    float fElev = asinf(f.afSunDir[2] < -1.0f ? -1.0f : f.afSunDir[2] > 1.0f ? 1.0f : f.afSunDir[2]) * 57.29578f;
+    snprintf(ac, sizeof(ac), "Hour %.2f  sun dir %.2f %.2f %.2f (elev %.1f deg)  dimmer %.2f", f.fGameHour,
+             f.afSunDir[0], f.afSunDir[1], f.afSunDir[2], fElev, f.fSunIntensity);
+    return ac;
+}
+
+static const char* FrameDataDiscText()
+{
+    static char ac[160];
+    const rhi::FrameParams& f = s_kFrameParams;
+    float fDot = f.afSunDir[0] * f.afSunDiscDir[0] + f.afSunDir[1] * f.afSunDiscDir[1] + f.afSunDir[2] * f.afSunDiscDir[2];
+    fDot = fDot < -1.0f ? -1.0f : fDot > 1.0f ? 1.0f : fDot;
+    float fElev = asinf(f.afSunDiscDir[2] < -1.0f ? -1.0f : f.afSunDiscDir[2] > 1.0f ? 1.0f : f.afSunDiscDir[2]) * 57.29578f;
+    snprintf(ac, sizeof(ac), "Disc dir %.2f %.2f %.2f (elev %.1f deg, %.1f deg from light)", f.afSunDiscDir[0],
+             f.afSunDiscDir[1], f.afSunDiscDir[2], fElev, acosf(fDot) * 57.29578f);
+    return ac;
+}
+
+static const char* FrameDataColorText1()
+{
+    static char ac[200], a[3][64];
+    const rhi::FrameParams& f = s_kFrameParams;
+    ColorText(a[0], 64, "upper", f.afSkyUpper);
+    ColorText(a[1], 64, "lower", f.afSkyLower);
+    ColorText(a[2], 64, "horizon", f.afHorizon);
+    snprintf(ac, sizeof(ac), "Sky %s | %s | %s", a[0], a[1], a[2]);
+    return ac;
+}
+
+static const char* FrameDataColorText2()
+{
+    static char ac[200], a[3][64];
+    const rhi::FrameParams& f = s_kFrameParams;
+    ColorText(a[0], 64, "ambient", f.afAmbient);
+    ColorText(a[1], 64, "fog", f.afFog);
+    ColorText(a[2], 64, "sun", f.afSunColor);
+    snprintf(ac, sizeof(ac), "%s | %s | %s", a[0], a[1], a[2]);
+    return ac;
+}
+
+static const char* FrameDataMiscText()
+{
+    static char ac[200];
+    const rhi::FrameParams& f = s_kFrameParams;
+    char acWater[32];
+    if (f.fWaterHeight <= -FLT_MAX)
+        strcpy(acWater, "none");
+    else
+        snprintf(acWater, sizeof(acWater), "%.0f", f.fWaterHeight);
+    snprintf(ac, sizeof(ac), "Fog %.0f..%.0f  %s  water %s  near/far %.1f/%.0f  camera %.0f %.0f %.0f",
+             f.fFogNear, f.fFogFar, f.bInterior ? "interior" : "exterior", acWater, f.fNear, f.fFar,
+             f.afCameraPos[0], f.afCameraPos[1], f.afCameraPos[2]);
+    return ac;
+}
+
+// Fills FrameParams from the world camera (its projection is the renderer's current one once the world is drawn),
+// the sky and the sun, and sends it. apSun is the exterior sun (sky modes 2 and 3), else null.
+static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* apSun)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kFrame[] = "Frame data";
+        overlay::AddBool(kFrame, "Show colours and sun markers", &bFrameDataDebug.uValue.b);
+        overlay::AddText(kFrame, FrameDataSunText);
+        overlay::AddText(kFrame, FrameDataDiscText);
+        overlay::AddText(kFrame, FrameDataColorText1);
+        overlay::AddText(kFrame, FrameDataColorText2);
+        overlay::AddText(kFrame, FrameDataMiscText);
+        static const char kPyr[] = "Depth pyramid";
+        static const char* const kapViews[] = {"Off", "Linear depth", "Minimum", "Maximum"};
+        overlay::AddChoice(kPyr, "Debug view", &iDepthPyramidDebug.uValue.i, kapViews, 4);
+        overlay::AddInt(kPyr, "Level", &iDepthPyramidLevel.uValue.i, 0, 12);
+        overlay::AddText(kPyr, DepthPyramidStatus);
+    }
+    if (!rhi::g_pActiveDevice || !apCamera)
+        return;
+    const float* pProj = apRenderer->GetD3DProj();
+    if (pProj[11] == 0.0f)
+        return;   // orthographic
+    rhi::FrameParams& f = s_kFrameParams;
+    memcpy(f.afView, apRenderer->GetD3DView(), sizeof(f.afView));
+    memcpy(f.afProj, pProj, sizeof(f.afProj));
+    Mul44(f.afView, f.afProj, f.afViewProj);
+    Invert44(f.afView, f.afInvView);
+    Invert44(f.afProj, f.afInvProj);
+    Invert44(f.afViewProj, f.afInvViewProj);
+    const NiPoint3& kCam = apCamera->GetWorldTranslate();
+    f.afCameraPos[0] = kCam.x;
+    f.afCameraPos[1] = kCam.y;
+    f.afCameraPos[2] = kCam.z;
+    // D3D projection: view depth z maps to (z * P22 + P32) / z, so near = -P32 / P22 and far = P32 / (1 - P22).
+    f.fNear = pProj[10] != 0.0f ? -pProj[14] / pProj[10] : 0.0f;
+    f.fFar = pProj[10] != 1.0f ? pProj[14] / (1.0f - pProj[10]) : 0.0f;
+    if (s_bHavePrevFrame)
+    {
+        // The previous camera-relative frame, re-based on this camera: p_prev = p + (camera - previous camera).
+        float afT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, f.afCameraPos[0] - s_afPrevCamera[0],
+                         f.afCameraPos[1] - s_afPrevCamera[1], f.afCameraPos[2] - s_afPrevCamera[2], 1};
+        Mul44(afT, s_afPrevView, f.afPrevViewProj);
+        Mul44(f.afPrevViewProj, s_afPrevProj, f.afPrevViewProj);
+    }
+    else
+        memcpy(f.afPrevViewProj, f.afViewProj, sizeof(f.afViewProj));
+    memcpy(s_afPrevView, f.afView, sizeof(s_afPrevView));
+    memcpy(s_afPrevProj, f.afProj, sizeof(s_afPrevProj));
+    memcpy(s_afPrevCamera, f.afCameraPos, sizeof(s_afPrevCamera));
+    s_bHavePrevFrame = true;
+
+    Sky* pSky = tes ? tes->GetSky() : 0;
+    NiDirectionalLight* pLight = pSky ? pSky->GetLight() : 0;
+    if (pLight)
+    {
+        // The light travels along its world direction; the sun is the other way.
+        const NiPoint3& kDir = pLight->GetWorldDirection();
+        f.afSunDir[0] = -kDir.x;
+        f.afSunDir[1] = -kDir.y;
+        f.afSunDir[2] = -kDir.z;
+        Normalize3(f.afSunDir);
+        f.fSunIntensity = pLight->GetDimmer();
+    }
+    else
+    {
+        f.afSunDir[0] = f.afSunDir[1] = 0.0f;
+        f.afSunDir[2] = 1.0f;
+        f.fSunIntensity = 0.0f;
+    }
+    memcpy(f.afSunDiscDir, f.afSunDir, sizeof(f.afSunDiscDir));
+    if (apSun && apSun->GetSunBaseNode())
+    {
+        const NiPoint3& kDisc = apSun->GetSunBaseNode()->GetWorldTranslate();
+        float afDisc[3] = {kDisc.x - kCam.x, kDisc.y - kCam.y, kDisc.z - kCam.z};
+        if (afDisc[0] != 0.0f || afDisc[1] != 0.0f || afDisc[2] != 0.0f)
+        {
+            Normalize3(afDisc);
+            memcpy(f.afSunDiscDir, afDisc, sizeof(afDisc));
+        }
+    }
+    struct
+    {
+        float* p;
+        UInt32 type;
+    } akColors[6] = {{f.afSunColor, TESWeather::SUNLIGHT}, {f.afSkyUpper, TESWeather::SKY_UPPER},
+                     {f.afSkyLower, TESWeather::SKY_LOWER}, {f.afHorizon, TESWeather::HORIZON},
+                     {f.afAmbient, TESWeather::AMBIENT},    {f.afFog, TESWeather::FOG}};
+    for (auto& c : akColors)
+    {
+        if (pSky)
+        {
+            const NiColor& k = pSky->GetSkyColor(c.type);
+            c.p[0] = k.r;
+            c.p[1] = k.g;
+            c.p[2] = k.b;
+        }
+        else
+            c.p[0] = c.p[1] = c.p[2] = 0.0f;
+    }
+    f.fFogNear = pSky ? pSky->GetFogDistances()[Sky::FOG_NEAR] : 0.0f;
+    f.fFogFar = pSky ? pSky->GetFogDistances()[Sky::FOG_FAR] : 0.0f;
+    f.fGameHour = pSky ? pSky->GetCurrentGameHour() : 0.0f;
+    TESObjectCELL* pInterior = tes ? tes->GetInterior() : 0;
+    f.bInterior = pInterior != 0;
+    f.fWaterHeight = -FLT_MAX;
+    if (pInterior)
+        f.fWaterHeight = pInterior->GetWaterHeight();
+    else if (tes)
+    {
+        GridCell* pGrid = tes->GetGridCell(uGridsToLoad.uValue.u >> 1, uGridsToLoad.uValue.u >> 1);
+        if (pGrid && pGrid->pCell)
+            f.fWaterHeight = pGrid->pCell->GetWaterHeight();
+    }
+    f.uiFrame++;
+    rhi::g_pActiveDevice->SetFrameParams(f);
+
+    // With the frame data view on, a line per second in RHI.log, to follow the values over a day.
+    static UInt32 s_uiLastLog;
+    UInt32 uiNow = GetTickCount();
+    if (bFrameDataDebug.uValue.b && uiNow - s_uiLastLog >= 1000)
+    {
+        s_uiLastLog = uiNow;
+        rhi::Log("FrameParams: %s | %s | %s | %s | %s", FrameDataSunText(), FrameDataDiscText(), FrameDataColorText1(),
+                 FrameDataColorText2(), FrameDataMiscText());
+    }
+}
+
+// The debug views over the back buffer, after the post stage.
+static void DrawDebugViews()
+{
+    if (!rhi::g_pActiveDevice)
+        return;
+    rhi::DebugViewParams kParams;
+    kParams.iPyramid = iDepthPyramidDebug.uValue.i < 0 ? 0 : iDepthPyramidDebug.uValue.i > 3 ? 3 : iDepthPyramidDebug.uValue.i;
+    kParams.iPyramidLevel = iDepthPyramidLevel.uValue.i < 0 ? 0 : iDepthPyramidLevel.uValue.i;
+    kParams.bFrameData = bFrameDataDebug.uValue.b;
+    rhi::g_pActiveDevice->DrawDebugView(kParams);
+}
 #endif
 
 // Name src: OR PDB. Args src: FNV PDB.
@@ -3563,6 +3845,10 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     g_bHDRCapture = false;
     g_bHDRCaptureActive = false;
 #ifdef TES4_PTR64
+    // Frame data and the depth pyramid for the world effects, before the first person pass clears the depth.
+    SendFrameParams(pRenderer, pScene->GetCamera(), pSun);
+    if (DepthPyramidWanted() && rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->BuildDepthPyramid();
     ApplyAmbientOcclusion(pRenderer);
 #endif
 
@@ -3656,7 +3942,10 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     }
 #ifdef TES4_PTR64
     if (!apDestination)   // the world view in the back buffer, not a capture into a texture
+    {
         ApplyPostProcess();
+        DrawDebugViews();
+    }
 #endif
     if (rhi::g_pActiveDevice)
         rhi::g_pActiveDevice->EndEvent();
