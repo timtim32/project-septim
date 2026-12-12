@@ -912,6 +912,33 @@ public:
     VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply);
     bool EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight);
     void DestroyAOPass();
+    // Frame data, depth pyramid and debug views (VkFrameData.cpp).
+    FrameParams m_kFrameParams = {};
+    bool m_bHaveFrameParams = false;
+    VkDescriptorSetLayout m_hPyrSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hPyrPipeLayout = VK_NULL_HANDLE;
+    VkPipeline m_hPyrFirstPipe = VK_NULL_HANDLE, m_hPyrDownPipe = VK_NULL_HANDLE;
+    GpuImage m_kPyrLinear, m_kPyrMinMax;           // R16F linear depth; RG16F min/max chain (both half size)
+    std::vector<VkImageView> m_kPyrLevelViews;     // one storage view per min/max level
+    uint64_t m_uiPyrBuiltPresent = ~0ull;          // m_uiPresents when it was last built
+    float m_afPyrViewport[4] = {};                 // the world viewport in depth-buffer pixels at that build
+    uint32_t m_auiPyrDepthSize[2] = {};            // the depth buffer's size at that build
+    float m_fPyrNearOverFar = 0.0f;
+    bool m_bPyrFailed = false;
+    VkDescriptorSetLayout m_hDbgSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hDbgPipeLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hDbgVS = VK_NULL_HANDLE, m_ahDbgPS[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};  // [pyramid]
+    VkSampler m_hDbgSampler = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kDbgPipelines;   // (format << 1 | pyramid) -> pipeline
+    bool m_bDbgFailed = false;
+    void W_SetFrameParams(const FrameParams& kParams);
+    void W_BuildDepthPyramid();
+    void W_DrawDebugView(const DebugViewParams& kParams);
+    bool EnsurePyramidPass();
+    bool EnsurePyramidImages(uint32_t uiWidth, uint32_t uiHeight);
+    void DestroyPyramidImages();
+    VkPipeline DebugViewPipeline(VkFormat eFormat, bool bPyramid);
+    void DestroyFrameDataPass();
     // Debug overlay (VkOverlay.cpp): the frame DrawOverlay queued, drawn over the back buffer at Present.
     VkDescriptorSetLayout m_hOvSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_hOvPipeLayout = VK_NULL_HANDLE;
@@ -1103,6 +1130,8 @@ public:
     bool InitDrawResources(std::string& error);
     void DestroyDrawResources();
     bool CompileModule(const std::string& glsl, bool bPixel, const char* pName, ShaderModule& kOut, bool bCount = true);
+    bool CompileModule(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName, ShaderModule& kOut,
+                       bool bCount = true);
     // Shader workers: translate + compile + pipeline library of engine shaders off the render thread.
     std::mutex m_kShaderJobMutex;
     std::condition_variable m_kShaderJobCv, m_kShaderDoneCv;
@@ -1154,9 +1183,12 @@ public:
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
     void ApplyBloom(Texture* pBright, const BloomParams& kParams) override;
+    void SetFrameParams(const FrameParams& kParams) override;
+    void BuildDepthPyramid() override;
+    void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 9, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 10, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;

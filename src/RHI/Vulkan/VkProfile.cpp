@@ -2,7 +2,7 @@
 //
 // [Display] bVkProfile=1 (or VK_RHI_PROFILE=1) writes VkProfile.csv: one row per presented frame with the GPU time of
 // each pass category (from timestamp queries around the engine's pass events), the GPU time of each backend effect
-// (ambient occlusion, post-process, tonemap, bloom; timed as nested events so they leave their engine category) and
+// (ambient occlusion, post-process, tonemap, bloom, depth pyramid; timed as nested events so they leave their engine category) and
 // CPU-side counters. New columns go at the end of a row so older scripts keep reading the same positions. Frames that
 // created pipelines or compiled shaders on the render thread are also logged to RHI.log as stalls.
 #include "RHI/Vulkan/VkDevice.h"
@@ -16,7 +16,7 @@ namespace vk
 {
 
 static const char* const kCategoryNames[VulkanDevice::kProfCategories] = {
-    "water", "offscreen", "scene", "post", "other", "fx_ao", "fx_post", "fx_tonemap", "fx_bloom"};
+    "water", "offscreen", "scene", "post", "other", "fx_ao", "fx_post", "fx_tonemap", "fx_bloom", "fx_depth"};
 
 static int CategoryOf(const char* pName)
 {
@@ -66,7 +66,7 @@ void VulkanDevice::ProfInit()
     if (m_pProfCsv)
         fprintf(m_pProfCsv, "frame,cpu_ms,gpu_ms,gpu_water,gpu_offscreen,gpu_scene,gpu_post,gpu_other,draws,"
                             "pipeline_binds,pipelines_created,pipeline_ms,shaders_compiled,shader_ms,sampler_pushes,"
-                            "ubo_binds,upload_kb,submit_ms,present_ms,fence_ms,readbacks,readback_ms,lock_wait_ms,draw_cpu_ms,ns_per_draw,state_calls,state_cpu_ms,ns_per_state,deduped_calls,loader_lock_wait_ms,submits,staging_flushes,staging_wait_ms,throttle_ms,ring_kb,ring_overflows,const_ms,flush_wait_ms,gpu_fx_ao,gpu_fx_post,gpu_fx_tonemap,gpu_fx_bloom\n");
+                            "ubo_binds,upload_kb,submit_ms,present_ms,fence_ms,readbacks,readback_ms,lock_wait_ms,draw_cpu_ms,ns_per_draw,state_calls,state_cpu_ms,ns_per_state,deduped_calls,loader_lock_wait_ms,submits,staging_flushes,staging_wait_ms,throttle_ms,ring_kb,ring_overflows,const_ms,flush_wait_ms,gpu_fx_ao,gpu_fx_post,gpu_fx_tonemap,gpu_fx_bloom,gpu_fx_depth\n");
     Log("Vulkan: frame profiler on (VkProfile.csv)");
 }
 
@@ -231,7 +231,7 @@ void VulkanDevice::ProfWriteRow(uint64_t uiFrame, FrameRow& r)
     QueryPerformanceFrequency(&kFreq);
     double fMs = 1000.0 / (double)kFreq.QuadPart;
     const ProfCounters& c = r.cpu;
-    fprintf(m_pProfCsv, "%llu,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%u,%u,%.3f,%u,%.3f,%u,%u,%llu,%.3f,%.3f,%.3f,%u,%.3f,%.3f,%.3f,%.0f,%u,%.3f,%.0f,%u,%.3f,%u,%u,%.3f,%.3f,%llu,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+    fprintf(m_pProfCsv, "%llu,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%u,%u,%.3f,%u,%.3f,%u,%u,%llu,%.3f,%.3f,%.3f,%u,%.3f,%.3f,%.3f,%.0f,%u,%.3f,%.0f,%u,%.3f,%u,%u,%.3f,%.3f,%llu,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
             (unsigned long long)uiFrame, c.cpuFrameTicks * fMs, r.gpuTotal, r.gpu[0], r.gpu[1], r.gpu[2], r.gpu[3],
             r.gpu[4], c.draws, c.pipelineBinds, c.pipelinesCreated, c.pipelineTicks * fMs, c.shadersCompiled,
             c.shaderTicks * fMs, c.samplerPushes, c.uboBinds, (unsigned long long)(c.uploadBytes >> 10),
@@ -240,7 +240,7 @@ void VulkanDevice::ProfWriteRow(uint64_t uiFrame, FrameRow& r)
             c.stateCalls ? c.stateTicks * fMs * 1e6 / c.stateCalls : 0.0, c.dedupedCalls, c.loaderWaitTicks * fMs,
             c.submits, c.stagingFlushes, c.stagingWaitTicks * fMs, c.throttleTicks * fMs,
             (unsigned long long)(c.ringBytes >> 10), c.ringOverflows, c.constTicks * fMs, c.flushWaitTicks * fMs,
-            r.gpu[5], r.gpu[6], r.gpu[7], r.gpu[8]);
+            r.gpu[5], r.gpu[6], r.gpu[7], r.gpu[8], r.gpu[9]);
 }
 
 }  // namespace vk

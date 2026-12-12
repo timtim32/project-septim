@@ -407,6 +407,8 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     const NiColor& GetUpperSkyColor() const { return SkyColor[0]; }
+    // The blended colour of one TESWeather::ColorType (in interiors, Sky mode 1, the cell's lighting colours).
+    const NiColor& GetSkyColor(UInt32 auiType) const { return SkyColor[auiType]; }
 public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 0x00541630 XB1.2.1 0x82294CA8 PC1.2 0x005416A0 PC1.1 0x00535060 PC1.0 0x005356F0 XB1.0 ?.

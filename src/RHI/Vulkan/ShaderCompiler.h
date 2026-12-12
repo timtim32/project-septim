@@ -23,10 +23,22 @@ public:
     void SetCacheLimit(uint64_t uiBytes);
     void Shutdown();
 
-    // Compiles a vertex (isPixel = false) or fragment shader. name is only used in diagnostics.
+    enum Stage
+    {
+        STAGE_VERTEX,
+        STAGE_FRAGMENT,
+        STAGE_COMPUTE,
+    };
+    // Compiles a shader of one stage. name is only used in diagnostics.
     // Targets Vulkan 1.1 SPIR-V 1.3 with optimisation on.
-    bool Compile(const std::string& glsl, bool isPixel, const char* name, std::vector<uint32_t>& spirv,
+    bool Compile(const std::string& glsl, Stage eStage, const char* name, std::vector<uint32_t>& spirv,
                  std::string& log);
+    // A vertex (isPixel = false) or fragment shader.
+    bool Compile(const std::string& glsl, bool isPixel, const char* name, std::vector<uint32_t>& spirv,
+                 std::string& log)
+    {
+        return Compile(glsl, isPixel ? STAGE_FRAGMENT : STAGE_VERTEX, name, spirv, log);
+    }
 
 private:
     struct Impl;

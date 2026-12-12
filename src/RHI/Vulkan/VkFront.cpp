@@ -878,6 +878,28 @@ void VulkanDevice::ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams)
     Emit([this, k]() { W_ApplyAmbientOcclusion(k); });
 }
 
+void VulkanDevice::SetFrameParams(const FrameParams& kParams)
+{
+    EmitData(&kParams, sizeof(kParams), [this](const void* d) {
+        FrameParams k;
+        memcpy(&k, d, sizeof(k));
+        W_SetFrameParams(k);
+    });
+}
+
+void VulkanDevice::BuildDepthPyramid()
+{
+    Emit([this]() { W_BuildDepthPyramid(); });
+}
+
+void VulkanDevice::DrawDebugView(const DebugViewParams& kParams)
+{
+    if (kParams.iPyramid <= 0 && !kParams.bFrameData)
+        return;
+    DebugViewParams k = kParams;
+    Emit([this, k]() { W_DrawDebugView(k); });
+}
+
 void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
 {
     if (kParams.iAAMode <= 0 && kParams.fSharpen <= 0.0f && !kParams.bGrade && kParams.fVignette <= 0.0f &&
