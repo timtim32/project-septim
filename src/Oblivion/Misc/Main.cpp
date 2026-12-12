@@ -3081,6 +3081,11 @@ SettingT<INISettingCollection> bContactShadowDebug("bContactShadowDebug:Display"
 SettingT<INISettingCollection> iHeightFogDensity("iHeightFogDensity:Display", 0);     // percent; 0 = off
 SettingT<INISettingCollection> iHeightFogFalloff("iHeightFogFalloff:Display", 600);   // world units per e-fold
 SettingT<INISettingCollection> iHeightFogBase("iHeightFogBase:Display", 0);           // world units above the water
+// Replacement shaders (RHI/Vulkan/VkReplacement.cpp): hand-written versions of original lighting shaders, per class.
+// 0 draws the translated originals. iReplaceCompare 1 draws the replaced shaders through a module that runs both and
+// counts where they differ (shown in the overlay) while showing the original. In the debug overlay and Oblivion.ini.
+SettingT<INISettingCollection> bReplaceSLS("bReplaceSLS:Display", true);           // SLS2xxx exterior first pass
+SettingT<INISettingCollection> iReplaceCompare("iReplaceCompare:Display", 0);
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
 SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
@@ -3916,8 +3921,51 @@ static void DrawDebugViews()
 
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x0040C830 XB1.2.1 0x821184B8 PC1.2 0x0040C800 PC1.1 0x004077A0 PC1.0 0x004078D0 XB1.0 ?.
+#ifdef TES4_PTR64
+static const char* ReplacementStatusText()
+{
+    static char s_ac[200];
+    const rhi::ReplacementStatus& k = rhi::g_kReplacementStatus;
+    int n = snprintf(s_ac, sizeof(s_ac), "%u registered, %u built, %u kept original", k.uiRegistered, k.uiBuilt,
+                     k.uiFailed);
+    if (iReplaceCompare.uValue.i && k.uiPixels)
+        snprintf(s_ac + n, sizeof(s_ac) - n, "\n%llu px, max diff %.6f, >1/4096 %.3f%%, >1/1024 %.3f%%, >1/256 %.3f%%",
+                 (unsigned long long)k.uiPixels, k.fMaxDiff, k.auiOver[0] * 100.0 / k.uiPixels,
+                 k.auiOver[1] * 100.0 / k.uiPixels, k.auiOver[2] * 100.0 / k.uiPixels);
+    return s_ac;
+}
+
+// Before the world draws: which replacement classes draw this frame.
+static void SetReplacementShaders()
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Replacement shaders";
+        static const char* const kapCompare[] = {"Off", "Count differences"};
+        overlay::AddBool(kSection, "SLS exterior lighting", &bReplaceSLS.uValue.b);
+        overlay::AddChoice(kSection, "Comparison", &iReplaceCompare.uValue.i, kapCompare, 2);
+        overlay::AddText(kSection, ReplacementStatusText);
+    }
+    if (!rhi::g_pActiveDevice)
+        return;
+    uint32_t uiMask = bReplaceSLS.uValue.b ? 1u << (rhi::kReplaceSLS - 1) : 0;
+    static uint32_t s_uiLogged = ~0u;
+    if (uiMask != s_uiLogged)
+    {
+        rhi::Log("Replacement shaders: class mask 0x%X, comparison %d", uiMask, iReplaceCompare.uValue.i);
+        s_uiLogged = uiMask;
+    }
+    rhi::g_pActiveDevice->SetReplacementShaders(uiMask, iReplaceCompare.uValue.i);
+}
+#endif
+
 void Main::DrawWorld(BSRenderedTexture* apDestination)
 {
+#ifdef TES4_PTR64
+    SetReplacementShaders();
+#endif
     // Refraction and reflection of the water the camera sees.
     TESObjectCELL* pInterior = tes->GetInterior();
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition

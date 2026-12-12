@@ -2075,13 +2075,15 @@ void VulkanDevice::BuildShader(ShaderModule& m, bool bCount)
         Log("Vulkan: shader translation failed: %s", kError.c_str());
         return;
     }
+    m.codeHash = HashBytes(kCode.data(), kCode.size() * 4);
     char acName[48];
-    sprintf(acName, "%s_%016llx", m.pixel ? "ps" : "vs", (unsigned long long)HashBytes(kCode.data(), kCode.size() * 4));
+    sprintf(acName, "%s_%016llx", m.pixel ? "ps" : "vs", (unsigned long long)m.codeHash);
     m.info = kInfo;
     if (CompileModule(kGlsl, m.pixel, acName, m, bCount))
     {
         PrecompileShaderLibrary(m.module, m.pixel);
         RegisterModule(m, true);
+        BuildReplacement(m, kGlsl, bCount);
     }
 }
 
@@ -2217,6 +2219,13 @@ HRESULT VulkanDevice::CreatePixelShader(const DWORD* pFunction, PixelShader** pp
 
 static void DestroyModule(VulkanDevice* d, ShaderModule& m)
 {
+    for (std::unique_ptr<ShaderModule>* p : {&m.repl, &m.cmp})
+        if (*p)
+        {
+            d->RegisterModule(**p, false);
+            DestroyModule(d, **p);
+            p->reset();
+        }
     if (!m.module)
         return;
     VkShaderModule h = m.module;

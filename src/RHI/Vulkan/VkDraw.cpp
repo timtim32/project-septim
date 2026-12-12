@@ -82,6 +82,8 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         kBindings.push_back({kBindingPSSampler0 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
     for (uint32_t i = 0; i < kNumVSSamplers; i++)
         kBindings.push_back({kBindingVSSampler0 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT, 0});
+    if (m_bFragmentAtomics)  // only the replacement comparison modules use it
+        kBindings.push_back({kBindingCompare, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     kSet.bindingCount = (uint32_t)kBindings.size();
@@ -423,6 +425,7 @@ void VulkanDevice::DestroyDrawResources()
     DestroyAOPass();
     DestroyContactShadowPass();
     DestroyHeightFogPass();
+    DestroyReplacements();
     DestroyFrameDataPass();
     DestroyOverlayPass();
     DestroyPostPass();
@@ -807,8 +810,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         WaitShader(m_pVS->m_kModule);
     if (m_pPS)
         WaitShader(m_pPS->m_kModule);
-    db.vs = m_pVS ? &m_pVS->m_kModule : GetFFVertexShader(kFF);
-    db.ps = m_pPS ? &m_pPS->m_kModule : GetFFPixelShader(kFF);
+    db.vs = m_pVS ? SelectReplacement(&m_pVS->m_kModule) : GetFFVertexShader(kFF);
+    db.ps = m_pPS ? SelectReplacement(&m_pPS->m_kModule) : GetFFPixelShader(kFF);
     if (!db.vs || !db.ps || !db.vs->module || !db.ps->module)
         return false;
     VkCommandBuffer hCmd = MainCmd();
@@ -992,7 +995,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         m_kProf.pipelineTicks += Ticks() - tCreate;
         m_kProf.pipelinesCreated++;
         m_kPipelines[k] = hPipeline;
-        if (hPipeline)
+        if (hPipeline && !db.ps->compare)  // comparison modules are a debug view: not prewarmed
             RecordPipeline(k, db.vs, db.ps);
     }
     if (!hPipeline)
@@ -1311,6 +1314,8 @@ SkipDynamic:
         m_uiPushedMask = uiSamplerMask;
         m_bPushValid = true;
     }
+    if (db.ps->compare)
+        PushCompareBuffer(hCmd);
     return true;
 }
 
@@ -1424,11 +1429,12 @@ void VulkanDevice::DoDraw(D3DPRIMITIVETYPE eType, uint32_t uiVertexCount, uint32
                 sprintf(ac, " s%u+%u:t%u:u%u.%u", e.Stream, e.Offset, e.Type, e.Usage, e.UsageIndex);
                 kDecl += ac;
             }
-        Trace("Draw%s prim %u n %u first %u base %d | vs %s v%u.%u c%u | ps %s v%u.%u c%u | stride0 %u |%s |%s | "
+        Trace("Draw%s prim %u n %u first %u base %d | vs %s %016llx v%u.%u c%u | ps %s %016llx v%u.%u c%u | stride0 %u |%s |%s | "
               "blend %u %u/%u z %u/%u/%u cull %u atest %u/%u/%u fog %u/%u/%u stencil %u cw 0x%X vp %u,%u %ux%u",
               bIndexed ? "Indexed" : "", (unsigned)eType, uiVertexCount, uiFirst, iBaseVertex,
-              m_pVS ? "dxso" : "FF", db.vs->info.major, db.vs->info.minor, db.vs->info.floatConstCount,
-              m_pPS ? "dxso" : "FF", db.ps->info.major, db.ps->info.minor, db.ps->info.floatConstCount,
+              m_pVS ? "dxso" : "FF", (unsigned long long)db.vs->codeHash, db.vs->info.major, db.vs->info.minor,
+              db.vs->info.floatConstCount, m_pPS ? "dxso" : "FF", (unsigned long long)db.ps->codeHash,
+              db.ps->info.major, db.ps->info.minor, db.ps->info.floatConstCount,
               hUPBuffer ? uiUPStride : m_akStreams[0].stride, kDecl.c_str(), kTex.c_str(),
               m_adwRS[D3DRS_ALPHABLENDENABLE], m_adwRS[D3DRS_SRCBLEND], m_adwRS[D3DRS_DESTBLEND], m_adwRS[D3DRS_ZENABLE],
               m_adwRS[D3DRS_ZWRITEENABLE], m_adwRS[D3DRS_ZFUNC], m_adwRS[D3DRS_CULLMODE], m_adwRS[D3DRS_ALPHATESTENABLE],

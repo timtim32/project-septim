@@ -207,6 +207,13 @@ VulkanDevice::~VulkanDevice()
                     if (s->m_kModule.module)
                         vkDestroyShaderModule(m_hDevice, s->m_kModule.module, 0);
                     s->m_kModule.module = VK_NULL_HANDLE;
+                    for (std::unique_ptr<ShaderModule>* p : {&s->m_kModule.repl, &s->m_kModule.cmp})
+                        if (*p)
+                        {
+                            if ((*p)->module)
+                                vkDestroyShaderModule(m_hDevice, (*p)->module, 0);
+                            p->reset();
+                        }
                     s->m_kModule.owner = nullptr;
                     s->m_kModule.ownerTryAddRef = nullptr;
                     s->m_pDevice = nullptr;
@@ -348,6 +355,8 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     m_bPreciseOcclusion = a.occlusionQueryPrecise != VK_FALSE;
     f.wideLines = a.wideLines;
     f.shaderStorageImageWriteWithoutFormat = a.shaderStorageImageWriteWithoutFormat;
+    f.fragmentStoresAndAtomics = a.fragmentStoresAndAtomics;
+    m_bFragmentAtomics = a.fragmentStoresAndAtomics != VK_FALSE;
     if (!a.shaderClipDistance)
     {
         error = "shaderClipDistance missing";
@@ -845,6 +854,7 @@ void VulkanDevice::Submit(bool bPresentWait, VkSemaphore hSignal)
             m_aCompletedSerial = m_uiCompleted;
     }
     ProfSlotDone(m_uiFrame);
+    CompareFrameEnd();
     std::vector<std::function<void()>> kDeferred;
     kDeferred.swap(nf.deferred);
     for (auto& fn : kDeferred)
