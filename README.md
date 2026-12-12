@@ -126,10 +126,11 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iAdaptiveMinScale=60: lowest resolution scale adaptive resolution drops to
 - [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
-- [Display] iSSAOStrength=200: screen-space ambient occlusion strength in percent, 0 turns it off (Video menu:
-  Ambient Occlusion)
+- [Display] iSSAOStrength=200: screen-space ambient occlusion (GTAO at half resolution) strength in percent, 0 turns
+  it off (Video menu: Ambient Occlusion)
 - [Display] iSSAORadius=28: ambient occlusion radius in world units (Video menu: AO Radius)
 - [Display] iSSAOFadeDistance=14000: ambient occlusion fades out toward this distance in world units
+- [Display] iSSAOQuality=2: ambient occlusion quality, 0 low, 1 medium, 2 high (2, 3 or 4 slice directions per pixel)
 - [Display] bSSAODebug=0: show the occlusion term only
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
   keeps running (Video menu: Post AA)

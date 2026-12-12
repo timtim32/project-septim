@@ -898,20 +898,22 @@ public:
     void W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity);
     bool EnsureGammaPass();
     void DestroyGammaPass();
-    // Screen-space ambient occlusion (VkSSAO.cpp): occlusion, two blur passes, then a multiply over the target.
-    VkDescriptorSetLayout m_hAOSetLayout = VK_NULL_HANDLE;
-    VkPipelineLayout m_hAOPipeLayout = VK_NULL_HANDLE;
-    VkShaderModule m_hAOVS = VK_NULL_HANDLE, m_hAOPS = VK_NULL_HANDLE, m_hAOBlurPS = VK_NULL_HANDLE,
-                   m_hAOCompositePS = VK_NULL_HANDLE;
-    VkPipeline m_hAOPipeline = VK_NULL_HANDLE, m_hAOBlurPipeline = VK_NULL_HANDLE;
-    std::vector<std::pair<uint64_t, VkPipeline>> m_kAOComposite;   // (target format << 1 | debug) -> pipeline
-    VkSampler m_hAOSampler = VK_NULL_HANDLE;
-    GpuImage m_akAOImage[2];
+    // Screen-space ambient occlusion (VkSSAO.cpp): GTAO, a horizon search and a depth-aware denoise in compute at
+    // half size on the depth pyramid, then a bilateral upsample that multiplies the target.
+    VkShaderModule m_hAOVS = VK_NULL_HANDLE;
     bool m_bAOFailed = false;
-    bool EnsureAOPass();
-    VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply);
-    bool EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight);
+    VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply, VkPipelineLayout hLayout);
     void DestroyAOPass();
+    VkDescriptorSetLayout m_hGtaoSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hGtaoPipeLayout = VK_NULL_HANDLE;
+    VkPipeline m_hGtaoMainPipe = VK_NULL_HANDLE, m_hGtaoDenoisePipe = VK_NULL_HANDLE;
+    VkShaderModule m_hGtaoCompositePS = VK_NULL_HANDLE;
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kGtaoComposite;   // (target format << 1 | debug) -> pipeline
+    GpuImage m_akGtaoImage[2];
+    bool EnsureGtaoPass();
+    bool EnsureGtaoImages(uint32_t uiWidth, uint32_t uiHeight);
+    void ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, GpuImage& kDepth, VkImageView hTarget, uint32_t w,
+                   uint32_t h, const int32_t aiView[4]);
     // Frame data, depth pyramid and debug views (VkFrameData.cpp).
     FrameParams m_kFrameParams = {};
     bool m_bHaveFrameParams = false;

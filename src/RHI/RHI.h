@@ -385,6 +385,7 @@ struct AmbientOcclusionParams
     float fIntensity;    // 1 = default strength
     float fFadeStart;    // view depth where the effect starts to fade out
     float fFadeEnd;      // view depth past which it is gone
+    int iQuality;        // 0 low, 1 medium, 2 high (slices per pixel and steps per slice)
     bool bDebug;         // write the occlusion itself instead of darkening the scene
 };
 

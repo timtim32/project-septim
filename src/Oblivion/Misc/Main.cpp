@@ -3063,11 +3063,13 @@ class ShadowSceneNode;
 #define MAINRENDER_TARGET_HEIGHT(apTarget) ((apTarget)->m_spRenderedTexture ? (apTarget)->m_spRenderedTexture->GetHeight() : 0)
 
 #ifdef TES4_PTR64
-// Screen-space ambient occlusion (RHI/Vulkan/VkSSAO.cpp), in the Video menu and Oblivion.ini.
+// Screen-space ambient occlusion (RHI/Vulkan/VkSSAO.cpp: GTAO at half resolution on the depth pyramid), in the Video
+// menu (strength, radius), the debug overlay and Oblivion.ini.
 SettingT<INISettingCollection> iSSAOStrength("iSSAOStrength:Display", 200);        // percent; 0 = off
 SettingT<INISettingCollection> iSSAORadius("iSSAORadius:Display", 28);             // world units
 SettingT<INISettingCollection> iSSAOFadeDistance("iSSAOFadeDistance:Display", 14000);  // gone past this depth
 SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);            // show the occlusion only
+SettingT<INISettingCollection> iSSAOQuality("iSSAOQuality:Display", 2);            // 0 low, 1 medium, 2 high
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
 SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
@@ -3392,10 +3394,12 @@ static void ApplyAmbientOcclusion(NiD3DRenderer* apRenderer)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Ambient occlusion (SSAO)";
+        static const char kSection[] = "Ambient occlusion (GTAO)";
         overlay::AddInt(kSection, "Strength", &iSSAOStrength.uValue.i, 0, 300, "%d%%");
         overlay::AddInt(kSection, "Radius", &iSSAORadius.uValue.i, 8, 256, "%d units");
         overlay::AddInt(kSection, "Fade distance", &iSSAOFadeDistance.uValue.i, 1000, 30000, "%d units");
+        static const char* const kapQuality[3] = {"Low", "Medium", "High"};
+        overlay::AddChoice(kSection, "Quality", &iSSAOQuality.uValue.i, kapQuality, 3);
         overlay::AddBool(kSection, "Show occlusion only", &bSSAODebug.uValue.b);
         overlay::AddText(kSection, AmbientOcclusionStatus);
     }
@@ -3416,6 +3420,7 @@ static void ApplyAmbientOcclusion(NiD3DRenderer* apRenderer)
     kParams.fIntensity = iSSAOStrength.uValue.i / 100.0f;
     kParams.fFadeStart = fFade * 0.6f;
     kParams.fFadeEnd = fFade;
+    kParams.iQuality = iSSAOQuality.uValue.i;
     kParams.bDebug = bSSAODebug.uValue.b;
     rhi::g_pActiveDevice->ApplyAmbientOcclusion(kParams);
 }
@@ -3480,10 +3485,10 @@ static rhi::FrameParams s_kFrameParams;                 // the last block sent (
 static float s_afPrevView[16], s_afPrevProj[16], s_afPrevCamera[3];
 static bool s_bHavePrevFrame = false;
 
-// Whether an effect that reads the depth pyramid is on this frame (only the debug view so far).
+// Whether an effect that reads the depth pyramid is on this frame: GTAO or the pyramid's debug view.
 static bool DepthPyramidWanted()
 {
-    return iDepthPyramidDebug.uValue.i > 0;
+    return iDepthPyramidDebug.uValue.i > 0 || iSSAOStrength.uValue.i > 0;
 }
 
 static const char* DepthPyramidStatus()

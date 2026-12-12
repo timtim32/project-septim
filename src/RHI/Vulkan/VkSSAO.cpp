@@ -1,11 +1,11 @@
-// Vulkan RHI backend: screen-space ambient occlusion.
+// Vulkan RHI backend: screen-space ambient occlusion (GTAO).
 //
 // Runs between the engine's draws, over the bound render target and depth buffer (Main::DrawWorld calls it once the
-// world is drawn, before the first person pass clears the depth). Three passes into two R8 images the size of the
-// target: occlusion from the depth buffer (view positions from the camera's D3D projection, normals from the depth
-// gradient, a 16-sample golden-angle disk with per-pixel rotation), a depth-aware blur across and one down, then a
-// full-screen triangle that multiplies the target by the result inside the engine's viewport. The engine's bound
-// pipeline, push descriptors and dynamic state are invalidated afterwards, so its next draw rebinds everything.
+// world is drawn and the depth pyramid is built, before the first person pass clears the depth). Two compute passes at
+// half size into RG16F images (occlusion, linear depth): the horizon search (GTAO, below) and a 5x5 depth-aware
+// denoise; then a full-screen triangle that upsamples the result bilaterally and multiplies the target by it inside the
+// engine's viewport. The engine's bound pipeline, push descriptors and dynamic state are invalidated afterwards, so its
+// next draw rebinds everything.
 #include "RHI/Vulkan/VkDevice.h"
 
 #include <algorithm>
@@ -17,119 +17,225 @@ const char* volatile g_pAmbientOcclusionStatus = "not run yet";
 namespace vk
 {
 
-// Push constants, shared by the three fragment shaders.
-//   proj  = P00, P11, P20, P21        proj2 = P22, P32, radius, intensity
-//   vp    = viewport x, y, w, h (px)  misc  = fade start, fade end, blur direction x, y
-static const char kAOCommon[] =
+// ---- GTAO ----------------------------------------------------------------------------------------------------------
+//
+// Ground-truth ambient occlusion after Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate Indirect
+// Occlusion", ported from Intel's XeGTAO (https://github.com/GameTechDev/XeGTAO, MIT licence, Copyright (C) 2016-2021
+// Intel Corporation): the slice set-up, the horizon search with its falloff, the cosine-weighted arc integration and
+// the fast acos follow XeGTAO_MainPass. Differences: half resolution; the nearest samples read the depth buffer, the
+// others the pyramid's linear depth and minimum levels (BuildDepthPyramid); a 4x4 Bayer pattern replaces the Hilbert
+// noise, so one 5x5 denoise pass covers it without temporal accumulation.
+//
+// Push constants (112 bytes), shared by the two compute passes and the composite:
+//   proj = P00, P11, P20, P21                       proj2 = P22, P32, far, last min/max level
+//   vp   = world viewport x, y, w, h (full px)     prm   = radius, power, fade start, fade end (view units)
+//   misc = slices, max steps per slice, half w, h  misc2 = max radius (half px), 1 / far, 0, 0
+//   view = full pixel centre -> view x, y per unit depth: (x, y) * view.xy + view.zw
+static const char kGtaoCommon[] =
     "#version 450\n"
-    "layout(push_constant) uniform PC { vec4 proj; vec4 proj2; vec4 vp; vec4 misc; } pc;\n"
+    "layout(push_constant) uniform PC {\n"
+    "    vec4 proj; vec4 proj2; vec4 vp; vec4 prm; vec4 misc; vec4 misc2; vec4 view;\n"
+    "} pc;\n"
     "layout(set = 0, binding = 0) uniform sampler2D uDepth;\n"
-    "layout(location = 0) out vec4 outColor;\n"
+    "layout(set = 0, binding = 1) uniform sampler2D uLinear;\n"
+    "layout(set = 0, binding = 2) uniform sampler2D uMinMax;\n"
+    "layout(set = 0, binding = 4) uniform sampler2D uAO;\n"
     "float ViewZ(float d) { return pc.proj2.y / (d - pc.proj2.x); }\n"
-    "float DepthAt(ivec2 p) { return texelFetch(uDepth, p, 0).r; }\n"
-    "vec3 ViewPos(ivec2 p) {\n"
-    "    float z = ViewZ(DepthAt(p));\n"
-    "    vec2 ndc = vec2((float(p.x) + 0.5 - pc.vp.x) / pc.vp.z * 2.0 - 1.0,\n"
-    "                    1.0 - (float(p.y) + 0.5 - pc.vp.y) / pc.vp.w * 2.0);\n"
-    "    return vec3(z * (ndc.x - pc.proj.z) / pc.proj.x, z * (ndc.y - pc.proj.w) / pc.proj.y, z);\n"
-    "}\n"
-    "bool Outside(ivec2 p, out ivec2 lo, out ivec2 hi) {\n"
+    "vec3 ViewPosAt(vec2 fp, float z) { return vec3(z * (fp * pc.view.xy + pc.view.zw), z); }\n"
+    "vec3 ViewPos(ivec2 p) { return ViewPosAt(vec2(p) + 0.5, ViewZ(texelFetch(uDepth, p, 0).r)); }\n"
+    // The world viewport in full and in half pixels (half pixel o stands for full pixel 2o).
+    "void Bounds(out ivec2 lo, out ivec2 hi, out ivec2 loH, out ivec2 hiH) {\n"
     "    lo = ivec2(pc.vp.xy);\n"
     "    hi = ivec2(pc.vp.xy + pc.vp.zw) - 1;\n"
-    "    return any(lessThan(p, lo)) || any(greaterThan(p, hi));\n"
-    "}\n";
+    "    loH = (lo + 1) / 2;\n"
+    "    hiH = hi / 2;\n"
+    "}\n"
+    // Depth-aware weight between two linear depths (view depth / far): within 5% of the depth plus one unit.
+    "float DepthWeight(float zq, float z) { return max(0.0, 1.0 - abs(zq - z) / (0.05 * z + pc.misc2.y)); }\n";
 
-static const char kAOMain[] =
+static const char kGtaoCS[] =
+    "layout(local_size_x = 8, local_size_y = 8) in;\n"
+    "layout(set = 0, binding = 3, rg16f) uniform writeonly image2D uDst;\n";
+
+static const char kGtaoMain[] =
+    "const float PI = 3.14159265, HALF_PI = 1.57079633;\n"
+    "float FastAcos(float x) {\n"
+    "    float a = abs(x), r = (-0.156583 * a + HALF_PI) * sqrt(1.0 - a);\n"
+    "    return x >= 0.0 ? r : PI - r;\n"
+    "}\n"
+    "float Bayer(ivec2 p) {\n"
+    "    const int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);\n"
+    "    return (float(b[(p.y & 3) * 4 + (p.x & 3)]) + 0.5) / 16.0;\n"
+    "}\n"
+    // The nearest samples from the depth buffer (full precision: the half-float steps of the linear depth would make
+    // false horizons there), the rest from the linear depth and, further out, the pyramid's minimum (nearest) depth.
+    "vec3 SamplePos(ivec2 q, int m, bool bNear) {\n"
+    "    float z = bNear ? ViewZ(texelFetch(uDepth, q * 2, 0).r)\n"
+    "                    : (m == 0 ? texelFetch(uLinear, q, 0).r : texelFetch(uMinMax, q >> m, m).r) * pc.proj2.z;\n"
+    "    return ViewPosAt(vec2(q * 2) + 0.5, z);\n"
+    "}\n"
     "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy), lo, hi;\n"
-    "    if (Outside(p, lo, hi) || DepthAt(p) >= 0.999999) { outColor = vec4(1.0); return; }\n"
-    "    vec3 P = ViewPos(p);\n"
-    "    if (P.z <= 0.0 || P.z >= pc.misc.y) { outColor = vec4(1.0); return; }\n"
+    "    ivec2 o = ivec2(gl_GlobalInvocationID.xy), lo, hi, loH, hiH;\n"
+    "    if (any(greaterThanEqual(o, ivec2(pc.misc.zw)))) return;\n"
+    "    Bounds(lo, hi, loH, hiH);\n"
+    "    ivec2 s = o * 2;\n"
+    // Stored with the occlusion: the linear depth the denoise and the composite weigh by.
+    "    float lin = texelFetch(uLinear, o, 0).r;\n"
+    "    float d = texelFetch(uDepth, min(s, hi), 0).r;\n"
+    "    if (any(lessThan(s, lo)) || any(greaterThan(s, hi)) || d >= 0.999999) {\n"
+    "        imageStore(uDst, o, vec4(1.0, lin, 0.0, 0.0));\n"
+    "        return;\n"
+    "    }\n"
+    "    float z = ViewZ(d);\n"
+    "    if (z <= 0.0 || z >= pc.prm.w) { imageStore(uDst, o, vec4(1.0, lin, 0.0, 0.0)); return; }\n"
+    "    vec3 P = ViewPosAt(vec2(s) + 0.5, z);\n"
     // The normal from the neighbour on the flatter side, so silhouettes do not bend it.
-    "    vec3 pr = ViewPos(min(p + ivec2(1, 0), hi)), pl = ViewPos(max(p - ivec2(1, 0), lo));\n"
-    "    vec3 pd = ViewPos(min(p + ivec2(0, 1), hi)), pu = ViewPos(max(p - ivec2(0, 1), lo));\n"
+    "    vec3 pr = ViewPos(min(s + ivec2(1, 0), hi)), pl = ViewPos(max(s - ivec2(1, 0), lo));\n"
+    "    vec3 pd = ViewPos(min(s + ivec2(0, 1), hi)), pu = ViewPos(max(s - ivec2(0, 1), lo));\n"
     "    vec3 dx = abs(pr.z - P.z) < abs(P.z - pl.z) ? pr - P : P - pl;\n"
     "    vec3 dy = abs(pd.z - P.z) < abs(P.z - pu.z) ? pd - P : P - pu;\n"
     "    vec3 N = normalize(cross(dx, dy));\n"
     "    if (dot(N, P) > 0.0) N = -N;\n"
-    "    float r = pc.proj2.z, r2 = r * r;\n"
-    "    float rPix = min(r * pc.proj.x / P.z * pc.vp.z * 0.5, pc.vp.w * 0.25);\n"
-    "    if (rPix < 1.0) { outColor = vec4(1.0); return; }\n"
-    "    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n"
-    "    float ang = noise * 6.2831853;\n"
-    "    const int kSamples = 16;\n"
-    "    float sum = 0.0;\n"
-    "    for (int i = 0; i < kSamples; i++) {\n"
-    "        float t = (float(i) + 0.5) / float(kSamples);\n"
-    "        float a = ang + float(i) * 2.3999632;\n"
-    "        ivec2 q = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * rPix * t)), lo, hi);\n"
-    "        vec3 v = ViewPos(q) - P;\n"
-    "        float vv = dot(v, v);\n"
-    "        float falloff = clamp(1.0 - vv / r2, 0.0, 1.0);\n"
-    "        sum += falloff * max(dot(v, N) * inversesqrt(vv + 1e-4) - 0.1, 0.0);\n"
+    "    vec3 V = normalize(-P);\n"
+    // View units per half pixel at this depth; the radius in half pixels, capped.
+    "    float pix = 4.0 * z / (pc.proj.x * pc.vp.z);\n"
+    "    float radius = pc.prm.x, rPix = min(radius / pix, pc.misc2.x);\n"
+    "    if (rPix < 1.3) { imageStore(uDst, o, vec4(1.0, lin, 0.0, 0.0)); return; }\n"
+    "    float fRange = 0.615 * radius, fMul = -1.0 / fRange, fAdd = radius * (1.0 - 0.615) / fRange + 1.0;\n"
+    "    int slices = int(pc.misc.x), steps = clamp(int(ceil(rPix / 6.0)), 2, int(pc.misc.y));\n"
+    "    int lastMip = int(pc.proj2.w);\n"
+    "    float noiseSlice = Bayer(o), noiseSample = Bayer(o.yx + ivec2(1, 2)), minS = 1.3 / rPix;\n"
+    "    float vis = 0.0, da = PI / float(slices);\n"
+    // The slice angle (sl + noise) * PI / slices as a direction, rotated by PI / slices per slice.
+    "    vec2 cs = vec2(cos(noiseSlice * da), sin(noiseSlice * da)), rot = vec2(cos(da), sin(da));\n"
+    "    for (int sl = 0; sl < slices; sl++) {\n"
+    "        vec2 omega = vec2(cs.x, -cs.y);\n"
+    "        vec3 dirV = vec3(cs, 0.0);\n"
+    "        cs = vec2(cs.x * rot.x - cs.y * rot.y, cs.x * rot.y + cs.y * rot.x);\n"
+    "        vec3 ortho = dirV - dot(dirV, V) * V;\n"
+    "        vec3 axis = normalize(cross(ortho, V));\n"
+    "        vec3 pN = N - axis * dot(N, axis);\n"
+    "        float pNLen = length(pN);\n"
+    "        float cosN = clamp(dot(pN, V) / max(pNLen, 1e-4), 0.0, 1.0);\n"
+    "        float n = sign(dot(ortho, pN)) * FastAcos(cosN);\n"
+    "        float sinN = sin(n), low0 = -sinN, low1 = sinN;\n"
+    "        float hc0 = low0, hc1 = low1;\n"
+    "        for (int st = 0; st < steps; st++) {\n"
+    "            float t = (float(st) + fract(noiseSample + float(sl + st * steps) * 0.6180339887)) / float(steps);\n"
+    "            vec2 off = (t * t + minS) * rPix * omega;\n"
+    "            float len = length(off);\n"
+    "            int m = clamp(int(log2(len) - 2.3), 0, lastMip);\n"
+    "            ivec2 io = ivec2(round(off));\n"
+    "            bool bNear = len < 4.0;\n"
+    "            vec3 d0 = SamplePos(clamp(o + io, loH, hiH), m, bNear) - P;\n"
+    "            vec3 d1 = SamplePos(clamp(o - io, loH, hiH), m, bNear) - P;\n"
+    "            float q0 = dot(d0, d0) + 1e-8, q1 = dot(d1, d1) + 1e-8;\n"
+    "            float i0 = inversesqrt(q0), i1 = inversesqrt(q1), l0 = q0 * i0, l1 = q1 * i1;\n"
+    "            float c0 = dot(d0, V) * i0, c1 = dot(d1, V) * i1;\n"
+    "            hc0 = max(hc0, mix(low0, c0, clamp(l0 * fMul + fAdd, 0.0, 1.0)));\n"
+    "            hc1 = max(hc1, mix(low1, c1, clamp(l1 * fMul + fAdd, 0.0, 1.0)));\n"
+    "        }\n"
+    "        pNLen = mix(pNLen, 1.0, 0.05);\n"
+    "        float h0 = -FastAcos(hc1), h1 = FastAcos(hc0);\n"
+    "        h0 = n + clamp(h0 - n, -HALF_PI, HALF_PI);\n"
+    "        h1 = n + clamp(h1 - n, -HALF_PI, HALF_PI);\n"
+    "        float arc0 = cosN + 2.0 * h0 * sinN - cos(2.0 * h0 - n);\n"
+    "        float arc1 = cosN + 2.0 * h1 * sinN - cos(2.0 * h1 - n);\n"
+    "        vis += pNLen * 0.25 * (arc0 + arc1);\n"
     "    }\n"
-    "    float ao = clamp(1.0 - pc.proj2.w * 2.0 * sum / float(kSamples), 0.0, 1.0);\n"
-    "    outColor = vec4(mix(ao, 1.0, smoothstep(pc.misc.x, pc.misc.y, P.z)));\n"
+    "    vis = max(pow(clamp(vis / float(slices), 0.0, 1.0), pc.prm.y), 0.03);\n"
+    "    imageStore(uDst, o, vec4(mix(vis, 1.0, smoothstep(pc.prm.z, pc.prm.w, z)), lin, 0.0, 0.0));\n"
     "}\n";
 
-static const char kAOBlur[] =
-    "layout(set = 0, binding = 1) uniform sampler2D uAO;\n"
+// 5x5 depth-aware average at half size (covers the 4x4 noise period), over a 12x12 tile of (occlusion, linear depth)
+// loaded once per 8x8 group.
+static const char kGtaoDenoise[] =
+    "shared vec2 sTile[12][12];\n"
     "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy), lo, hi;\n"
-    "    if (Outside(p, lo, hi)) { outColor = vec4(1.0); return; }\n"
-    "    float z = ViewZ(DepthAt(p));\n"
-    "    ivec2 dir = ivec2(pc.misc.zw);\n"
+    "    ivec2 lo, hi, loH, hiH;\n"
+    "    Bounds(lo, hi, loH, hiH);\n"
+    "    ivec2 g = ivec2(gl_WorkGroupID.xy) * 8, l = ivec2(gl_LocalInvocationID.xy), o = g + l;\n"
+    "    for (int i = int(gl_LocalInvocationIndex); i < 144; i += 64) {\n"
+    "        ivec2 t = ivec2(i % 12, i / 12);\n"
+    "        sTile[t.y][t.x] = texelFetch(uAO, clamp(g + t - 2, loH, hiH), 0).rg;\n"
+    "    }\n"
+    "    barrier();\n"
+    "    if (any(greaterThanEqual(o, ivec2(pc.misc.zw)))) return;\n"
+    "    vec2 c = sTile[l.y + 2][l.x + 2];\n"
+    "    if (any(lessThan(o, loH)) || any(greaterThan(o, hiH))) {\n"
+    "        imageStore(uDst, o, vec4(1.0, c.y, 0.0, 0.0));\n"
+    "        return;\n"
+    "    }\n"
     "    float total = 0.0, wsum = 0.0;\n"
-    "    for (int i = -4; i <= 4; i++) {\n"
-    "        ivec2 q = clamp(p + dir * i, lo, hi);\n"
-    "        float zq = ViewZ(DepthAt(q));\n"
-    "        float w = exp(-float(i * i) / 8.0) * max(0.0, 1.0 - abs(zq - z) / (0.05 * z + 1.0));\n"
-    "        total += texelFetch(uAO, q, 0).r * w;\n"
-    "        wsum += w;\n"
-    "    }\n"
-    "    outColor = vec4(wsum > 1e-4 ? total / wsum : texelFetch(uAO, p, 0).r);\n"
+    "    for (int y = 0; y < 5; y++)\n"
+    "        for (int x = 0; x < 5; x++) {\n"
+    "            vec2 v = sTile[l.y + y][l.x + x];\n"
+    "            float w = DepthWeight(v.y, c.y);\n"
+    "            total += v.x * w;\n"
+    "            wsum += w;\n"
+    "        }\n"
+    "    imageStore(uDst, o, vec4(wsum > 1e-4 ? total / wsum : c.x, c.y, 0.0, 0.0));\n"
     "}\n";
 
-static const char kAOComposite[] =
-    "layout(set = 0, binding = 1) uniform sampler2D uAO;\n"
+// Full size: the four nearest half-size texels, bilinear weights times depth similarity (the closest depth when none
+// is similar); the sky and everything past the fade distance stay exactly 1.
+static const char kGtaoComposite[] =
+    "layout(location = 0) out vec4 outColor;\n"
     "void main() {\n"
-    "    float ao = texelFetch(uAO, ivec2(gl_FragCoord.xy), 0).r;\n"
+    "    ivec2 p = ivec2(gl_FragCoord.xy), lo, hi, loH, hiH;\n"
+    "    Bounds(lo, hi, loH, hiH);\n"
+    "    float d = texelFetch(uDepth, p, 0).r, ao = 1.0;\n"
+    "    float z = ViewZ(d);\n"
+    "    if (d < 0.999999 && z > 0.0 && z < pc.prm.w) {\n"
+    "        float zl = z * pc.misc2.y, total = 0.0, wsum = 0.0, best = 1e9, bestAO = 1.0;\n"
+    "        ivec2 b = p >> 1;\n"
+    "        vec2 f = vec2(p & 1) * 0.5;\n"
+    "        for (int i = 0; i < 4; i++) {\n"
+    "            ivec2 e = ivec2(i & 1, i >> 1);\n"
+    "            ivec2 q = clamp(b + e, loH, hiH);\n"
+    "            float bw = (e.x != 0 ? f.x : 1.0 - f.x) * (e.y != 0 ? f.y : 1.0 - f.y);\n"
+    "            vec2 v = texelFetch(uAO, q, 0).rg;\n"
+    "            float aq = v.x, zq = v.y;\n"
+    "            float w = bw * DepthWeight(zq, zl);\n"
+    "            total += aq * w;\n"
+    "            wsum += w;\n"
+    "            if (bw > 0.0 && abs(zq - zl) < best) { best = abs(zq - zl); bestAO = aq; }\n"
+    "        }\n"
+    "        ao = wsum > 1e-4 ? total / wsum : bestAO;\n"
+    "    }\n"
     "    outColor = vec4(ao, ao, ao, 1.0);\n"
     "}\n";
 
 void VulkanDevice::DestroyAOPass()
 {
-    for (auto& e : m_kAOComposite)
+    for (auto& e : m_kGtaoComposite)
         vkDestroyPipeline(m_hDevice, e.second, 0);
-    m_kAOComposite.clear();
-    VkPipeline* aphPipes[2] = {&m_hAOPipeline, &m_hAOBlurPipeline};
+    m_kGtaoComposite.clear();
+    VkPipeline* aphPipes[2] = {&m_hGtaoMainPipe, &m_hGtaoDenoisePipe};
     for (VkPipeline* p : aphPipes)
     {
         if (*p)
             vkDestroyPipeline(m_hDevice, *p, 0);
         *p = VK_NULL_HANDLE;
     }
-    VkShaderModule* aphMods[4] = {&m_hAOVS, &m_hAOPS, &m_hAOBlurPS, &m_hAOCompositePS};
+    VkShaderModule* aphMods[2] = {&m_hAOVS, &m_hGtaoCompositePS};
     for (VkShaderModule* p : aphMods)
     {
         if (*p)
             vkDestroyShaderModule(m_hDevice, *p, 0);
         *p = VK_NULL_HANDLE;
     }
-    if (m_hAOPipeLayout)
-        vkDestroyPipelineLayout(m_hDevice, m_hAOPipeLayout, 0);
-    m_hAOPipeLayout = VK_NULL_HANDLE;
-    if (m_hAOSetLayout)
-        vkDestroyDescriptorSetLayout(m_hDevice, m_hAOSetLayout, 0);
-    m_hAOSetLayout = VK_NULL_HANDLE;
-    if (m_hAOSampler)
-        vkDestroySampler(m_hDevice, m_hAOSampler, 0);
-    m_hAOSampler = VK_NULL_HANDLE;
-    for (GpuImage& kImg : m_akAOImage)
+    if (m_hGtaoPipeLayout)
+        vkDestroyPipelineLayout(m_hDevice, m_hGtaoPipeLayout, 0);
+    m_hGtaoPipeLayout = VK_NULL_HANDLE;
+    if (m_hGtaoSetLayout)
+        vkDestroyDescriptorSetLayout(m_hDevice, m_hGtaoSetLayout, 0);
+    m_hGtaoSetLayout = VK_NULL_HANDLE;
+    for (GpuImage& kImg : m_akGtaoImage)
         DestroyImage(kImg);
 }
 
-VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply)
+VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply, VkPipelineLayout hLayout)
 {
     VkPipelineShaderStageCreateInfo akStages[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, m_hAOVS, "main"},
@@ -187,52 +293,55 @@ VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool b
     kInfo.pDepthStencilState = &kDs;
     kInfo.pColorBlendState = &kCb;
     kInfo.pDynamicState = &kDyn;
-    kInfo.layout = m_hAOPipeLayout;
+    kInfo.layout = hLayout;
     VkPipeline hPipe = VK_NULL_HANDLE;
     if (vkCreateGraphicsPipelines(m_hDevice, m_hPipelineCache, 1, &kInfo, 0, &hPipe) != VK_SUCCESS)
         return VK_NULL_HANDLE;
     return hPipe;
 }
 
-bool VulkanDevice::EnsureAOPass()
+// GTAO's final power per strength unit: visibility^(power * strength / 100).
+static const float kGtaoPowerPerStrength = 0.7f;
+
+bool VulkanDevice::EnsureGtaoPass()
 {
-    if (m_hAOPipeline && m_hAOBlurPipeline)
+    if (m_hGtaoMainPipe && m_hGtaoDenoisePipe && m_hGtaoCompositePS && m_hAOVS)
         return true;
     VkFormatProperties kProps = {};
-    vkGetPhysicalDeviceFormatProperties(m_hPhysical, VK_FORMAT_R8_UNORM, &kProps);
-    if (!(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)
-        || !(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
-        return false;
-    if (!m_hAOSetLayout)
+    vkGetPhysicalDeviceFormatProperties(m_hPhysical, VK_FORMAT_R16G16_SFLOAT, &kProps);
+    if (!(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) ||
+        !(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
     {
-        VkDescriptorSetLayoutBinding akBind[2] = {
-            {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
-            {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
+        Log("Vulkan: GTAO unavailable: RG16F is not a storage image here");
+        return false;
+    }
+    if (!m_hGtaoSetLayout)
+    {
+        const VkShaderStageFlags eBoth = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutBinding akBind[5] = {
+            {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
+            {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
+            {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
+            {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0},
+            {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
         };
         VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        kSet.bindingCount = 2;
+        kSet.bindingCount = 5;
         kSet.pBindings = akBind;
-        if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hAOSetLayout) != VK_SUCCESS)
+        if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hGtaoSetLayout) != VK_SUCCESS)
             return false;
     }
-    if (!m_hAOPipeLayout)
+    if (!m_hGtaoPipeLayout)
     {
-        VkPushConstantRange kRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16 * sizeof(float)};
+        VkPushConstantRange kRange = {VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                                      28 * sizeof(float)};
         VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         kLayout.setLayoutCount = 1;
-        kLayout.pSetLayouts = &m_hAOSetLayout;
+        kLayout.pSetLayouts = &m_hGtaoSetLayout;
         kLayout.pushConstantRangeCount = 1;
         kLayout.pPushConstantRanges = &kRange;
-        if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hAOPipeLayout) != VK_SUCCESS)
-            return false;
-    }
-    if (!m_hAOSampler)
-    {
-        VkSamplerCreateInfo kSamp = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        kSamp.magFilter = kSamp.minFilter = VK_FILTER_NEAREST;
-        kSamp.addressModeU = kSamp.addressModeV = kSamp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        if (vkCreateSampler(m_hDevice, &kSamp, 0, &m_hAOSampler) != VK_SUCCESS)
+        if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hGtaoPipeLayout) != VK_SUCCESS)
             return false;
     }
     if (!m_hAOVS)
@@ -248,46 +357,60 @@ bool VulkanDevice::EnsureAOPass()
             return false;
         m_hAOVS = kMod.module;
     }
+    if (!m_hGtaoCompositePS)
+    {
+        ShaderModule kMod;
+        if (!CompileModule(std::string(kGtaoCommon) + kGtaoComposite, true, "gtao_composite_ps", kMod, false))
+            return false;
+        m_hGtaoCompositePS = kMod.module;
+    }
     struct
     {
-        VkShaderModule* p;
+        VkPipeline* p;
         const char* body;
         const char* name;
-    } akPS[3] = {{&m_hAOPS, kAOMain, "ssao_ps"}, {&m_hAOBlurPS, kAOBlur, "ssao_blur_ps"},
-                 {&m_hAOCompositePS, kAOComposite, "ssao_composite_ps"}};
-    for (auto& s : akPS)
+    } akCS[2] = {{&m_hGtaoMainPipe, kGtaoMain, "gtao_main_cs"}, {&m_hGtaoDenoisePipe, kGtaoDenoise, "gtao_denoise_cs"}};
+    for (auto& c : akCS)
     {
-        if (*s.p)
+        if (*c.p)
             continue;
         ShaderModule kMod;
-        if (!CompileModule(std::string(kAOCommon) + s.body, true, s.name, kMod, false))
+        if (!CompileModule(std::string(kGtaoCommon) + kGtaoCS + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod,
+                           false))
             return false;
-        *s.p = kMod.module;
+        VkComputePipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        kInfo.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT,
+                       kMod.module, "main"};
+        kInfo.layout = m_hGtaoPipeLayout;
+        VkResult r = vkCreateComputePipelines(m_hDevice, m_hPipelineCache, 1, &kInfo, 0, c.p);
+        vkDestroyShaderModule(m_hDevice, kMod.module, 0);
+        if (r != VK_SUCCESS)
+        {
+            *c.p = VK_NULL_HANDLE;
+            return false;
+        }
     }
-    if (!m_hAOPipeline)
-        m_hAOPipeline = AOPipeline(m_hAOPS, VK_FORMAT_R8_UNORM, false);
-    if (!m_hAOBlurPipeline)
-        m_hAOBlurPipeline = AOPipeline(m_hAOBlurPS, VK_FORMAT_R8_UNORM, false);
-    return m_hAOPipeline && m_hAOBlurPipeline;
+    return true;
 }
 
-bool VulkanDevice::EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight)
+bool VulkanDevice::EnsureGtaoImages(uint32_t uiWidth, uint32_t uiHeight)
 {
-    if (m_akAOImage[0].image && m_akAOImage[0].width == uiWidth && m_akAOImage[0].height == uiHeight)
+    if (m_akGtaoImage[0].image && m_akGtaoImage[0].width == uiWidth && m_akGtaoImage[0].height == uiHeight)
         return true;
-    for (GpuImage& r : m_akAOImage)
+    for (GpuImage& r : m_akGtaoImage)
     {
         DestroyImage(r);
         VkImageCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         kInfo.imageType = VK_IMAGE_TYPE_2D;
-        kInfo.format = VK_FORMAT_R8_UNORM;
+        kInfo.format = VK_FORMAT_R16G16_SFLOAT;   // occlusion, linear depth
         kInfo.extent = {uiWidth, uiHeight, 1};
         kInfo.mipLevels = kInfo.arrayLayers = 1;
         kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         kInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-        kInfo.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        kInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         VmaAllocationCreateInfo kAlloc = {};
         kAlloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        kAlloc.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
         if (vmaCreateImage(m_hAllocator, &kInfo, &kAlloc, &r.image, &r.alloc, 0) != VK_SUCCESS)
         {
             r = GpuImage();
@@ -301,9 +424,175 @@ bool VulkanDevice::EnsureAOImages(uint32_t uiWidth, uint32_t uiHeight)
         r.viewType = VK_IMAGE_VIEW_TYPE_2D;
         r.layout = VK_IMAGE_LAYOUT_UNDEFINED;
         r.sampledView = CreateView(r, VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1, false, 0);
-        NameObject(VK_OBJECT_TYPE_IMAGE, (uint64_t)r.image, "SSAO");
+        NameObject(VK_OBJECT_TYPE_IMAGE, (uint64_t)r.image, "GTAO");
     }
+    Log("Vulkan: GTAO images %ux%u", uiWidth, uiHeight);
     return true;
+}
+
+void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, GpuImage& kDepth, VkImageView hTarget,
+                             uint32_t w, uint32_t h, const int32_t aiView[4])
+{
+    uint32_t hw = (w + 1) / 2, hh = (h + 1) / 2;
+    const FrameParams& f = m_kFrameParams;
+    if (m_uiPyrBuiltPresent != m_uiPresents || m_kPyrLinear.width != hw || m_kPyrLinear.height != hh ||
+        !m_bHaveFrameParams || f.fFar <= 0.0f || !m_hDbgSampler)
+    {
+        g_pAmbientOcclusionStatus = "skipped: depth pyramid not built this frame";
+        return;
+    }
+    VkCommandBuffer hCmd = MainCmd();
+    VkPipeline hComposite = VK_NULL_HANDLE;
+    if (EnsureGtaoPass() && EnsureGtaoImages(hw, hh))
+    {
+        uint64_t uiKey = ((uint64_t)kColor.format << 1) | (k.bDebug ? 0 : 1);
+        for (auto& e : m_kGtaoComposite)
+            if (e.first == uiKey)
+                hComposite = e.second;
+        if (!hComposite)
+        {
+            hComposite = AOPipeline(m_hGtaoCompositePS, kColor.format, !k.bDebug, m_hGtaoPipeLayout);
+            if (hComposite)
+                m_kGtaoComposite.push_back(std::make_pair(uiKey, hComposite));
+        }
+    }
+    if (!hComposite)
+    {
+        m_bAOFailed = true;
+        Log("Vulkan: GTAO unavailable (pipeline or image creation failed)");
+        g_pAmbientOcclusionStatus = "failed: pipeline or image creation (see log)";
+        return;
+    }
+
+    static const float s_afSlices[3] = {2.0f, 3.0f, 4.0f}, s_afSteps[3] = {2.0f, 3.0f, 3.0f};
+    int iQ = std::min(std::max(k.iQuality, 0), 2);
+    float afPC[28] = {k.fP00, k.fP11, k.fP20, k.fP21,
+                      k.fP22, k.fP32, f.fFar, (float)(m_kPyrLevelViews.size() - 1),
+                      (float)aiView[0], (float)aiView[1], (float)aiView[2], (float)aiView[3],
+                      k.fRadius, kGtaoPowerPerStrength * k.fIntensity, k.fFadeStart, k.fFadeEnd,
+                      s_afSlices[iQ], s_afSteps[iQ], (float)hw, (float)hh,
+                      std::max(2.0f, (float)aiView[3] * 0.125f), 1.0f / f.fFar, 0.0f, 0.0f,
+                      // ndc = ((p - v.xy) / v.zw * 2 - 1) with y flipped; view = (ndc - P2x) / Pxx, per unit depth
+                      2.0f / ((float)aiView[2] * k.fP00), -2.0f / ((float)aiView[3] * k.fP11),
+                      (-1.0f - 2.0f * (float)aiView[0] / (float)aiView[2] - k.fP20) / k.fP00,
+                      (1.0f + 2.0f * (float)aiView[1] / (float)aiView[3] - k.fP21) / k.fP11};
+    const VkShaderStageFlags eBoth = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    // The depth buffer readable by compute and fragment shaders (an execution and memory dependency on its writes
+    // even when it already is in its sampled layout); the GTAO images: earlier reads done before they are written.
+    VkImageMemoryBarrier2 akBar[3];
+    akBar[0] = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    akBar[0].srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    akBar[0].srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    akBar[0].dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    akBar[0].dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    akBar[0].oldLayout = kDepth.layout;
+    akBar[0].newLayout = SampledLayout(kDepth);
+    akBar[0].srcQueueFamilyIndex = akBar[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    akBar[0].image = kDepth.image;
+    akBar[0].subresourceRange = {kDepth.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+    for (int i = 0; i < 2; i++)
+    {
+        VkImageMemoryBarrier2& b = akBar[1 + i];
+        b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        b.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        b.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        b.oldLayout = m_akGtaoImage[i].layout == VK_IMAGE_LAYOUT_GENERAL ? VK_IMAGE_LAYOUT_GENERAL
+                                                                         : VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = m_akGtaoImage[i].image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        m_akGtaoImage[i].layout = VK_IMAGE_LAYOUT_GENERAL;
+    }
+    VkDependencyInfo kDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    kDep.imageMemoryBarrierCount = 3;
+    kDep.pImageMemoryBarriers = akBar;
+    vkCmdPipelineBarrier2(hCmd, &kDep);
+    kDepth.layout = SampledLayout(kDepth);
+
+    // Bindings: 0 depth, 1 linear depth, 2 min/max levels, 3 the target (compute), 4 the occlusion read.
+    auto Push = [&](VkPipelineBindPoint eBind, VkImageView hDst, VkImageView hSrc) {
+        VkDescriptorImageInfo akImg[5] = {{m_hDbgSampler, kDepth.sampledView, SampledLayout(kDepth)},
+                                          {m_hDbgSampler, m_kPyrLinear.sampledView, VK_IMAGE_LAYOUT_GENERAL},
+                                          {m_hDbgSampler, m_kPyrMinMax.sampledView, VK_IMAGE_LAYOUT_GENERAL},
+                                          {VK_NULL_HANDLE, hDst, VK_IMAGE_LAYOUT_GENERAL},
+                                          {m_hDbgSampler, hSrc, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet akWrites[5];
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < 5; i++)
+        {
+            if (i == 3 && !hDst)
+                continue;
+            VkWriteDescriptorSet& wr = akWrites[n++];
+            wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            wr.dstBinding = i;
+            wr.descriptorCount = 1;
+            wr.descriptorType = i == 3 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            wr.pImageInfo = &akImg[i];
+        }
+        vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hGtaoPipeLayout, 0, n, akWrites);
+        vkCmdPushConstants(hCmd, m_hGtaoPipeLayout, eBoth, 0, sizeof(afPC), afPC);
+    };
+    VkMemoryBarrier2 kStep = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    kStep.srcStageMask = kStep.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    kStep.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    kStep.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    VkDependencyInfo kStepDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    kStepDep.memoryBarrierCount = 1;
+    kStepDep.pMemoryBarriers = &kStep;
+
+    vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_hGtaoMainPipe);
+    Push(VK_PIPELINE_BIND_POINT_COMPUTE, m_akGtaoImage[0].sampledView, m_akGtaoImage[1].sampledView);
+    vkCmdDispatch(hCmd, (hw + 7) / 8, (hh + 7) / 8, 1);
+    vkCmdPipelineBarrier2(hCmd, &kStepDep);
+    vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_hGtaoDenoisePipe);
+    Push(VK_PIPELINE_BIND_POINT_COMPUTE, m_akGtaoImage[1].sampledView, m_akGtaoImage[0].sampledView);
+    vkCmdDispatch(hCmd, (hw + 7) / 8, (hh + 7) / 8, 1);
+
+    // The denoised occlusion readable by the composite; the compute depth reads chained to the fragment stages the
+    // engine's next depth transition waits on.
+    VkMemoryBarrier2 kDone = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    kDone.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    kDone.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    kDone.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                         VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    kDone.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    VkDependencyInfo kDoneDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    kDoneDep.memoryBarrierCount = 1;
+    kDoneDep.pMemoryBarriers = &kDone;
+    vkCmdPipelineBarrier2(hCmd, &kDoneDep);
+
+    Transition(hCmd, kColor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkRect2D kView = {{aiView[0], aiView[1]}, {(uint32_t)aiView[2], (uint32_t)aiView[3]}};
+    VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    kAtt.imageView = hTarget;
+    kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    kAtt.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+    kPass.renderArea = kView;
+    kPass.layerCount = 1;
+    kPass.colorAttachmentCount = 1;
+    kPass.pColorAttachments = &kAtt;
+    vkCmdBeginRendering(hCmd, &kPass);
+    vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hComposite);
+    VkViewport vp = {(float)kView.offset.x, (float)kView.offset.y, (float)kView.extent.width,
+                     (float)kView.extent.height, 0.0f, 1.0f};
+    vkCmdSetViewport(hCmd, 0, 1, &vp);
+    vkCmdSetScissor(hCmd, 0, 1, &kView);
+    Push(VK_PIPELINE_BIND_POINT_GRAPHICS, VK_NULL_HANDLE, m_akGtaoImage[1].sampledView);
+    vkCmdDraw(hCmd, 3, 1, 0, 0);
+    vkCmdEndRendering(hCmd);
+
+    kColor.lastUse = kColor.lastMainUse = m_uiSerial;
+    kDepth.lastUse = kDepth.lastMainUse = m_uiSerial;
+    m_kPyrLinear.lastUse = m_kPyrLinear.lastMainUse = m_uiSerial;
+    m_kPyrMinMax.lastUse = m_kPyrMinMax.lastMainUse = m_uiSerial;
+    for (GpuImage& r : m_akGtaoImage)
+        r.lastUse = r.lastMainUse = m_uiSerial;
+    g_pAmbientOcclusionStatus = k.bDebug ? "running GTAO (debug view)" : "running GTAO";
 }
 
 void VulkanDevice::W_ApplyAmbientOcclusion(const AmbientOcclusionParams& k)
@@ -331,99 +620,14 @@ void VulkanDevice::W_ApplyAmbientOcclusion(const AmbientOcclusionParams& k)
         return;
 
     EndRendering();
-    VkCommandBuffer hCmd = MainCmd();
-    VkPipeline hComposite = VK_NULL_HANDLE;
-    if (EnsureAOPass() && EnsureAOImages(w, h))
-    {
-        uint64_t uiKey = ((uint64_t)kColor.format << 1) | (k.bDebug ? 0 : 1);
-        for (auto& e : m_kAOComposite)
-            if (e.first == uiKey)
-                hComposite = e.second;
-        if (!hComposite)
-        {
-            hComposite = AOPipeline(m_hAOCompositePS, kColor.format, !k.bDebug);
-            if (hComposite)
-                m_kAOComposite.push_back(std::make_pair(uiKey, hComposite));
-        }
-    }
-    if (!hComposite)
-    {
-        m_bAOFailed = true;
-        Log("Vulkan: ambient occlusion unavailable (pipeline or image creation failed)");
-        g_pAmbientOcclusionStatus = "failed: pipeline or image creation (see log)";
-        return;
-    }
-
-    float afPC[16] = {k.fP00, k.fP11, k.fP20, k.fP21, k.fP22, k.fP32, k.fRadius, k.fIntensity,
-                      (float)iVX, (float)iVY, (float)iVW, (float)iVH, k.fFadeStart, k.fFadeEnd, 0.0f, 0.0f};
-    Transition(hCmd, kDepth, SampledLayout(kDepth));
-    kDepth.lastUse = kDepth.lastMainUse = m_uiSerial;
-
-    // One full-screen triangle into hView over kArea, reading the depth and (when hAO) an occlusion image.
-    auto Pass = [&](VkImageView hView, VkRect2D kArea, bool bLoad, VkPipeline hPipe, VkImageView hAO) {
-        VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-        kAtt.imageView = hView;
-        kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        kAtt.loadOp = bLoad ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
-        kPass.renderArea = kArea;
-        kPass.layerCount = 1;
-        kPass.colorAttachmentCount = 1;
-        kPass.pColorAttachments = &kAtt;
-        vkCmdBeginRendering(hCmd, &kPass);
-        vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hPipe);
-        VkViewport vp = {(float)kArea.offset.x, (float)kArea.offset.y, (float)kArea.extent.width,
-                         (float)kArea.extent.height, 0.0f, 1.0f};
-        vkCmdSetViewport(hCmd, 0, 1, &vp);
-        vkCmdSetScissor(hCmd, 0, 1, &kArea);
-        VkDescriptorImageInfo akImg[2] = {{m_hAOSampler, kDepth.sampledView, SampledLayout(kDepth)},
-                                          {m_hAOSampler, hAO, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-        VkWriteDescriptorSet akWrites[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-        for (uint32_t i = 0; i < 2; i++)
-        {
-            akWrites[i].dstBinding = i;
-            akWrites[i].descriptorCount = 1;
-            akWrites[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            akWrites[i].pImageInfo = &akImg[i];
-        }
-        vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hAOPipeLayout, 0, hAO ? 2 : 1, akWrites);
-        vkCmdPushConstants(hCmd, m_hAOPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(afPC), afPC);
-        vkCmdDraw(hCmd, 3, 1, 0, 0);
-        vkCmdEndRendering(hCmd);
-    };
-    VkRect2D kFull = {{0, 0}, {w, h}};
-    GpuImage& kAO0 = m_akAOImage[0];
-    GpuImage& kAO1 = m_akAOImage[1];
-
-    Transition(hCmd, kAO0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    Pass(kAO0.sampledView, kFull, false, m_hAOPipeline, VK_NULL_HANDLE);
-    Transition(hCmd, kAO0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    afPC[14] = 1.0f;   // blur across
-    Transition(hCmd, kAO1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    Pass(kAO1.sampledView, kFull, false, m_hAOBlurPipeline, kAO0.sampledView);
-    Transition(hCmd, kAO1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    afPC[14] = 0.0f;   // and down
-    afPC[15] = 1.0f;
-    Transition(hCmd, kAO0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    Pass(kAO0.sampledView, kFull, false, m_hAOBlurPipeline, kAO1.sampledView);
-    Transition(hCmd, kAO0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    Transition(hCmd, kColor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    VkRect2D kView = {{iVX, iVY}, {(uint32_t)iVW, (uint32_t)iVH}};
-    Pass(pRT->AttachmentView(), kView, true, hComposite, kAO0.sampledView);
-
-    kColor.lastUse = kColor.lastMainUse = m_uiSerial;
-    kAO0.lastUse = kAO0.lastMainUse = kAO1.lastUse = kAO1.lastMainUse = m_uiSerial;
+    const int32_t aiView[4] = {iVX, iVY, iVW, iVH};
+    ApplyGtao(k, kColor, kDepth, pRT->AttachmentView(), w, h, aiView);
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
     m_hBoundPipeline = VK_NULL_HANDLE;
     m_bDynValid = m_bPushValid = m_bVBValid = false;
     m_hBoundUboBuffer = VK_NULL_HANDLE;
     m_hBoundIB = VK_NULL_HANDLE;
     m_bDynDirty = m_bKeyStateDirty = true;
-    g_pAmbientOcclusionStatus = k.bDebug ? "running (debug view)" : "running";
 }
 
 }  // namespace vk
