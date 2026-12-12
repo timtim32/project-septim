@@ -1909,6 +1909,15 @@ void BSShaderAccumulator::FinishAccumulating()
     {
         for (int i = 6; i <= 9; ++i)
             RenderPassList(i, 0);
+#ifdef TES4_PTR64
+        // Sun cascades: SpeedTree leaves and fronds with their own shaders (alpha tested; their colour output is
+        // ignored, the cascades are their depth buffers). Nothing else queues these lists in this mode.
+        if (BSShaderManager::bSunShadowPass)
+        {
+            RenderPassList(BSSM_LEAVES, 0);
+            RenderPassList(BSSM_ZONLY, 0);
+        }
+#endif
         for (int i = 0x154; i <= 0x155; ++i)
             RenderPassList(i, 0);
         ClearRenderPasses();

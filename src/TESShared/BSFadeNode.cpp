@@ -325,6 +325,34 @@ void BSFadeNode::OnVisible(NiCullingProcess& arCuller)
 {
     const NiCamera* apCamera = arCuller.GetCamera();
     bool bpop = false;
+#ifdef TES4_PTR64
+    if (!BSFadeNode::bFadeEnabled && BSFadeNode::pShadowViewCamera && cMultType != 7)
+    {
+        const NiCamera* pView = BSFadeNode::pShadowViewCamera;
+        float fAdjust = pView->GetLODAdjust();
+        switch (cMultType)
+        {
+        case 6:
+            fAdjust = 0.0f;
+            break;
+        case 2:
+            fAdjust /= NiBSLODNode::GetFadeOutMultItems();
+            break;
+        case 3:
+            fAdjust /= NiBSLODNode::GetFadeOutMultActors();
+            break;
+        default:
+            fAdjust /= NiBSLODNode::GetFadeOutMultObjects();
+            break;
+        }
+        NiPoint3 kDiff = m_kWorld.m_Translate - pView->GetWorldTransform().m_Translate;
+        float fDist = kDiff.Length() - m_kWorldBound.GetRadius();
+        if (fDist < 0.0f)
+            fDist = 0.0f;
+        if (fAdjust * fAdjust * fDist * fDist > fFarDistSqr)
+            return;
+    }
+#endif
     if (BSFadeNode::bFadeEnabled)
     {
         float ffadeAdjust = apCamera->GetLODAdjust();
@@ -585,6 +613,9 @@ bool BSFadeNode::ShouldUpdate(NiCamera* apCamera, float afDistMult)
 
 // GLOBAL PC1.2.1 0x00B0727C XB1.2.1 ? PC1.2 0x00B0727C PC1.1 0x00AC892B PC1.0 0x00AB332B XB1.0 ?. Name src: OR PDB
 bool BSFadeNode::bFadeEnabled = true;
+#ifdef TES4_PTR64
+const NiCamera* BSFadeNode::pShadowViewCamera;
+#endif
 
 // Args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004A12E0 XB1.2.1 0x821CE528 PC1.2 0x004A1160 PC1.1 0x00499500 PC1.0 0x00499590 XB1.0 ?.

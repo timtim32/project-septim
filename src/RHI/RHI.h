@@ -43,6 +43,7 @@ struct TonemapParams;
 struct BloomParams;
 struct FrameParams;
 struct DebugViewParams;
+struct SunShadowParams;
 
 class Unknown
 {
@@ -306,6 +307,11 @@ public:
     // of the translated originals, from the next draw on. iCompare 1 draws every replaced shader through a module that
     // runs both and counts where they differ (g_pReplacementStatus), while showing the original.
     virtual void SetReplacementShaders(uint32_t uiMask, int iCompare) { (void)uiMask; (void)iCompare; }
+    // Counts draws per original pixel shader over the whole run and writes the totals to the log at exit.
+    virtual void SetShaderUsageLog(bool bOn) { (void)bOn; }
+    // Sun shadow receivers from the next draw on (see SunShadowParams); iCascades 0 turns them off. The depth buffers
+    // must stay alive while they are in use.
+    virtual void SetSunShadows(const SunShadowParams& kParams) { (void)kParams; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
@@ -407,6 +413,7 @@ extern const char* volatile g_pContactShadowStatus;
 struct ContactShadowParams
 {
     float fStrength;     // 0..1, how much of the lit colour a full shadow removes (already scaled by the sun's share)
+    float fSetting;      // 0..1, the same without the sun's share: pixels with a sun shadow record carry their own
     int iLength;         // shadow length in pixels (samples per pixel)
     float fThickness;    // assumed thickness of each depth sample, a fraction of the depth left to the far plane
     bool bDebug;         // write the shadow term itself instead of darkening the scene
@@ -423,11 +430,36 @@ struct HeightFogParams
     float fBaseHeight;   // world z where the density is a
 };
 
+// What the sun shadow receivers last did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pSunShadowStatus;
+
+// Sun shadow receivers: the cascades the engine rendered from the sun (orthographic depth maps) and how the
+// replacement lighting shaders sample them. Only the sun's term is shadowed.
+enum : int { kMaxSunCascades = 4 };
+struct SunShadowParams
+{
+    int iCascades;                      // 0: receivers unshadowed (outside the world draw, interiors, quality 0)
+    Surface* apDepth[kMaxSunCascades];  // the cascades' depth buffers: depth 0 (toward the sun) .. 1, linear (ortho)
+    // Camera view space (the world camera, D3D row vectors, see FrameParams) to each cascade's clip space: x and y
+    // -1..1 across the map (NDC +y is the map's top row), z the depth buffer's value.
+    float aafViewToShadow[kMaxSunCascades][16];
+    float afSplitFar[kMaxSunCascades];  // view depth where each cascade ends (the last one: the shadow distance)
+    float afTexelWorld[kMaxSunCascades];// world units per texel of each cascade
+    float afDepthRange[kMaxSunCascades];// world units the depth 0..1 of each cascade spans
+    float fP00, fP11, fP20, fP21, fP22, fP32; // the world camera's D3D projection
+    float fSoftness;     // filter radius in texels of cascade 0 (further cascades keep its world size where they can)
+    float fFade;         // 0..1 share of the last cascade over which shadows fade out at the shadow distance
+    float fStrength;     // 0..1: the shadow's strength (daylight: rises through sunrise, falls through sunset)
+    int iPcss;           // 1: contact-hardening (PCSS) filter in cascade 0
+    int iDebug;          // 1: tint the receivers by cascade
+};
+
 // Replacement shader classes (bit c - 1 of SetReplacementShaders' mask).
 enum ReplacementClass
 {
     kReplaceSLS = 1,  // ShadowLightShader exterior first pass (SLS2xxx: ambient, sun, texture)
-    kReplaceClassCount = 1,
+    kReplaceLand = 2, // terrain: land.p first pass and texture layers, landlighting.p additive passes
+    kReplaceClassCount = 2,
 };
 // Replacement shaders for the debug overlay: how many are registered and built, and the comparison counters
 // (set by the render thread; the counters are those of the last frame the comparison mode drew).
@@ -437,6 +469,9 @@ struct ReplacementStatus
     uint64_t uiPixels;        // comparison: replaced pixels drawn
     uint64_t auiOver[4];      // pixels whose largest channel difference exceeds 1/4096, 1/1024, 1/256, 1/64
     float fMaxDiff;           // largest channel difference (linear, before fog)
+    // Comparison: pixels each class shaded in the last frame per pixel of the swap chain (overdraw and layer passes
+    // can take it over 1), index class - 1.
+    float afShaded[kReplaceClassCount];
 };
 extern ReplacementStatus g_kReplacementStatus;
 

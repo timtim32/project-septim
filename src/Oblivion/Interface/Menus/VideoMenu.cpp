@@ -880,13 +880,17 @@ extern SettingT<INISettingCollection> iPostAA;
 extern SettingT<INISettingCollection> iSharpen;
 extern SettingT<INISettingCollection> bColorGrading;
 extern SettingT<INISettingCollection> iTonemap;
+extern SettingT<INISettingCollection> iSunShadowQuality;
+extern SettingT<INISettingCollection> iSunShadowDistance;
+extern SettingT<INISettingCollection> iSunShadowSoftness;
 extern SettingT<GameSettingCollection> sNormal;
 
 // Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
 enum PortRow
 {
     ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
-    ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_POSTAA, ROW_SHARPEN, ROW_GRADING, ROW_TONEMAP, ROW_HEIGHTFOG, ROW_COUNT
+    ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_POSTAA, ROW_SHARPEN, ROW_GRADING, ROW_TONEMAP, ROW_HEIGHTFOG,
+    ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_COUNT
 };
 static const SInt32 kiPortFirstID = 49;
 static const SInt32 kiRetailRows = 27;
@@ -916,6 +920,9 @@ static const PortRowInfo kaPortRows[ROW_COUNT] = {
     {"grading", "Color Grading", false},
     {"tonemap", "Tonemapping", false},
     {"heightfog", "Height Fog", false},
+    {"sunshadow", "Sun Shadows", false},
+    {"sundist", "Sun Shadow Range", false},
+    {"sunsoft", "Sun Shadow Softness", false},
 };
 static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
 static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
@@ -929,6 +936,8 @@ static const UInt32 kauiSSAOSteps[] = {0, 50, 100, 150, 200, 250, 300};   // per
 static const UInt32 kauiSSAORadiusSteps[] = {16, 20, 24, 28, 32, 48, 64};   // world units
 static const UInt32 kauiSharpenSteps[] = {0, 25, 50, 75, 100};                 // CAS strength, %
 static const UInt32 kauiHeightFogSteps[] = {0, 50, 100, 150, 200};             // density, %, 0 = off
+static const UInt32 kauiSunDistSteps[] = {4000, 6000, 8000, 12000, 16000};     // sun shadow distance, world units
+static const UInt32 kauiSunSoftSteps[] = {0, 50, 100, 150, 200, 300};          // filter width, % of a texel
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
@@ -1074,6 +1083,9 @@ static const VideoRow kaVideoRows[] = {
     {"canopy", "video_canopy_button", -1},
     {"shadow_filter", "video_shadow_filter_button", -1},
     {0, 0, ROW_SHADOWMAP},
+    {0, 0, ROW_SUNSHADOW},
+    {0, 0, ROW_SUNDIST},
+    {0, 0, ROW_SUNSOFT},
     {"speclight", "video_speclight_slider_marker", -1},
     {"water_detail", "video_water_detail_button", -1},
     {"water_reflections", "video_water_reflections_button", -1},
@@ -1307,6 +1319,16 @@ void VideoMenu::SetPortRowText()
             if (iSharpen.uValue.i <= 0)
                 pText = sOff.uValue.str;
             break;
+        case ROW_SUNSHADOW:
+            pText = iSunShadowQuality.uValue.i >= 3 ? "Ultra" : iSunShadowQuality.uValue.i == 2 ? "High"
+                  : iSunShadowQuality.uValue.i == 1 ? "Medium" : sOff.uValue.str;
+            break;
+        case ROW_SUNDIST:
+            snprintf(ac, sizeof(ac), "%d", (int)iSunShadowDistance.uValue.i);
+            break;
+        case ROW_SUNSOFT:
+            snprintf(ac, sizeof(ac), "%d%%", (int)iSunShadowSoftness.uValue.i);
+            break;
         default:
             continue;
         }
@@ -1383,6 +1405,16 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         break;
     case ROW_SHARPEN:
         iSharpen.uValue.i = (SInt32)STEP(kauiSharpenSteps, (UInt32)(iSharpen.uValue.i > 0 ? iSharpen.uValue.i : 0), bUp);
+        break;
+    case ROW_SUNSHADOW:
+        // Live from the next frame: Off, Medium, High, Ultra, round. Off keeps the original actor and canopy shadows.
+        iSunShadowQuality.uValue.i = (iSunShadowQuality.uValue.i + (bUp ? 1 : 3)) % 4;
+        break;
+    case ROW_SUNDIST:
+        iSunShadowDistance.uValue.i = (SInt32)STEP(kauiSunDistSteps, (UInt32)(iSunShadowDistance.uValue.i > 0 ? iSunShadowDistance.uValue.i : 0), bUp);
+        break;
+    case ROW_SUNSOFT:
+        iSunShadowSoftness.uValue.i = (SInt32)STEP(kauiSunSoftSteps, (UInt32)(iSunShadowSoftness.uValue.i > 0 ? iSunShadowSoftness.uValue.i : 0), bUp);
         break;
     case ROW_HEIGHTFOG:
         // Live from the next frame.

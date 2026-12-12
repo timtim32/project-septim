@@ -54,6 +54,13 @@ enum : uint32_t
     kBindingPSSampler0 = 16,
     kBindingVSSampler0 = 32,
     kBindingCompare = 48,  // storage buffer: replacement comparison counters (comparison modules only)
+    kBindingSunShadow = 49,    // uniform block SunShadow (sun shadow receivers only)
+    kBindingSunRecord = 50,    // storage buffer: per pixel depth, sun visibility and sun share (sun shadow receivers)
+    // Sun shadow receivers (replacement shaders whose originals use no sampler above s7) take the cascades in pixel
+    // sampler slots: s8..s11 the depth with a comparison sampler, s12..s15 the same depth with a plain sampler.
+    // Metal allows 16 samplers per stage, so they reuse slots instead of adding bindings.
+    kSunCascadeSlot0 = 8,
+    kSunRawSlot0 = 12,
     kNumPSSamplers = 16,
     kNumVSSamplers = 4,
 };

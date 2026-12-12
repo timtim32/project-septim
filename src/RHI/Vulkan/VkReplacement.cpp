@@ -42,7 +42,178 @@ struct ReplacementEntry
     const char* pDefines;
     uint32_t uiSamplers; // the original's sampler mask the source expects
     uint32_t uiConsts;   // the original's float constant count the source expects
+    const char* pSource = nullptr;  // the class source when the class has more than one (the land class)
 };
+
+// Sun shadow receivers, shared by the classes whose sun term takes the cascades (SLS and land.p). Spliced in front
+// of the class source when the backend can bind the cascades (SUN_SHADOWS, and SUN_RECORD for the record).
+const char kSunShadowPS[] = R"glsl(
+#ifdef SUN_SHADOWS
+// Sun shadow cascades (VkSunShadows.cpp): the depth maps in s8..s11 (comparison) and s12 (plain, cascade 0), the
+// block with the matrices from view space into each cascade, the projection and the draw's viewport.
+layout(set = 0, binding = 49, std140) uniform SunShadow {
+    mat4 toShadow[4];
+    vec4 splitFar;
+    vec4 texelWorld;
+    vec4 depthRange;
+    vec4 proj;      // P00, P11, P20, P21
+    vec4 proj2;     // P22, P32, softness, fade share
+    vec4 viewport;  // x + 0.5, y + 0.5, width, height
+    vec4 zrange;    // the viewport's MinZ and 1 / (MaxZ - MinZ), the shadow's strength
+    ivec4 misc;     // cascades, PCSS, debug, record stride (0: no record)
+} ssh;
+#ifdef SUN_RECORD
+// Per pixel of the world target, the nearest receiver fragment: view depth (half, high 16 bits), sun visibility (8
+// bits) and the sun's share of the light (8 bits). The contact shadows read it to take only the sun that is left.
+layout(set = 0, binding = 50, std430) buffer SunRecord { uint ssh_rec[]; };
+#endif
+float ssh_z = 0.0;
+layout(set = 0, binding = 24) uniform sampler2DShadow ssh_c0;
+layout(set = 0, binding = 25) uniform sampler2DShadow ssh_c1;
+layout(set = 0, binding = 26) uniform sampler2DShadow ssh_c2;
+layout(set = 0, binding = 27) uniform sampler2DShadow ssh_c3;
+layout(set = 0, binding = 28) uniform sampler2D ssh_r0;
+
+vec3 ssh_tint = vec3(1.0);
+
+// The pixel's position in the world camera's view space, from its depth and the projection.
+vec3 ssh_view_pos() {
+    vec2 ndc = vec2(2.0 * (gl_FragCoord.x - ssh.viewport.x) / ssh.viewport.z - 1.0,
+                    1.0 - 2.0 * (gl_FragCoord.y - ssh.viewport.y) / ssh.viewport.w);
+    float z = ssh.proj2.y / ((gl_FragCoord.z - ssh.zrange.x) * ssh.zrange.y - ssh.proj2.x);
+    return vec3((ndc.x - ssh.proj.z) * z / ssh.proj.x, (ndc.y - ssh.proj.w) * z / ssh.proj.y, z);
+}
+
+float ssh_tap(int i, vec3 c) {
+    if (i == 0) return texture(ssh_c0, c);
+    if (i == 1) return texture(ssh_c1, c);
+    if (i == 2) return texture(ssh_c2, c);
+    return texture(ssh_c3, c);
+}
+
+vec2 ssh_texel(int i) {
+    if (i == 0) return 1.0 / vec2(textureSize(ssh_c0, 0));
+    if (i == 1) return 1.0 / vec2(textureSize(ssh_c1, 0));
+    if (i == 2) return 1.0 / vec2(textureSize(ssh_c2, 0));
+    return 1.0 / vec2(textureSize(ssh_c3, 0));
+}
+
+// Texture coordinates (xy) and depth (z) of view-space p in cascade i.
+vec3 ssh_coord(int i, vec3 p) {
+    vec4 c = ssh.toShadow[i] * vec4(p, 1.0);
+    return vec3(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5, c.z);
+}
+
+// Filtered depth test: a 3x3 grid of bilinear comparisons, r texels apart (one texel: a smooth 4x4 footprint).
+float ssh_pcf(int i, vec3 s, float r) {
+    vec2 d = ssh_texel(i) * r;
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            sum += ssh_tap(i, vec3(s.xy + vec2(float(x), float(y)) * d, s.z));
+    return sum * (1.0 / 9.0);
+}
+
+// Soft shadows in cascade 0 on ultra (PCSS): sharp where a caster touches the receiver, wider with distance. The sun
+// is a disc of angular radius 0.5 degrees times the softness setting (the real sun is 0.27; a wider disc reads
+// better at Oblivion's scale). A blocker search over the raw depth (s12) finds the casters' mean depth; the penumbra
+// is that distance times the disc's tangent. Both use a 16-tap Poisson disc turned per pixel, so the steps between
+// taps turn into fine grain instead of bands.
+const vec2 ssh_disk[16] = vec2[](
+    vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.09418410, -0.92938870),
+    vec2(0.34495938, 0.29387760), vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379), vec2(0.44323325, -0.97511554),
+    vec2(0.53742981, -0.47373420), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188),
+    vec2(-0.24188840, 0.99706507), vec2(-0.81409955, 0.91437590), vec2(0.19984126, 0.78641367),
+    vec2(0.14383161, -0.14100790));
+
+float ssh_pcss(vec3 s) {
+    vec2 tx = ssh_texel(0);
+    float tanSun = 0.0087269 * max(ssh.proj2.z, 0.05);
+    float texel = ssh.texelWorld[0];
+    // Casters up to 1500 units above the receiver widen the search; at least two texels, at most 32.
+    float search = clamp(1500.0 * tanSun / texel, 2.0, 32.0);
+    float a = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
+    float sum = 0.0, count = 0.0;
+    for (int k = 0; k < 16; k++)
+    {
+        float d = textureLod(ssh_r0, s.xy + rot * ssh_disk[k] * (search * tx), 0.0).r;
+        if (d < s.z)
+        {
+            sum += d;
+            count += 1.0;
+        }
+    }
+    if (count == 0.0)
+        return 1.0;
+    float penumbra = (s.z - sum / count) * ssh.depthRange[0] * tanSun / texel;
+    float r = clamp(penumbra, 1.0, search);
+    float vis = 0.0;
+    for (int k = 0; k < 16; k++)
+        vis += texture(ssh_c0, vec3(s.xy + rot * ssh_disk[k] * (r * tx), s.z));
+    return vis * (1.0 / 16.0);
+}
+
+// How much of the sun reaches this pixel (1 = lit).
+float ssh_sun_visibility() {
+    int n = ssh.misc.x;
+    if (n <= 0)
+        return 1.0;
+    vec3 p = ssh_view_pos();
+    ssh_z = p.z;
+    vec3 dpx = dFdx(p), dpy = dFdy(p);
+    vec3 ng = cross(dpy, dpx);
+    ng *= inversesqrt(max(dot(ng, ng), 1e-30));
+    if (dot(ng, p) > 0.0)
+        ng = -ng;  // toward the camera
+    float z = p.z;
+    if (z >= ssh.splitFar[n - 1])
+        return 1.0;
+    int i = 0;
+    while (i < n - 1 && z >= ssh.splitFar[i])
+        i++;
+    float texel = ssh.texelWorld[i];
+    // Normal offset (1.5 texels) against acne on slopes, and one texel of depth against acne on flat ground.
+    vec3 s = ssh_coord(i, p + ng * (1.5 * texel));
+    s.z -= texel / ssh.depthRange[i];
+    s.xy = clamp(s.xy, vec2(0.0), vec2(1.0));
+    float r = max(1.0, ssh.proj2.z * ssh.texelWorld[0] / texel);
+    float vis = i == 0 && ssh.misc.y != 0 ? ssh_pcss(s) : ssh_pcf(i, s, r);
+    float start = i > 0 ? ssh.splitFar[i - 1] : 0.0;
+    if (i == n - 1)
+    {
+        float fadeStart = ssh.splitFar[i] - ssh.proj2.w * (ssh.splitFar[i] - start);
+        vis = mix(vis, 1.0, smoothstep(fadeStart, ssh.splitFar[i], z));
+    }
+    vis = mix(1.0, vis, ssh.zrange.z);
+    if (ssh.misc.z != 0)
+        ssh_tint = i == 0 ? vec3(1.0, 0.45, 0.45) : i == 1 ? vec3(0.45, 1.0, 0.45) : i == 2 ? vec3(0.45, 0.6, 1.0)
+                                                                                     : vec3(1.0, 1.0, 0.4);
+    return vis;
+}
+#ifdef SUN_RECORD
+// Writes this fragment into the record if it is the nearest receiver so far: sun is the sun's term as lit, light the
+// whole light it is part of, visAll how much of the sun the shadows leave.
+void ssh_record(vec3 sun, vec3 light, float visAll, bool killed) {
+    if (ssh.misc.w > 0 && ssh.misc.x > 0 && !killed && ssh_z > 0.0)
+    {
+        ivec2 q = ivec2(gl_FragCoord.xy);
+        uint idx = uint(q.y) * uint(ssh.misc.w) + uint(q.x);
+        // The record covers the whole target, and the viewport lies inside the target.
+        if (q.x < ssh.misc.w && float(q.y) < ssh.viewport.y + ssh.viewport.w)
+        {
+            const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
+            float shareSun = clamp(dot(sun, kLuma) / max(dot(light, kLuma), 1e-4), 0.0, 1.0);
+            uint rec = (packHalf2x16(vec2(ssh_z, 0.0)) << 16) | (uint(visAll * 255.0 + 0.5) << 8)
+                       | uint(shareSun * 255.0 + 0.5);
+            atomicMin(ssh_rec[idx], rec);
+        }
+    }
+}
+#endif
+#endif
+)glsl";
 
 // ShadowLightShader exterior first pass, pixel stage (package 013, ps_2_x). One source for the family; the defines
 // select the permutation as the original HLSL did. Inputs, all from the original vertex shaders:
@@ -80,7 +251,11 @@ vec3 sls_fog(vec3 p, vec3 q) {
     return Toggles.y > 0.0 ? fogged : lit;
 }
 
+
 vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility();
+#endif
 #ifdef FADE_NOISE
     if (-(t7.x + -0.1) < 0.0) d3d_killed = true;
     float noise = texture(s6, t0.xy * 20.0).x;
@@ -99,6 +274,12 @@ vec4 repl_main() {
 #endif
 #ifdef SUN_SCALE
     sun *= SUN_SCALE;
+#endif
+#ifdef SUN_SHADOWS
+    sun *= sunVis;
+#ifdef SPECULAR
+    specular *= sunVis;
+#endif
 #endif
 #ifdef SHADOW_MAP
     vec3 shadow = texture(s7, t7.zw).x * (texture(s6, t7.xy).rgb - 1.0) + 1.0;
@@ -134,7 +315,127 @@ vec4 repl_main() {
     vec3 color = sls_fog(light, albedo);
 #endif
 #endif
+#ifdef SUN_SHADOWS
+    color *= ssh_tint;
+#endif
+#ifdef SUN_RECORD
+#ifdef FADE_NOISE
+    bool sshKilled = d3d_killed;
+#else
+    bool sshKilled = false;
+#endif
+    float visAll = sunVis;
+#ifdef SHADOW_MAP
+    visAll *= clamp(dot(shadow, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+#endif
+    ssh_record(sun, light, visAll, sshKilled);
+#endif
     return vec4(color, base.a * AmbientColor.a);
+}
+)glsl";
+
+// Terrain, land.p (package 010, ps_2_b): the first pass and the alpha-blended texture layers. Inputs, from the land
+// vertex shaders: t0.xy base map coordinates, t1.xy normal map coordinates, t2 vertex colour (rgb; LANDLO: a = alpha),
+// t3.xyz the sun direction in tangent space (packed to 0..1 unless LIGHT_UNPACKED), t4 the canopy shadow map (xy)
+// and its mask (zw) coordinates (PROJ_SHADOW), v0 and v1 the layer weights (LANDALPHA). Constants: c1 AmbientColor,
+// c2 PSLightColor (sun), c3 and c4 pick this layer's weight out of v0 and v1 (LANDALPHA). Samplers: s0 BaseMap, s1
+// NormalMap, s2 ShadowMap and s3 ShadowMaskMap (PROJ_SHADOW), s2 a noise map (LANDLO). c0_def is the original's
+// defined constant, kept from its translation (its components differ per permutation). Defines:
+//   PROJ_SHADOW    the sun is scaled by mask * (shadow - 1) + 1
+//   LANDALPHA      alpha is the layer weight dot(c3, v0) + dot(c4, v1)
+//   LANDLO         the colour is scaled by a noise map at 20x (0.5 + 0.5 noise); alpha is t2.a
+//   LIGHT_UNPACKED t3 is the light direction as is
+//   ALPHA          the constant alpha (one component of c0_def)
+// The expression shape follows each translation (the multiply-add grouping and operand order), and the sun's term
+// is the one variable `sun`, the hook for later lighting.
+const char kLandPS[] = R"glsl(
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility();
+#endif
+    vec4 nmap = texture(s1, t1.xy);
+    vec4 base = texture(s0, t0.xy);
+    vec3 nb = nmap.xyz + c0_def.xxx;
+    vec3 n2 = nb + nb;
+    vec3 n = n2 * vec3(min(inversesqrt(dot(n2, n2)), FLT_MAX));
+#ifdef LIGHT_UNPACKED
+    float ndl = clamp(dot(n, t3.xyz), 0.0, 1.0);
+#else
+    vec3 lb = t3.xyz + c0_def.xxx;
+    vec3 l = lb + lb;
+    float ndl = clamp(dot(n, l), 0.0, 1.0);
+#endif
+    vec3 sun = vec3(ndl) * psc.c[2].xyz;
+#ifdef SUN_SHADOWS
+    sun *= sunVis;
+#endif
+#ifdef PROJ_SHADOW
+    vec4 smask = texture(s3, vec2(t4.z, t4.w));
+    vec4 smap = texture(s2, t4.xy);
+    vec3 shadow = smask.xxx * (smap.xyz + c0_def.yyy) + c0_def.zzz;
+    sun = sun * shadow;
+#endif
+    vec3 light = sun + psc.c[1].xyz;
+    vec3 albedo = base.xyz * t2.xyz;
+    vec3 color = light * albedo;
+#ifdef LANDLO
+    vec4 noise = texture(s2, t0.xy * c0_def.yy);
+    float lo = noise.x * c0_def.z + c0_def.z;
+    color = color * vec3(lo);
+    float alpha = t2.w;
+#elif defined(LANDALPHA)
+    float alpha = dot(psc.c[3], v0) + dot(psc.c[4], v1);
+#else
+    float alpha = ALPHA;
+#endif
+#ifdef SUN_SHADOWS
+    color *= ssh_tint;
+#endif
+#ifdef SUN_RECORD
+    float visAll = sunVis;
+#ifdef PROJ_SHADOW
+    visAll *= clamp(dot(shadow, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+#endif
+    ssh_record(sun, light, visAll, false);
+#endif
+    return vec4(color, alpha);
+}
+)glsl";
+
+// Terrain point lights, landlighting.p (package 010, ps_2_b): an additive pass with three point lights and no sun.
+// Inputs: t0.xy base and normal map coordinates, t1 vertex colour, t2, t3 and t4 the vectors to the three lights
+// (xyz, tangent space) with the light's radius in w, v0 and v1 the layer weights (LANDALPHA). Constants: c2, c3 and
+// c4 the lights' colours (for t2, t3 and t4); c1 and c6 pick the layer weight (LANDALPHA). Defines:
+//   LANDALPHA  alpha is dot(c1, v0) + dot(c6, v1)
+//   ALPHA      the constant alpha
+const char kLandLightingPS[] = R"glsl(
+// One light: (1 - saturate(distance / radius)) * saturate(dot(n, direction)), in the originals' shape.
+float ll_light(vec4 t, vec3 n) {
+    float d2 = dot(t.xyz, t.xyz);
+    float rs = min(inversesqrt(abs(d2)), FLT_MAX);
+    vec3 dir = vec3(rs) * t.xyz;
+    float len = min(1.0 / rs, FLT_MAX);
+    float att = -clamp(len * min(1.0 / t.w, FLT_MAX), 0.0, 1.0) + c0_def.y;
+    return att * clamp(dot(n, dir), 0.0, 1.0);
+}
+
+vec4 repl_main() {
+    vec4 nmap = texture(s1, t0.xy);
+    vec4 base = texture(s0, t0.xy);
+    vec3 nb = nmap.xyz + c0_def.xxx;
+    vec3 n2 = nb + nb;
+    vec3 n = n2 * vec3(min(inversesqrt(dot(n2, n2)), FLT_MAX));
+    vec3 light = vec3(ll_light(t3, n)) * psc.c[3].xyz;
+    light = vec3(ll_light(t2, n)) * psc.c[2].xyz + light;
+    light = vec3(ll_light(t4, n)) * psc.c[4].xyz + light;
+    vec3 albedo = base.xyz * t1.xyz;
+    vec3 color = light * albedo;
+#ifdef LANDALPHA
+    float alpha = dot(psc.c[1], v0) + dot(psc.c[6], v1);
+#else
+    float alpha = ALPHA;
+#endif
+    return vec4(color, alpha);
 }
 )glsl";
 
@@ -146,11 +447,23 @@ const ReplacementEntry kEntries[] = {
     {0x4e18460f8526df27ull, true, kReplaceSLS, "SLS2006.pso", "SUN_SCALE=0.85", 0x03, 8},
     {0xa1743b488e3b5c9eull, true, kReplaceSLS, "SLS2012.pso", "SHADOW_MAP POINT_LIGHT", 0xE3, 8},
     {0xd4e10c7441c338b0ull, true, kReplaceSLS, "SLS2018.pso", "SHADOW_MAP SPECULAR", 0xC3, 8},
+    // Terrain (package 010 hashes; the 002-009 packages hold other bytecode for the same entries). The permutations that
+    // drew in the survey (extend-replacement-shaders design); SI, the ambient-free
+    // land passes and the specular and shadowed landlighting passes never drew, so they keep their translations.
+    {0xd68cb3e6a2e887afull, true, kReplaceLand, "SLS2048.pso", "PROJ_SHADOW ALPHA=c0_def.z", 0x0F, 3, kLandPS},
+    {0x938efae6b3250190ull, true, kReplaceLand, "SLS2049.pso", "PROJ_SHADOW LANDALPHA", 0x0F, 5, kLandPS},
+    {0xe4b3988129d509b9ull, true, kReplaceLand, "SLS2066.pso", "ALPHA=c0_def.y", 0x03, 3, kLandPS},
+    {0x7ed80b9a1aa98530ull, true, kReplaceLand, "SLS2067.pso", "LANDALPHA", 0x03, 5, kLandPS},
+    {0xcd8c6ebe1c7d28f4ull, true, kReplaceLand, "SLS2068.pso", "LANDLO LIGHT_UNPACKED", 0x07, 3, kLandPS},
+    {0x010c941bc548049bull, true, kReplaceLand, "SLS2050.pso", "ALPHA=c0_def.y", 0x03, 5, kLandLightingPS},
+    {0xe7b0a9f118d02ca4ull, true, kReplaceLand, "SLS2053.pso", "LANDALPHA", 0x03, 7, kLandLightingPS},
 };
 
-const char* SourceOf(uint8_t uiClass)
+const char* SourceOf(const ReplacementEntry* e)
 {
-    return uiClass == kReplaceSLS ? kSlsExteriorPS : nullptr;
+    if (e->pSource)
+        return e->pSource;
+    return e->uiClass == kReplaceSLS ? kSlsExteriorPS : nullptr;
 }
 
 const ReplacementEntry* Find(uint64_t uiCode, bool bPixel)
@@ -178,7 +491,8 @@ struct ReplCounters { uint maxBits; uint pixels; uint over[4]; };
 layout(set = 0, binding = 48, std430) buffer ReplCompare { ReplCounters e[]; } rcmp;
 void repl_compare(vec4 a, vec4 b) {
     if (gl_HelperInvocation) return;
-    vec4 d = abs(b - a);
+    // The slot after the entries holds the negative control's offset (comparison mode 2), else 0.
+    vec4 d = abs((b + uintBitsToFloat(rcmp.e[REPL_COUNT].maxBits)) - a);
     float m = max(max(d.r, d.g), max(d.b, d.a));
     if (isnan(m) || isinf(m)) m = 1.0e30;
     atomicAdd(rcmp.e[REPL_INDEX].pixels, 1u);
@@ -197,7 +511,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     const ReplacementEntry* e = Find(m.codeHash, m.pixel);
     if (!e)
         return;
-    const char* pSource = SourceOf(e->uiClass);
+    const char* pSource = SourceOf(e);
     size_t uiMain = kGlsl.find("\nvoid shader_main() {");
     size_t uiEntry = kGlsl.find("\nvoid main() {");
     char acWhy[160] = "";
@@ -237,7 +551,14 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         }
         p += n + (q ? 1 : 0);
     }
+    // Exterior lighting and the terrain's first pass receive the sun shadow cascades where the backend can bind them;
+    // landlighting has no sun term.
+    bool bSunShadow = (e->uiClass == kReplaceSLS || pSource == kLandPS) && m_bSunShadowsReady;
+    if (bSunShadow)
+        kDefines += m_bSunRecord ? "#define SUN_SHADOWS\n#define SUN_RECORD\n" : "#define SUN_SHADOWS\n";
     std::string kHead = kGlsl.substr(0, uiVersionEnd) + kDefines + kGlsl.substr(uiVersionEnd, uiMain - uiVersionEnd);
+    if (bSunShadow)
+        kHead += kSunShadowPS;
     std::string kEntry = kGlsl.substr(uiEntry);
     std::string kRepl = kHead + pSource + "\nvoid shader_main() {\n    oC0 = repl_main();\n}\n" + kEntry;
 
@@ -249,6 +570,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         r->ownerTryAddRef = m.ownerTryAddRef;
         r->codeHash = m.codeHash;
         r->replClass = e->uiClass;
+        r->sunShadow = bSunShadow;
         return r;
     };
     char acName[64];
@@ -272,7 +594,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     {
         std::string kCmpEntry = kEntry;
         kCmpEntry.insert(uiCall + kCall.size(), "    repl_compare(oC0, repl_main());\n");
-        std::string kIndex = "#define REPL_INDEX " + std::to_string(e - kEntries) + "\n";
+        std::string kIndex = "#define REPL_INDEX " + std::to_string(e - kEntries) + "\n#define REPL_COUNT " +
+                             std::to_string(kNumEntries) + "\n";
         std::string kCmp = kHead + kIndex + kCompareBlock + pSource + kGlsl.substr(uiMain, uiEntry - uiMain) + kCmpEntry;
         snprintf(acName, sizeof(acName), "ps_%016llx_cmp", (unsigned long long)m.codeHash);
         c = NewModule();
@@ -303,12 +626,15 @@ void VulkanDevice::PushCompareBuffer(VkCommandBuffer hCmd)
     GpuBuffer& b = m_akCompareBuf[m_uiFrame];
     if (!b.buffer)
     {
-        if (!CreateBuffer(sizeof(CompareCounters) * kNumEntries, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, b) ||
+        if (!CreateBuffer(sizeof(CompareCounters) * (kNumEntries + 1), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, b) ||
             !b.mapped)
             return;
-        memset(b.mapped, 0, sizeof(CompareCounters) * kNumEntries);
+        memset(b.mapped, 0, sizeof(CompareCounters) * (kNumEntries + 1));
     }
-    VkDescriptorBufferInfo kInfo = {b.buffer, 0, sizeof(CompareCounters) * kNumEntries};
+    // Negative control (mode 2): every replacement output is offset by 1/512 before the comparison.
+    float fOffset = m_iReplCompare == 2 ? 1.0f / 512.0f : 0.0f;
+    memcpy(&((CompareCounters*)b.mapped)[kNumEntries].uiMaxBits, &fOffset, 4);
+    VkDescriptorBufferInfo kInfo = {b.buffer, 0, sizeof(CompareCounters) * (kNumEntries + 1)};
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstBinding = kBindingCompare;
     w.descriptorCount = 1;
@@ -346,6 +672,7 @@ void VulkanDevice::CompareFrameEnd()
     memset(k.auiOver, 0, sizeof(k.auiOver));
     uint32_t uiMax = 0;
     bool bLog = ++s_uiFrames % 300 == 0;
+    uint64_t auiClass[kReplaceClassCount] = {};
     for (uint32_t i = 0; i < kNumEntries; i++)
     {
         const CompareCounters& c = s_akFrame[i];
@@ -353,6 +680,8 @@ void VulkanDevice::CompareFrameEnd()
         for (int j = 0; j < 4; j++)
             k.auiOver[j] += c.auiOver[j];
         uiMax = std::max(uiMax, c.uiMaxBits);
+        if (kEntries[i].uiClass >= 1 && kEntries[i].uiClass <= kReplaceClassCount)
+            auiClass[kEntries[i].uiClass - 1] += c.uiPixels;
         if (bLog && c.uiPixels)
         {
             float f;
@@ -362,12 +691,21 @@ void VulkanDevice::CompareFrameEnd()
         }
     }
     memcpy(&k.fMaxDiff, &uiMax, 4);
+    double fScreen = (double)m_kSwapExtent.width * m_kSwapExtent.height;
+    for (uint32_t i = 0; i < kReplaceClassCount; i++)
+        k.afShaded[i] = fScreen > 0 ? (float)(auiClass[i] / fScreen) : 0.0f;
+    if (bLog)
+        Log("Vulkan: replacement coverage: SLS %.3f, terrain %.3f shaded pixels per screen pixel (%ux%u)",
+            k.afShaded[kReplaceSLS - 1], k.afShaded[kReplaceLand - 1], m_kSwapExtent.width, m_kSwapExtent.height);
     memset(s_akFrame, 0, sizeof(s_akFrame));
     s_bAny = false;
 }
 
 void VulkanDevice::W_SetReplacementShaders(uint32_t uiMask, int iCompare)
 {
+    if (uiMask != m_uiReplMask || iCompare != m_iReplCompare)
+        Log("Vulkan: replacement mask 0x%X, comparison %d from frame %llu", uiMask, iCompare,
+            (unsigned long long)m_uiPresents);
     m_uiReplMask = uiMask;
     m_iReplCompare = m_bFragmentAtomics ? iCompare : 0;
     g_kReplacementStatus.uiRegistered = kNumEntries;
@@ -380,6 +718,27 @@ void VulkanDevice::W_SetReplacementShaders(uint32_t uiMask, int iCompare)
 void VulkanDevice::SetReplacementShaders(uint32_t uiMask, int iCompare)
 {
     Emit([this, uiMask, iCompare]() { W_SetReplacementShaders(uiMask, iCompare); });
+}
+
+void VulkanDevice::SetShaderUsageLog(bool bOn)
+{
+    Emit([this, bOn]() { m_bShaderUsage = bOn; });
+}
+
+// At exit: one line per original pixel shader that drew, most draws first. The hash is the FNV-1a of the bytecode, as
+// in the registry; toolchain/tools/shader_names.py maps it to its package entry (SLS2xxx.pso).
+void VulkanDevice::LogShaderUsage()
+{
+    if (m_kShaderUsage.empty())
+        return;
+    std::vector<std::pair<uint64_t, ShaderUsage>> v(m_kShaderUsage.begin(), m_kShaderUsage.end());
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.draws > b.second.draws; });
+    Log("Shader usage: %zu pixel shaders over %llu frames", v.size(), (unsigned long long)m_uiPresents);
+    for (const auto& e : v)
+        Log("Shader usage: ps %016llx draws %llu frames %llu replaced %llu class %u", (unsigned long long)e.first,
+            (unsigned long long)e.second.draws, (unsigned long long)e.second.frames,
+            (unsigned long long)e.second.replacedDraws, (unsigned)e.second.replClass);
+    m_kShaderUsage.clear();
 }
 
 void VulkanDevice::DestroyReplacements()

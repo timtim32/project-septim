@@ -30,7 +30,8 @@ context: |
   Next, following the rendering research (docs/rendering-research/, section 13):
   add-frame-params-and-depth-pyramid (FrameParams + depth pyramid, shared by all later effects),
   improve-ambient-occlusion (GTAO at half resolution), add-contact-shadows, add-height-fog,
-  add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows, add-sky-ambient,
+  add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows (its exterior actor-shadow
+  switch-off waits for extend-replacement-shaders, the terrain replacement class), add-sky-ambient,
   add-volumetric-lighting (froxel volume, needs the sun cascades), add-sun-shafts (cheap option for lower presets), then later add-screen-space-reflections, add-depth-of-field, add-motion-blur.
   Post stage order: AA, motion blur, depth of field, grading, sharpening, lens effects.
 
@@ -45,3 +46,5 @@ rules:
     - State the visual goal and how to verify it in game (where to stand, what to compare).
   tasks:
     - End with build, an in-game check on the ultrawide window, and README/setting docs.
+    - Verify with one short smoke run at City Isle (Save 9, 60 fps cap, settings switched by harness console
+      commands within the run); no multi-scene benchmark suites per change (measure-render-costs does that).

@@ -432,6 +432,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         kP2.pNext = &kPush;
         vkGetPhysicalDeviceProperties2(m_hPhysical, &kP2);
         const VkPhysicalDeviceLimits& l = kP2.properties.limits;
+        m_uiMaxPushDescriptors = kPush.maxPushDescriptors;
         if (kPush.maxPushDescriptors < 20 || l.maxBoundDescriptorSets < 2 || l.maxDescriptorSetUniformBuffersDynamic < 4 ||
             l.maxPerStageDescriptorSamplers < 16 || l.maxVertexInputBindings < 17 || l.maxVertexInputAttributes < 16 ||
             l.maxColorAttachments < kMaxRenderTargets || l.maxClipDistances < 6)
