@@ -165,7 +165,7 @@ struct CsPushConstants
     int aiWave[4];       // Bend's WaveOffset, debug mode (1 edge mask, 2 wave index), 0
     int aiBounds[4];     // world viewport, inclusive: lo x, y, hi x, y
     float afPrm[4];      // surface thickness, bilinear threshold, shadow contrast, strength
-    float afProj[4];     // P22, P32, 0, 0
+    float afProj[4];     // P22, P32, strength setting (record pixels), sun shadow record stride (bits; 0: none)
     float afView[4];     // full pixel centre -> view x, y per unit depth: (x, y) * view.xy + view.zw
     float afSun[4];      // toward the sun in view space, 0
 };
@@ -275,6 +275,10 @@ static const char kCsMarch[] =
 // (surfaces turned away or grazed get little sunlight to take away). The sky stays exactly 1.
 static const char kCsComposite[] =
     "layout(location = 0) out vec4 outColor;\n"
+    // The sun shadow receivers' record (VkSunShadows.cpp): on their pixels the term takes only the sun the cascades
+    // left (the darker of the two wins, so a contact shadow inside a cascade shadow adds nothing) and the light's
+    // exact sun share replaces the estimate.
+    "layout(set = 0, binding = 3, std430) readonly buffer SunRecord { uint rec[]; };\n"
     "float ViewZ(float d) { return pc.proj.y / (d - pc.proj.x); }\n"
     "vec3 ViewPos(ivec2 p) {\n"
     "    float z = ViewZ(texelFetch(uDepth, p, 0).r);\n"
@@ -306,6 +310,16 @@ static const char kCsComposite[] =
     "            if (dot(N, P) > 0.0) N = -N;\n"
     "            float facing = smoothstep(0.1, 0.35, dot(N, pc.sun.xyz));\n"
     "            m = 1.0 - pc.prm.w * facing * (1.0 - s);\n"
+    "            uint stride = floatBitsToUint(pc.proj.w);\n"
+    "            uint idx = uint(p.y) * stride + uint(p.x);\n"
+    "            if (stride > 0u) {\n"
+    "                uint r = rec[idx];\n"
+    "                float zr = unpackHalf2x16(r >> 16).x;\n"
+    "                if (r != 0xFFFFFFFFu && abs(zr - z0) <= 0.004 * z0) {\n"
+    "                    float vis = float((r >> 8) & 255u) / 255.0, share = float(r & 255u) / 255.0;\n"
+    "                    m = 1.0 - pc.proj.z * share * max(0.0, 1.0 - s / max(vis, 1e-3));\n"
+    "                }\n"
+    "            }\n"
     "        }\n"
     "    }\n"
     "    outColor = vec4(m, m, m, 1.0);\n"
@@ -343,14 +357,15 @@ bool VulkanDevice::EnsureContactShadowPass()
     if (!m_hCsSetLayout)
     {
         const VkShaderStageFlags eBoth = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutBinding akBind[3] = {
+        VkDescriptorSetLayoutBinding akBind[4] = {
             {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
             {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0},
             {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
+            {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
         };
         VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        kSet.bindingCount = 3;
+        kSet.bindingCount = 4;
         kSet.pBindings = akBind;
         if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hCsSetLayout) != VK_SUCCESS)
             return false;
@@ -530,6 +545,14 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
     const float P00 = f.afProj[0], P11 = f.afProj[5], P20 = f.afProj[8], P21 = f.afProj[9];
     kPC.afProj[0] = f.afProj[10];
     kPC.afProj[1] = f.afProj[14];
+    // The sun shadow receivers' record, when they wrote it this frame and it covers the target.
+    bool bRecord = m_bSunRecord && m_kSunRecord.buffer && m_uiSunRecordPresent == m_uiPresents &&
+                   m_uiSunRecordW >= w && m_uiSunRecordH >= h && !k.bDebug;
+    uint32_t uiStride = bRecord ? m_uiSunRecordW : 0;
+    kPC.afProj[2] = k.fSetting;
+    memcpy(&kPC.afProj[3], &uiStride, sizeof(uiStride));
+    if (!m_kSunRecord.buffer && m_bSunRecord)
+        EnsureSunRecord(1, 1);
     // ndc = ((p - v.xy) / v.zw * 2 - 1) with y flipped; view = (ndc - P2x) / Pxx, per unit depth
     kPC.afView[0] = 2.0f / ((float)iVW * P00);
     kPC.afView[1] = -2.0f / ((float)iVH * P11);
@@ -582,7 +605,7 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
         VkDescriptorImageInfo akImg[3] = {{m_hCsSampler, kDepth.sampledView, SampledLayout(kDepth)},
                                           {VK_NULL_HANDLE, m_kCsImage.sampledView, VK_IMAGE_LAYOUT_GENERAL},
                                           {m_hCsSampler, m_kCsImage.sampledView, VK_IMAGE_LAYOUT_GENERAL}};
-        VkWriteDescriptorSet akWrites[2];
+        VkWriteDescriptorSet akWrites[3];
         for (uint32_t i = 0; i < 2; i++)
         {
             uint32_t b = i == 0 ? 0 : (bCompute ? 1 : 2);
@@ -593,7 +616,18 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
             wr.descriptorType = b == 1 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             wr.pImageInfo = &akImg[b];
         }
-        vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hCsPipeLayout, 0, 2, akWrites);
+        uint32_t n = 2;
+        VkDescriptorBufferInfo kRec = {m_kSunRecord.buffer, 0, VK_WHOLE_SIZE};
+        if (!bCompute && m_kSunRecord.buffer)
+        {
+            VkWriteDescriptorSet& wr = akWrites[n++];
+            wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            wr.dstBinding = 3;
+            wr.descriptorCount = 1;
+            wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            wr.pBufferInfo = &kRec;
+        }
+        vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hCsPipeLayout, 0, n, akWrites);
     };
 
     // The dispatches write disjoint pixels: no barrier between them (bend_sss_cpu.h).
@@ -616,9 +650,15 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
     kDone.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                          VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     kDone.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    // The receivers' record writes (fragment atomics in the world draw) visible to the composite.
+    VkMemoryBarrier2 akDone[2] = {kDone, {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2}};
+    akDone[1].srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    akDone[1].srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    akDone[1].dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    akDone[1].dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     VkDependencyInfo kDoneDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    kDoneDep.memoryBarrierCount = 1;
-    kDoneDep.pMemoryBarriers = &kDone;
+    kDoneDep.memoryBarrierCount = 2;
+    kDoneDep.pMemoryBarriers = akDone;
     vkCmdPipelineBarrier2(hCmd, &kDoneDep);
 
     Transition(hCmd, kColor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);

@@ -341,6 +341,10 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 0x004073D0 XB1.2.1 0x82118DB0 PC1.2 0x004073A0 PC1.1 0x00406220 PC1.0 0x00406350 XB1.0 ?.
     static void __fastcall DrawWorld_UpdateOffscreenBuffers(void* pass);
+#ifdef TES4_PTR64
+    // Renders the sun shadow cascades before the world (Main.cpp, sun shadows).
+    static void RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera);
+#endif
 };
 
 extern NiPointer<NiNode> spcameraPath;

@@ -147,9 +147,25 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
   the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
   the originals (debug overlay: Replacement shaders)
+- [Display] bReplaceLand=1: the same for the terrain (land.p first pass and texture layers, landlighting.p point-light
+  passes); exact like bReplaceSLS, and the base for sun shadows on the ground. 0 draws the originals
 - [Display] iReplaceCompare=0: 1 runs every replaced shader next to its original on the same pixels and shows the
   original; the overlay and the log (every 300 frames, per permutation) report how many pixels differ and by how
-  much. Needs fragment atomics; a debugging aid that costs GPU time
+  much, and per class how many pixels it shaded per screen pixel. 2 is the negative control: every replacement is
+  offset by 1/512 before the comparison, so the counters must report 0.001953. Needs fragment atomics; a debugging
+  aid that costs GPU time
+- [Display] bShaderUsageLog=0: 1 counts draws per original pixel shader over the run and writes them to RHI.log at
+  quit ("Shader usage" lines); `toolchain/tools/shader_names.py <Data/Shaders> RHI.log` names them (SLS2xxx.pso)
+- [Display] iSunShadowQuality=0: cascaded sun shadows in daytime exteriors, 0 off, 1 medium (2 cascades, 1024),
+  2 high (3 cascades, 2048), 3 ultra (4 cascades, 2048, contact-hardening soft shadows near the camera) (Video menu:
+  Sun Shadows). They darken only the sun's light on replaced objects and the terrain, so they need bReplaceSLS and
+  bReplaceLand; while they are drawn, the original actor shadows and the trees' canopy mask are off in exteriors
+  (actors cast into the cascades). 0, interiors and night keep the original shadows
+- [Display] iSunShadowDistance=8000: how far the sun shadows reach, in world units (2000-30000; Video menu: Sun Shadow
+  Range)
+- [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Sun
+  Shadow Softness)
+- [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
   keeps running (Video menu: Post AA)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA

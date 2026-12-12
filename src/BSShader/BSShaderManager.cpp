@@ -2635,6 +2635,9 @@ bool g_bShaderRendering;
 
 // GLOBAL PC1.2.1 0x00B42E97 XB1.2.1 0x82A873F3 PC1.2 0x00B9E9D7 PC1.1 0x00B68E55 PC1.0 0x00B4F19D XB1.0 ?. Name src: OR PDB
 bool BSShaderManager::bOcclusionQuery;
+#ifdef TES4_PTR64
+bool BSShaderManager::bSunShadowPass;
+#endif
 // GLOBAL PC1.2.1 0x00B42EA5 XB1.2.1 ? PC1.2 0x00B9E9E5 PC1.1 0x00B68E64 PC1.0 0x00B4F1AC XB1.0 ?. Name src: OR PDB
 bool BSShaderManager::b30Shaders;
 // GLOBAL PC1.2.1 0x00B42EA6 XB1.2.1 ? PC1.2 0x00B9E9E6 PC1.1 0x00B68E65 PC1.0 0x00B4F1AD XB1.0 ?. Name src: FNV PDB

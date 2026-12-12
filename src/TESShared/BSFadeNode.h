@@ -23,6 +23,11 @@ class BSFadeNode : public NiNode
 protected:
     // GLOBAL PC1.2.1 0x00B0727C XB1.2.1 ? PC1.2 0x00B0727C PC1.1 0x00AC892B PC1.0 0x00AB332B XB1.0 ?. Name src: OR PDB
     static bool bFadeEnabled;
+#ifdef TES4_PTR64
+    // Sun shadow cascades (Main::RenderSunShadows): with fading off, nodes the world camera at this position has faded
+    // out are skipped, so objects that are not drawn cast no shadow; the others draw whole. Null otherwise.
+    static const NiCamera* pShadowViewCamera;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

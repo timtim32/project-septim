@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/Main.cpp).
+#include <chrono>
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkAvoidBox.h"
 #include "BSHavok/bhkBlendController.h"
@@ -3085,7 +3086,17 @@ SettingT<INISettingCollection> iHeightFogBase("iHeightFogBase:Display", 0);     
 // 0 draws the translated originals. iReplaceCompare 1 draws the replaced shaders through a module that runs both and
 // counts where they differ (shown in the overlay) while showing the original. In the debug overlay and Oblivion.ini.
 SettingT<INISettingCollection> bReplaceSLS("bReplaceSLS:Display", true);           // SLS2xxx exterior first pass
+SettingT<INISettingCollection> bReplaceLand("bReplaceLand:Display", true);         // terrain (land.p, landlighting.p)
 SettingT<INISettingCollection> iReplaceCompare("iReplaceCompare:Display", 0);
+// Survey: draws per original pixel shader over the run, written to RHI.log at exit.
+SettingT<INISettingCollection> bShaderUsageLog("bShaderUsageLog:Display", false);
+// Sun shadows: cascaded depth maps from the sun rendered by the engine (RenderSunShadows below), sampled by the
+// replacement SLS shaders for the sun's term only (RHI/Vulkan/VkSunShadows.cpp); daytime exteriors. In the debug
+// overlay and Oblivion.ini.
+SettingT<INISettingCollection> iSunShadowQuality("iSunShadowQuality:Display", 0);      // 0 off, 1 medium, 2 high, 3 ultra
+SettingT<INISettingCollection> iSunShadowDistance("iSunShadowDistance:Display", 8000); // world units
+SettingT<INISettingCollection> iSunShadowSoftness("iSunShadowSoftness:Display", 100);  // percent of one texel's filter
+SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);          // 1 tint by cascade, 2 map 0
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
 SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
@@ -3705,6 +3716,7 @@ static void ApplyContactShadows(NiD3DRenderer* apRenderer)
     }
     rhi::ContactShadowParams kParams;
     kParams.fStrength = Clamp(iContactShadowStrength.uValue.i, 0, 100) / 100.0f * fShare;
+    kParams.fSetting = Clamp(iContactShadowStrength.uValue.i, 0, 100) / 100.0f * fDay;
     kParams.iLength = Clamp(iContactShadowLength.uValue.i, 16, 124);
     kParams.fThickness = Clamp(iContactShadowThickness.uValue.i, 1, 50) * 0.001f;
     kParams.bDebug = bContactShadowDebug.uValue.b;
@@ -3924,7 +3936,7 @@ static void DrawDebugViews()
 #ifdef TES4_PTR64
 static const char* ReplacementStatusText()
 {
-    static char s_ac[200];
+    static char s_ac[256];
     const rhi::ReplacementStatus& k = rhi::g_kReplacementStatus;
     int n = snprintf(s_ac, sizeof(s_ac), "%u registered, %u built, %u kept original", k.uiRegistered, k.uiBuilt,
                      k.uiFailed);
@@ -3932,6 +3944,12 @@ static const char* ReplacementStatusText()
         snprintf(s_ac + n, sizeof(s_ac) - n, "\n%llu px, max diff %.6f, >1/4096 %.3f%%, >1/1024 %.3f%%, >1/256 %.3f%%",
                  (unsigned long long)k.uiPixels, k.fMaxDiff, k.auiOver[0] * 100.0 / k.uiPixels,
                  k.auiOver[1] * 100.0 / k.uiPixels, k.auiOver[2] * 100.0 / k.uiPixels);
+    if (iReplaceCompare.uValue.i && k.uiPixels)
+    {
+        n = (int)strlen(s_ac);
+        snprintf(s_ac + n, sizeof(s_ac) - n, "\nshaded per screen pixel: SLS %.2f, terrain %.2f",
+                 k.afShaded[rhi::kReplaceSLS - 1], k.afShaded[rhi::kReplaceLand - 1]);
+    }
     return s_ac;
 }
 
@@ -3943,23 +3961,510 @@ static void SetReplacementShaders()
     {
         s_bRegistered = true;
         static const char kSection[] = "Replacement shaders";
-        static const char* const kapCompare[] = {"Off", "Count differences"};
+        static const char* const kapCompare[] = {"Off", "Count differences", "Negative control (1/512)"};
         overlay::AddBool(kSection, "SLS exterior lighting", &bReplaceSLS.uValue.b);
-        overlay::AddChoice(kSection, "Comparison", &iReplaceCompare.uValue.i, kapCompare, 2);
+        overlay::AddBool(kSection, "Terrain", &bReplaceLand.uValue.b);
+        overlay::AddChoice(kSection, "Comparison", &iReplaceCompare.uValue.i, kapCompare, 3);
         overlay::AddText(kSection, ReplacementStatusText);
     }
     if (!rhi::g_pActiveDevice)
         return;
-    uint32_t uiMask = bReplaceSLS.uValue.b ? 1u << (rhi::kReplaceSLS - 1) : 0;
+    uint32_t uiMask = (bReplaceSLS.uValue.b ? 1u << (rhi::kReplaceSLS - 1) : 0) |
+                      (bReplaceLand.uValue.b ? 1u << (rhi::kReplaceLand - 1) : 0);
     static uint32_t s_uiLogged = ~0u;
-    if (uiMask != s_uiLogged)
+    static int s_iLoggedCompare = -1;
+    if (uiMask != s_uiLogged || iReplaceCompare.uValue.i != s_iLoggedCompare)
     {
         rhi::Log("Replacement shaders: class mask 0x%X, comparison %d", uiMask, iReplaceCompare.uValue.i);
         s_uiLogged = uiMask;
+        s_iLoggedCompare = iReplaceCompare.uValue.i;
     }
     rhi::g_pActiveDevice->SetReplacementShaders(uiMask, iReplaceCompare.uValue.i);
+    static int s_iUsage = -1;
+    if (s_iUsage != (int)bShaderUsageLog.uValue.b)
+    {
+        s_iUsage = bShaderUsageLog.uValue.b;
+        rhi::g_pActiveDevice->SetShaderUsageLog(bShaderUsageLog.uValue.b);
+    }
 }
 #endif
+
+// ---- sun shadows ----------------------------------------------------------------------------------------------------
+//
+// Cascades are orthographic depth maps rendered from the sun with the engine's own culling and depth-only passes
+// (render mode 5, the pass lists the actor shadows use), into R32F render targets with their own depth buffers. Only
+// the depth buffers are read: the receivers compare against the hardware depth, which is linear in an orthographic
+// projection (the colour the depth shaders write divides by a radius that does not follow object scale).
+//
+// Fitting: each cascade covers a slice of the view frustum by the slice's bounding sphere, so its size does not change
+// as the camera turns; the light camera's position is snapped to whole texels across the light, so the map does not
+// crawl as the camera moves. Light camera axes: x = the light's travel, y and z perpendicular to it, built from the
+// world y axis (never parallel to an east-west sun).
+
+extern UInt32 g_uiAccumObjectCount;
+
+namespace
+{
+struct SunCascade
+{
+    NiPointer<BSRenderedTexture> spTarget;
+    rhi::Surface* pDepth = nullptr;
+    UInt32 uiSize = 0;
+    double adPos[3] = {};          // the light camera's absolute world position at its last render
+    float afView[16] = {}, afProj[16] = {};  // its D3D view (rotation only: rendering is camera-relative) and projection
+    float fRadius = 0.0f, fTexel = 0.0f, fRange = 0.0f, fSplitFar = 0.0f;
+    UInt32 uiCasters = 0;
+    float fMs = 0.0f;               // this frame's cull and submit time (0 when the cascade was not redrawn)
+    // Caching (cascades 2 and 3): the map stays valid while the light direction is the one it was drawn with and the
+    // camera stays within its margin.
+    bool bValid = false;
+    double adCenter[3] = {};        // the sphere's centre at the last render
+    float afLight[3] = {};          // the light direction it was drawn with
+    UInt32 uiRedraws = 0;           // since the last log line
+    float fMsSum = 0.0f;
+};
+SunCascade s_akSunCascade[rhi::kMaxSunCascades];
+// Sun steps: the direction the cascades use stays put until the sun has turned kSunStepDeg from it, then slides to the
+// new direction over kSunSlideSec; jumps over kSunSnapDeg (waiting, sleeping, fast travel) snap.
+const float kSunStepDeg = 0.5f, kSunSlideSec = 0.3f, kSunSnapDeg = 5.0f;
+bool s_bSunStepValid = false;
+NiPoint3 s_kSunFrom, s_kSunStep;
+float s_fSunSlide = 1.0f;
+std::chrono::steady_clock::time_point s_tSunLast;
+UInt32 s_uiSunFrame = 0, s_uiSunLogFrames = 0;
+
+void SunShadowsInvalidate()
+{
+    for (int i = 0; i < rhi::kMaxSunCascades; i++)
+        s_akSunCascade[i].bValid = false;
+    s_bSunStepValid = false;
+}
+NiPointer<NiCamera> s_spSunCamera;
+NiPointer<ShadowSceneLight> s_spSunLight;   // the depth passes' light: its specular red is the depth range
+int s_iSunCascades = 0;                     // cascades rendered this frame (0: receivers off)
+float s_fSunStrength = 0.0f;                // daylight share of the shadow's strength
+char s_acSunStatus[256] = "off (quality 0)";
+
+const char* SunShadowStatus()
+{
+    return s_acSunStatus;
+}
+
+// 0 at night, rising through the sunrise window, 1 by day, falling through the sunset window (as contact shadows).
+float SunDaylight(float afHour)
+{
+    Sky* pSky = Sky::GetInstance();
+    float fRiseA = pSky->GetSunriseBegin(), fRiseB = pSky->GetSunriseEnd();
+    float fSetA = pSky->GetSunsetBegin(), fSetB = pSky->GetSunsetEnd();
+    if (!(afHour > fRiseA && afHour < fSetB))
+        return 0.0f;
+    if (afHour < fRiseB && fRiseB > fRiseA)
+        return (afHour - fRiseA) / (fRiseB - fRiseA);
+    if (afHour > fSetA && fSetB > fSetA)
+        return (fSetB - afHour) / (fSetB - fSetA);
+    return 1.0f;
+}
+
+void SunShadowsRegister()
+{
+    static bool s_bRegistered;
+    if (s_bRegistered)
+        return;
+    s_bRegistered = true;
+    static const char kSection[] = "Sun shadows";
+    static const char* const kapQuality[] = {"Off", "Medium (2 x 1024)", "High (3 x 2048)", "Ultra (4 x 2048, PCSS)"};
+    overlay::AddChoice(kSection, "Quality", &iSunShadowQuality.uValue.i, kapQuality, 4);
+    overlay::AddInt(kSection, "Distance", &iSunShadowDistance.uValue.i, 2000, 30000, "%d units");
+    overlay::AddInt(kSection, "Softness", &iSunShadowSoftness.uValue.i, 0, 400, "%d%%");
+    static const char* const kapDebug[] = {"Off", "Tint by cascade", "Cascade 0 map"};
+    overlay::AddChoice(kSection, "Debug view", &iSunShadowDebug.uValue.i, kapDebug, 3);
+    overlay::AddText(kSection, SunShadowStatus);
+}
+
+void MulD44(const double* a, const double* b, double* out)
+{
+    double r[16];
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
+    memcpy(out, r, sizeof(r));
+}
+}  // namespace
+
+// Renders the frame's cascades before the world (exteriors by day with a quality set), or turns them off.
+void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
+{
+    SunShadowsRegister();
+    s_iSunCascades = 0;
+    int iQ = Clamp(iSunShadowQuality.uValue.i, 0, 3);
+    Sky* pSky = tes ? tes->GetSky() : 0;
+    NiDirectionalLight* pLight = pSky ? pSky->GetLight() : 0;
+    if (!iQ)
+    {
+        strcpy(s_acSunStatus, "off (quality 0)");
+        SunShadowsInvalidate();
+        return;
+    }
+    if (!rhi::g_pActiveDevice || !apCamera || !pLight)
+    {
+        strcpy(s_acSunStatus, "off (no device, camera or sun light)");
+        SunShadowsInvalidate();
+        return;
+    }
+    if (tes->GetInterior())
+    {
+        strcpy(s_acSunStatus, "off (interior)");
+        SunShadowsInvalidate();
+        return;
+    }
+    s_fSunStrength = SunDaylight(pSky->GetCurrentGameHour());
+    if (s_fSunStrength <= 0.0f)
+    {
+        strcpy(s_acSunStatus, "off (night)");
+        SunShadowsInvalidate();
+        return;
+    }
+    if (BSShaderAccumulator::bFreezeGeometryBatch)
+        return;
+    static const int kaiCount[4] = {0, 2, 3, 4};
+    static const UInt32 kauiSize[4] = {0, 1024, 2048, 2048};
+    int n = kaiCount[iQ];
+    UInt32 uiSize = kauiSize[iQ];
+
+    // Targets: R32F colour (written by the depth shaders, shown by the debug view) and a depth buffer of its own.
+    for (int i = 0; i < rhi::kMaxSunCascades; i++)
+    {
+        SunCascade& c = s_akSunCascade[i];
+        if (i >= n || c.uiSize != uiSize)
+        {
+            c.spTarget = 0;
+            c.pDepth = nullptr;
+            c.uiSize = 0;
+            c.bValid = false;
+        }
+        if (i < n && !c.spTarget)
+        {
+            c.spTarget = BSShaderManager::pTextureManager->CreateRenderedTexture(apRenderer, uiSize, uiSize, 0x72, 0, 0x100);
+            NiDepthStencilBuffer* pDS = c.spTarget ? c.spTarget->GetRenderTargetGroup()->GetDepthStencilBuffer() : 0;
+            NiDX92DBufferData* pData = pDS ? (NiDX92DBufferData*)pDS->GetRendererData() : 0;
+            c.pDepth = pData ? pData->GetSurface() : nullptr;
+            if (!c.pDepth)
+            {
+                c.spTarget = 0;
+                snprintf(s_acSunStatus, sizeof(s_acSunStatus), "failed: no %ux%u cascade target", uiSize, uiSize);
+                rhi::Log("Sun shadows: %s", s_acSunStatus);
+                return;
+            }
+            c.uiSize = uiSize;
+            rhi::Log("Sun shadows: cascade %d target %ux%u created", i, uiSize, uiSize);
+        }
+    }
+    if (!s_spSunCamera)
+        s_spSunCamera = new NiCamera;
+    if (!s_spSunLight)
+    {
+        s_spSunLight = new ShadowSceneLight;
+        s_spSunLight->SetLight(new NiDirectionalLight);
+    }
+
+    // Splits: a blend of logarithmic and uniform (0.8 logarithmic), from the near plane to the shadow distance.
+    const NiFrustum& kCamFrustum = apCamera->GetViewFrustum();
+    float fNear = kCamFrustum.m_fNear > 1.0f ? kCamFrustum.m_fNear : 1.0f;
+    float fDist = (float)Clamp(iSunShadowDistance.uValue.i, 2000, 30000);
+    float afSplit[rhi::kMaxSunCascades];
+    for (int i = 0; i < n; i++)
+    {
+        float t = (float)(i + 1) / n;
+        afSplit[i] = 0.8f * fNear * powf(fDist / fNear, t) + 0.2f * (fNear + (fDist - fNear) * t);
+    }
+    afSplit[n - 1] = fDist;
+    float fTanX = (kCamFrustum.m_fRight - kCamFrustum.m_fLeft) * 0.5f, fTanY = (kCamFrustum.m_fTop - kCamFrustum.m_fBottom) * 0.5f;
+    float fK2 = fTanX * fTanX + fTanY * fTanY;
+
+    // The light direction, in steps.
+    NiPoint3 kNow = pLight->GetWorldDirection();
+    kNow.Unitize();
+    auto tNow = std::chrono::steady_clock::now();
+    float fDt = s_bSunStepValid ? std::chrono::duration<float>(tNow - s_tSunLast).count() : 0.0f;
+    s_tSunLast = tNow;
+    fDt = fDt < 0.1f ? fDt : 0.1f;
+    float fCos = s_bSunStepValid ? kNow.Dot(s_kSunStep) : -1.0f;
+    if (fCos < cosf(kSunSnapDeg * 0.017453292f))
+    {
+        s_kSunFrom = s_kSunStep = kNow;
+        s_fSunSlide = 1.0f;
+        s_bSunStepValid = true;
+    }
+    else if (fCos < cosf(kSunStepDeg * 0.017453292f) && s_fSunSlide >= 1.0f)
+    {
+        s_kSunFrom = s_kSunStep;
+        s_kSunStep = kNow;
+        s_fSunSlide = 0.0f;
+    }
+    if (s_fSunSlide < 1.0f)
+        s_fSunSlide = s_fSunSlide + fDt / kSunSlideSec < 1.0f ? s_fSunSlide + fDt / kSunSlideSec : 1.0f;
+    float fT = s_fSunSlide * s_fSunSlide * (3.0f - 2.0f * s_fSunSlide);
+    NiPoint3 kL = s_kSunFrom * (1.0f - fT) + s_kSunStep * fT;
+    kL.Unitize();
+    s_uiSunFrame++;
+    s_uiSunLogFrames++;
+    NiPoint3 kUpRef = fabsf(kL.y) > 0.95f ? NiPoint3::UNIT_X : NiPoint3::UNIT_Y;
+    const NiPoint3& kCamPos = apCamera->GetWorldTranslate();
+    NiPoint3 kCamDir = apCamera->GetWorldDirection();
+
+    // Render state for the depth passes: no sky, weather, water, grass or first person body; no fading.
+    NiAVObject* pSkyRoot = pSky->GetRoot();
+    bool bSkyCulled = pSkyRoot ? pSkyRoot->GetAppCulled() : true;
+    if (pSkyRoot)
+        pSkyRoot->SetAppCulled(true);
+    NiAVObject* pWeather = Main::spWeatherRoot;
+    bool bWeatherCulled = pWeather ? pWeather->GetAppCulled() : true;
+    if (pWeather)
+        pWeather->SetAppCulled(true);
+    bool bWaterCulled = TESObjectCELL::IsNodeCulled(TESObjectCELL::CCN_WATER);
+    tes->ShowCellNode(TESObjectCELL::CCN_WATER, false, 1);
+    NiNode* pGrass = TESTerrainLODManager::GetGrassNode();
+    bool bGrassCulled = pGrass ? pGrass->GetAppCulled() : true;
+    if (pGrass)
+        pGrass->SetAppCulled(true);
+    NiAVObject* pFirstPerson = pPlayer ? pPlayer->Get3D(true) : 0;
+    bool bFirstCulled = pFirstPerson ? pFirstPerson->GetAppCulled() : true;
+    if (pFirstPerson)
+        pFirstPerson->SetAppCulled(true);
+    // The third person body stays in the world in first person without being drawn or animated; as the original actor
+    // shadows, it casts only in third person (or vanity view).
+    NiAVObject* pBody = pPlayer && !(pPlayer->Is3rdPerson() || GetVanityMode()) ? pPlayer->Get3D(false) : 0;
+    bool bBodyCulled = pBody ? pBody->GetAppCulled() : true;
+    if (pBody)
+        pBody->SetAppCulled(true);
+    // Distant land and reference LOD (LODRoot; the loaded cells hang under ObjectLODRoot): under a clear-Z node, and
+    // below or around the loaded terrain, so it would stamp shadows of geometry that is not there.
+    NiAVObject* pLandLOD = Main::pLandLOD;
+    bool bLandLODCulled = pLandLOD ? pLandLOD->GetAppCulled() : true;
+    if (pLandLOD)
+        pLandLOD->SetAppCulled(true);
+    bool bFade = BSFadeNode::bFadeEnabled;
+    BSFadeNode::bFadeEnabled = false;
+    BSFadeNode::pShadowViewCamera = apCamera;
+    UInt16 usOldMode = (UInt16)BSShaderManager::usRenderMode;
+    BSShaderManager::SetRenderMode(5);
+    ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
+    BSShaderManager::pShadowMapLight = s_spSunLight;
+    BSShaderManager::bSunShadowPass = true;
+    NiPointer<BSShaderAccumulator> spAccum(BSShaderManager::GetAccumulator());
+    NiPointer<NiAccumulator> spOldAccum(apRenderer->GetSorter());
+    apRenderer->SetAccumulator(spAccum);
+
+    rhi::ScopedEvent kEvent("sunshadow");
+    for (int i = 0; i < n; i++)
+    {
+        SunCascade& c = s_akSunCascade[i];
+        auto t0 = std::chrono::steady_clock::now();
+        float a = i ? afSplit[i - 1] : fNear, b = afSplit[i];
+        c.fSplitFar = b;
+        float fR;
+        double adCenter[3];
+        if (i < 2)
+        {
+            // Redrawn every frame: the bounding sphere of the slice [a, b], centred on the view axis where it reaches
+            // both rectangles' corners.
+            float fC = (a + b) * (1.0f + fK2) * 0.5f;
+            if (fC > b)
+                fC = b;
+            fR = sqrtf((b - fC) * (b - fC) + b * b * fK2);
+            fR = ceilf(fR / 64.0f) * 64.0f;   // whole steps, so a small FOV change does not resize the map
+            adCenter[0] = kCamPos.x + (double)kCamDir.x * fC;
+            adCenter[1] = kCamPos.y + (double)kCamDir.y * fC;
+            adCenter[2] = kCamPos.z + (double)kCamDir.z * fC;
+        }
+        else
+        {
+            // Cached: a sphere around the camera reaching the slice's far corners, with 8% margin, so turning never
+            // invalidates it. Redrawn on a light step, when the camera leaves the margin, or every kaiEvery frames
+            // (staggered, so cascades 2 and 3 never redraw in the same frame) for moving casters.
+            static const UInt32 kauiEvery[4] = {1, 1, 4, 8}, kauiPhase[4] = {0, 0, 1, 3};
+            float fNeed = b * sqrtf(1.0f + fK2);
+            fR = ceilf(fNeed * 1.08f / 64.0f) * 64.0f;
+            adCenter[0] = kCamPos.x;
+            adCenter[1] = kCamPos.y;
+            adCenter[2] = kCamPos.z;
+            double dX = kCamPos.x - c.adCenter[0], dY = kCamPos.y - c.adCenter[1], dZ = kCamPos.z - c.adCenter[2];
+            bool bRedraw = !c.bValid || c.fRadius != fR || memcmp(c.afLight, &kL.x, sizeof(c.afLight))
+                || sqrt(dX * dX + dY * dY + dZ * dZ) + fNeed > c.fRadius || s_uiSunFrame % kauiEvery[i] == kauiPhase[i];
+            if (!bRedraw)
+            {
+                c.fMs = 0.0f;
+                continue;
+            }
+        }
+        float fTexel = 2.0f * fR / (float)uiSize;
+        float fBack = 8000.0f;            // casters toward the sun beyond the sphere
+        float fRange = 2.0f * fR + fBack;
+        double adPos[3] = {adCenter[0] - (double)kL.x * (fR + fBack), adCenter[1] - (double)kL.y * (fR + fBack),
+                           adCenter[2] - (double)kL.z * (fR + fBack)};
+        NiCamera* pCam = s_spSunCamera;
+        pCam->SetTranslate(NiPoint3((float)adPos[0], (float)adPos[1], (float)adPos[2]));
+        pCam->Update(0.0f, true);
+        pCam->LookAtWorldPoint(NiPoint3((float)(adPos[0] + kL.x * 1000.0), (float)(adPos[1] + kL.y * 1000.0),
+                                        (float)(adPos[2] + kL.z * 1000.0)), kUpRef);
+        pCam->Update(0.0f, true);
+        // Snap across the light to whole texels.
+        NiPoint3 kRight = pCam->GetWorldRightVector(), kUp = pCam->GetWorldUpVector(), kDir = pCam->GetWorldDirection();
+        double dX = adPos[0] * kRight.x + adPos[1] * kRight.y + adPos[2] * kRight.z;
+        double dY = adPos[0] * kUp.x + adPos[1] * kUp.y + adPos[2] * kUp.z;
+        double dZ = adPos[0] * kDir.x + adPos[1] * kDir.y + adPos[2] * kDir.z;
+        dX = floor(dX / fTexel + 0.5) * fTexel;
+        dY = floor(dY / fTexel + 0.5) * fTexel;
+        for (int k = 0; k < 3; k++)
+            adPos[k] = (&kRight.x)[k] * dX + (&kUp.x)[k] * dY + (&kDir.x)[k] * dZ;
+        pCam->SetTranslate(NiPoint3((float)adPos[0], (float)adPos[1], (float)adPos[2]));
+        NiFrustum kFrustum(true);
+        kFrustum.m_fLeft = -fR;
+        kFrustum.m_fRight = fR;
+        kFrustum.m_fTop = fR;
+        kFrustum.m_fBottom = -fR;
+        kFrustum.m_fNear = 1.0f;
+        kFrustum.m_fFar = 1.0f + fRange;
+        pCam->SetViewFrustum(kFrustum);
+        pCam->SetViewPort(NiRect<float>(0.0f, 1.0f, 1.0f, 0.0f));
+        pCam->Update(0.0f, true);
+        ((NiLight*)s_spSunLight->GetLight())->SetSpecularColor(NiColor(fRange, 0.0f, 0.0f));
+
+        NiColorA kSaved = NiColorA::BLACK;
+        apRenderer->GetBackgroundColor(kSaved);
+        apRenderer->SetBackgroundColor(NiColorA(1.0f, 1.0f, 1.0f, 1.0f));
+        BSRenderedTexture::StartOffscreen(7, c.spTarget->GetRenderTargetGroup());
+        apRenderer->SetBackgroundColor(kSaved);
+        spAccum->StartAccumulating(pCam);
+        spAccum->m_bClearZEnabled = true;
+        UInt32 uiBefore = g_uiAccumObjectCount;
+        NiCullingProcess kCuller(0);
+        NiDrawScene(pCam, (NiAVObject*)(SceneGraph*)Main::spWorldRoot, kCuller, 0);
+        c.uiCasters = g_uiAccumObjectCount - uiBefore;
+        spAccum->bDrawOnFinish = true;
+        spAccum->FinishAccumulating();
+        memcpy(c.afView, apRenderer->GetD3DView(), sizeof(c.afView));
+        memcpy(c.afProj, apRenderer->GetD3DProj(), sizeof(c.afProj));
+        BSRenderedTexture::StopOffscreen();
+        memcpy(c.adPos, adPos, sizeof(adPos));
+        memcpy(c.adCenter, adCenter, sizeof(adCenter));
+        memcpy(c.afLight, &kL.x, sizeof(c.afLight));
+        c.bValid = true;
+        c.fRadius = fR;
+        c.fTexel = fTexel;
+        c.fRange = fRange;
+        c.fMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        c.uiRedraws++;
+        c.fMsSum += c.fMs;
+    }
+
+    apRenderer->SetAccumulator(spOldAccum);
+    if (spAccum->GetRefCount() < 2)
+        spAccum->IncRefCount();
+    BSShaderManager::pShadowMapLight = pOldShadowLight;
+    BSShaderManager::bSunShadowPass = false;
+    BSShaderManager::SetRenderMode(usOldMode);
+    BSFadeNode::bFadeEnabled = bFade;
+    BSFadeNode::pShadowViewCamera = nullptr;
+    if (pLandLOD)
+        pLandLOD->SetAppCulled(bLandLODCulled);
+    if (pBody)
+        pBody->SetAppCulled(bBodyCulled);
+    if (pFirstPerson)
+        pFirstPerson->SetAppCulled(bFirstCulled);
+    if (pGrass)
+        pGrass->SetAppCulled(bGrassCulled);
+    if (!bWaterCulled)
+        tes->ShowCellNode(TESObjectCELL::CCN_WATER, true, 1);
+    if (pWeather)
+        pWeather->SetAppCulled(bWeatherCulled);
+    if (pSkyRoot)
+        pSkyRoot->SetAppCulled(bSkyCulled);
+    s_iSunCascades = n;
+    if (iSunShadowDebug.uValue.i == 2 && s_akSunCascade[0].spTarget)
+        SetDebugTextureToRender(s_akSunCascade[0].spTarget->GetTexture());
+
+    int iLen = snprintf(s_acSunStatus, sizeof(s_acSunStatus), "%d x %u, daylight %.2f:", n, uiSize, s_fSunStrength);
+    for (int i = 0; i < n && iLen < (int)sizeof(s_acSunStatus); i++)
+        iLen += snprintf(s_acSunStatus + iLen, sizeof(s_acSunStatus) - iLen, " [%.0f: %u, %.1f ms%s]",
+                         s_akSunCascade[i].fSplitFar, s_akSunCascade[i].uiCasters, s_akSunCascade[i].fMs,
+                         s_akSunCascade[i].fMs > 0.0f ? "" : " cached");
+    if (s_uiSunLogFrames >= 600)
+    {
+        // Per cascade over the last frames: how often it was redrawn and its mean cost per frame (cached frames count
+        // as 0) and per redraw.
+        for (int i = 0; i < n; i++)
+        {
+            SunCascade& c = s_akSunCascade[i];
+            rhi::Log("Sun shadows: cascade %d to %.0f, radius %.0f, texel %.2f, depth range %.0f, %u casters, "
+                     "redrawn %u of %u frames, %.3f ms per frame, %.2f ms per redraw",
+                     i, c.fSplitFar, c.fRadius, c.fTexel, c.fRange, c.uiCasters, c.uiRedraws, s_uiSunLogFrames,
+                     c.fMsSum / s_uiSunLogFrames, c.uiRedraws ? c.fMsSum / c.uiRedraws : 0.0f);
+            c.uiRedraws = 0;
+            c.fMsSum = 0.0f;
+        }
+        rhi::Log("Sun shadows: light (%.3f %.3f %.3f), daylight %.2f", kL.x, kL.y, kL.z, s_fSunStrength);
+        s_uiSunLogFrames = 0;
+    }
+}
+
+// Hands the cascades to the receivers for the world draw (abOn) or turns the receivers off after it.
+static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera, bool abOn)
+{
+    if (!rhi::g_pActiveDevice)
+        return;
+    static bool s_bWasOn;
+    rhi::SunShadowParams k = {};
+    if (abOn && s_iSunCascades > 0 && apCamera)
+    {
+        // The world camera's view and projection as the world draw will set them.
+        apRenderer->SetCameraData(apCamera);
+        const float* pV = apRenderer->GetD3DView();
+        const float* pP = apRenderer->GetD3DProj();
+        const NiPoint3& kCamPos = apCamera->GetWorldTranslate();
+        // View space -> camera-relative world: the transpose of the view's rotation.
+        double adInvView[16] = {pV[0], pV[4], pV[8], 0, pV[1], pV[5], pV[9], 0, pV[2], pV[6], pV[10], 0, 0, 0, 0, 1};
+        k.iCascades = s_iSunCascades;
+        for (int i = 0; i < s_iSunCascades; i++)
+        {
+            const SunCascade& c = s_akSunCascade[i];
+            k.apDepth[i] = c.pDepth;
+            double adT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, kCamPos.x - c.adPos[0], kCamPos.y - c.adPos[1],
+                              kCamPos.z - c.adPos[2], 1};
+            double adV[16], adP[16], adM[16];
+            for (int j = 0; j < 16; j++)
+            {
+                adV[j] = c.afView[j];
+                adP[j] = c.afProj[j];
+            }
+            MulD44(adInvView, adT, adM);
+            MulD44(adM, adV, adM);
+            MulD44(adM, adP, adM);
+            for (int j = 0; j < 16; j++)
+                k.aafViewToShadow[i][j] = (float)adM[j];
+            k.afSplitFar[i] = c.fSplitFar;
+            k.afTexelWorld[i] = c.fTexel;
+            k.afDepthRange[i] = c.fRange;
+        }
+        k.fP00 = pP[0];
+        k.fP11 = pP[5];
+        k.fP20 = pP[8];
+        k.fP21 = pP[9];
+        k.fP22 = pP[10];
+        k.fP32 = pP[14];
+        k.fSoftness = Clamp(iSunShadowSoftness.uValue.i, 0, 400) / 100.0f;
+        k.fFade = 0.1f;
+        k.fStrength = s_fSunStrength;
+        k.iPcss = iSunShadowQuality.uValue.i >= 3;
+        k.iDebug = iSunShadowDebug.uValue.i == 1;
+        if (pP[11] == 0.0f)
+            k.iCascades = 0;  // orthographic world camera: nothing to reconstruct
+    }
+    if (!k.iCascades && !s_bWasOn)
+        return;
+    s_bWasOn = k.iCascades > 0;
+    rhi::g_pActiveDevice->SetSunShadows(k);
+}
 
 void Main::DrawWorld(BSRenderedTexture* apDestination)
 {
@@ -4001,6 +4506,9 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         rhi::g_pActiveDevice->BeginEvent("offscreen");
     }
     Main::DrawWorld_UpdateOffscreenBuffers(this);
+#ifdef TES4_PTR64
+    RenderSunShadows((NiD3DRenderer*)NiRenderer::GetRenderer(), Main::spWorldRoot->GetCamera());
+#endif
     if (rhi::g_pActiveDevice)
     {
         rhi::g_pActiveDevice->EndEvent();
@@ -4102,7 +4610,13 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         pSun = tes->GetSky()->GetSun();
         pSun->StartSunOcclusion();
     }
+#ifdef TES4_PTR64
+    SetSunShadowReceivers(pRenderer, pScene->GetCamera(), true);
+#endif
     NiDrawScene(pScene->GetCamera(), (NiAVObject*)pScene, *pCuller, 0);
+#ifdef TES4_PTR64
+    SetSunShadowReceivers(pRenderer, pScene->GetCamera(), false);
+#endif
     if (pSun)
         pSun->CalculateSunGlare(1);
     g_bHDRCapture = false;
@@ -4731,6 +5245,38 @@ extern ProcessLists g_processManager;
 // player's first person geometry and the sky hidden, and advances the sky.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 0x004073D0 XB1.2.1 0x82118DB0 PC1.2 0x004073A0 PC1.1 0x00406220 PC1.0 0x00406350 XB1.0 ?.
+#ifdef TES4_PTR64
+// With the sun cascades drawn last frame and both receiver classes on, the cascades are the exterior's shadows: the
+// actors cast into them, so their shadow-map passes and the trees' canopy mask are switched off (one shadow each).
+// Interiors, night, quality 0 and either class off keep the original shadows.
+static bool SunShadowsOwnExterior()
+{
+    return s_iSunCascades > 0 && bReplaceSLS.uValue.b && bReplaceLand.uValue.b && tes && !tes->GetInterior();
+}
+
+static void SunShadowsCanopyMask(bool abOwn)
+{
+    static bool s_bHeld;
+    static int s_iLogged = -1;
+    if (s_iLogged != (int)abOwn)
+    {
+        rhi::Log("Sun shadows: %s", abOwn ? "the cascades replace actor shadows and the canopy mask"
+                                          : "original actor shadows and canopy mask");
+        s_iLogged = abOwn;
+    }
+    if (abOwn && (BSShaderManager::iEnabledPasses & 0x20))
+    {
+        BSShaderManager::iEnabledPasses &= ~0x20;
+        s_bHeld = true;
+    }
+    else if (!abOwn && s_bHeld)
+    {
+        BSShaderManager::iEnabledPasses |= 0x20;
+        s_bHeld = false;
+    }
+}
+#endif
+
 void __fastcall Main::DrawWorld_UpdateOffscreenBuffers(void* pass)
 {
     // GLOBAL PC1.2.1 0x00B333F6 XB1.2.1 ? PC1.2 0x00B333F6 PC1.1 0x00B68EEC PC1.0 0x00B4F234 XB1.0 ?. Name src: inferred
@@ -4760,6 +5306,12 @@ void __fastcall Main::DrawWorld_UpdateOffscreenBuffers(void* pass)
         pScene->DisableAllShadowLights();
         SInt32 iMax = tes->GetInterior() ? Renderer::iActorShadowCountInt.uValue.i
             : Renderer::iActorShadowCountExt.uValue.i;
+#ifdef TES4_PTR64
+        bool bSunOwns = SunShadowsOwnExterior();
+        SunShadowsCanopyMask(bSunOwns);
+        if (bSunOwns)
+            iMax = 0;
+#endif
         BSShaderManager::pTextureManager->SetFrustumShadowTextureCount(NiRenderer::GetRenderer(), iMax);
         if (!iMax)
         {

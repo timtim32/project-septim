@@ -84,6 +84,22 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         kBindings.push_back({kBindingVSSampler0 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT, 0});
     if (m_bFragmentAtomics)  // only the replacement comparison modules use it
         kBindings.push_back({kBindingCompare, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+    // Sun shadow receivers: the SunShadow block (their cascades reuse sampler slots s8..s15).
+    if (kBindings.size() + 1 <= m_uiMaxPushDescriptors && InitSunShadows())
+    {
+        kBindings.push_back({kBindingSunShadow, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+        // The receivers' per pixel record, which the contact shadows read (fragment atomics).
+        m_bSunRecord = m_bFragmentAtomics && kBindings.size() + 1 <= m_uiMaxPushDescriptors;
+        if (m_bSunRecord)
+            kBindings.push_back({kBindingSunRecord, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+        else
+            Log("Vulkan: sun shadow record unavailable: contact shadows stay unaware of the cascades");
+    }
+    else
+    {
+        DestroySunShadows();
+        Log("Vulkan: sun shadow receivers unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
+    }
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     kSet.bindingCount = (uint32_t)kBindings.size();
@@ -418,6 +434,7 @@ bool VulkanDevice::EnsureGammaPass()
 
 void VulkanDevice::DestroyDrawResources()
 {
+    LogShaderUsage();
     StopPrewarm();
     SaveManifest();
     StopPipelineWorker();
@@ -426,6 +443,7 @@ void VulkanDevice::DestroyDrawResources()
     DestroyContactShadowPass();
     DestroyHeightFogPass();
     DestroyReplacements();
+    DestroySunShadows();
     DestroyFrameDataPass();
     DestroyOverlayPass();
     DestroyPostPass();
@@ -821,6 +839,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     {
         VkImageView view;
         VkSampler sampler;
+        VkImageLayout layout;  // VK_IMAGE_LAYOUT_UNDEFINED: from the texture's storage (below)
     } akBound[kMaxTextureStages];
     uint32_t uiSamplerMask = 0;  // bit = stage index (0..15 pixel, 16..19 vertex)
     auto Collect = [&](const DxsoShaderInfo& info, uint32_t uiBase) {
@@ -855,11 +874,25 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
             if (!m_ahStageSampler[uiStage])
                 m_ahStageSampler[uiStage] = GetSampler(uiStage);
             akBound[uiStage].sampler = m_ahStageSampler[uiStage];
+            akBound[uiStage].layout = VK_IMAGE_LAYOUT_UNDEFINED;
             uiSamplerMask |= 1u << uiStage;
         }
     };
     Collect(db.ps->info, 0);
     Collect(db.vs->info, 16);
+    bool bSunShadow = db.ps->sunShadow && m_bSunShadowsReady;
+    if (bSunShadow)
+    {
+        VkImageView ahView[8];
+        VkSampler ahSampler[8];
+        VkImageLayout aeLayout[8];
+        PrepareSunShadowSlots(hCmd, ahView, ahSampler, aeLayout);
+        for (uint32_t i = 0; i < 8; i++)
+        {
+            akBound[kSunCascadeSlot0 + i] = {ahView[i], ahSampler[i], aeLayout[i]};
+            uiSamplerMask |= 1u << (kSunCascadeSlot0 + i);
+        }
+    }
 
     BeginRenderingIfNeeded();
 
@@ -1285,7 +1318,9 @@ SkipDynamic:
         akImg[i].view = akBound[i].view;
         TexStorage* s = StorageOf(m_apTextures[i]);
         akImg[i].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        if (s && s->img.sampledView == akBound[i].view && (s->img.aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
+        if (akBound[i].layout != VK_IMAGE_LAYOUT_UNDEFINED)
+            akImg[i].layout = akBound[i].layout;
+        else if (s && s->img.sampledView == akBound[i].view && (s->img.aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
             akImg[i].layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
         if (!bPush && memcmp(&akImg[i], &m_akPushed[i], sizeof(PushedImage)))
             bPush = true;
@@ -1316,6 +1351,8 @@ SkipDynamic:
     }
     if (db.ps->compare)
         PushCompareBuffer(hCmd);
+    if (bSunShadow)
+        PushSunShadowBlock(hCmd);
     return true;
 }
 
@@ -1413,6 +1450,19 @@ void VulkanDevice::DoDraw(D3DPRIMITIVETYPE eType, uint32_t uiVertexCount, uint32
     m_uiDrawCount++;
     m_uiFrameDraws++;
     m_kProf.draws++;
+    if (m_bShaderUsage && m_pPS)
+    {
+        ShaderUsage& u = m_kShaderUsage[m_pPS->m_kModule.codeHash];
+        u.draws++;
+        if (u.lastFrame != m_uiPresents)
+        {
+            u.lastFrame = m_uiPresents;
+            u.frames++;
+        }
+        u.replClass = m_pPS->m_kModule.replClass;
+        if (s_kDraw.ps != &m_pPS->m_kModule)
+            u.replacedDraws++;
+    }
     if (m_bTracing)
     {
         m_uiTraceDrawsInRT++;

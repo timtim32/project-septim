@@ -185,6 +185,20 @@ BSShaderProperty::RenderPassList* BSShaderProperty::GetRenderPasses(NiGeometry* 
     SInt32 aiEnabledPasses, UInt32* asCount, bool abUpdateList)
 {
     UInt32 uiMode = BSShaderManager::usRenderMode;
+#ifdef TES4_PTR64
+    // Sun cascades: SpeedTree fronds cast with their own (alpha-tested) shader, from the list the accumulator draws in
+    // the sun pass. The list is the main pass's, built here if it is not yet.
+    if ((UInt16)uiMode == 5 && BSShaderManager::bSunShadowPass && GetShaderPropertyType() == 8)
+    {
+        if (!pRenderPassList.GetSize())
+        {
+            ClearRenderPasses();
+            pRenderPassList.AddHead(new RenderPass(apGeom, BSSM_ZONLY, 1, 0, 0));
+            iLastRenderPassState = aiEnabledPasses;
+        }
+        return &pRenderPassList;
+    }
+#endif
     if ((UInt16)uiMode == 5)
         return &pDepthMapRenderPassList;
     if ((UInt16)uiMode == 6)

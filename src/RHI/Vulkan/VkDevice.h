@@ -17,6 +17,7 @@
 #include "RHI/Vulkan/VkShaderInterface.h"
 
 #include <condition_variable>
+#include <unordered_map>
 #include <deque>
 #include <atomic>
 #ifndef _WIN32
@@ -322,6 +323,7 @@ struct ShaderModule
     // repl draws instead of this module while its class is on; cmp runs both and records their difference.
     uint8_t replClass = 0;   // 1-based ReplacementClass, 0 = none
     bool compare = false;    // this is a cmp module: draws push the comparison buffer
+    bool sunShadow = false;  // samples the sun shadow cascades (s8..s15 and the SunShadow block, VkSunShadows.cpp)
     std::unique_ptr<ShaderModule> repl, cmp;
 };
 
@@ -853,6 +855,7 @@ public:
     } m_kPortability;
     bool m_bSamplerAnisotropy = false, m_bFillModeNonSolid = false, m_bIndependentBlend = false;  // features enabled
     bool m_bFragmentAtomics = false;  // fragmentStoresAndAtomics: the replacement comparison mode
+    uint32_t m_uiMaxPushDescriptors = 0;  // VkPhysicalDevicePushDescriptorPropertiesKHR
     bool m_bMemoryPriority = false, m_bPageable = false;
     // Memory accounting (bytes), logged with LogMemory.
     std::atomic<int64_t> m_aTexCpuBytes{0}, m_aShadowBytes{0}, m_aCsChunkBytes{0};
@@ -1187,8 +1190,44 @@ public:
     void PushCompareBuffer(VkCommandBuffer hCmd);
     void CompareFrameEnd();
     uint32_t m_uiReplMask = 0;  // worker: bit (class - 1) = draw that class with its replacement
+    // Shader usage (bShaderUsageLog): per original pixel shader, draws and frames drawn over the run (worker).
+    struct ShaderUsage
+    {
+        uint64_t draws = 0, frames = 0, lastFrame = ~0ull, replacedDraws = 0;
+        uint8_t replClass = 0;
+    };
+    bool m_bShaderUsage = false;
+    std::unordered_map<uint64_t, ShaderUsage> m_kShaderUsage;
+    void LogShaderUsage();
     int m_iReplCompare = 0;     // worker: 1 = draw replaced shaders through their comparison module
     GpuBuffer m_akCompareBuf[kFrames];  // per frame slot: the comparison counters (host visible)
+    // Sun shadow receivers (VkSunShadows.cpp).
+    bool InitSunShadows();
+    void DestroySunShadows();
+    void W_SetSunShadows(const SunShadowParams& kParams);
+    // Draws with a receiver module: the cascades into their sampled layout (before rendering starts) and their
+    // sampler slots, then (once rendering has started) the SunShadow block.
+    void PrepareSunShadowSlots(VkCommandBuffer hCmd, VkImageView* pViews, VkSampler* pSamplers, VkImageLayout* pLayouts);
+    void PushSunShadowBlock(VkCommandBuffer hCmd);
+    bool m_bSunShadowsReady = false;    // the comparison sampler, the dummy cascade and the binding exist
+    SunShadowParams m_kSunShadow = {};  // worker: the current receiver parameters
+    TexStorage* m_apSunDepth[kMaxSunCascades] = {};  // worker: their depth buffers (null = the dummy)
+    bool m_bSunBlockDirty = true;       // the SunShadow block must be written again (parameters or viewport)
+    VkBuffer m_hSunBlockBuffer = VK_NULL_HANDLE;
+    VkDeviceSize m_uiSunBlockOffset = 0;
+    uint64_t m_uiSunBlockSerial = ~0ull;  // command buffer serial the block was written for
+    float m_afSunBlockViewport[6] = {};
+    VkSampler m_hSunCompareSampler = VK_NULL_HANDLE, m_hSunRawSampler = VK_NULL_HANDLE;
+    GpuImage m_kSunDummy;               // 1x1 D32 depth 1.0 (nothing in shadow)
+    uint32_t m_uiSunDraws = 0;          // receiver draws this frame (status)
+    // The receivers' record (VkSunShadows.cpp): one uint per pixel of the world target, cleared to ~0 when the
+    // receivers turn on; each receiver fragment atomically keeps the nearest of (view depth as half, sun visibility,
+    // sun share of the light). The contact shadow composite reads it.
+    bool m_bSunRecord = false;          // binding 50 exists
+    GpuBuffer m_kSunRecord;
+    uint32_t m_uiSunRecordW = 0, m_uiSunRecordH = 0;
+    uint64_t m_uiSunRecordPresent = ~0ull;  // the frame (m_uiPresents) it was cleared in
+    bool EnsureSunRecord(uint32_t w, uint32_t h);
     // Waits for a queued shader (building it here if no worker has started it); bCancel drops it instead.
     void WaitShader(ShaderModule& m, bool bCancel = false);
     bool PrepareDraw(D3DPRIMITIVETYPE eType);
@@ -1229,6 +1268,8 @@ public:
     void ApplyContactShadows(const ContactShadowParams& kParams) override;
     void ApplyHeightFog(const HeightFogParams& kParams) override;
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
+    void SetShaderUsageLog(bool bOn) override;
+    void SetSunShadows(const SunShadowParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
