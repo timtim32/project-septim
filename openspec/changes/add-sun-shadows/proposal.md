@@ -34,7 +34,8 @@ original; the benchmark suite shows the High preset's shadow cost within its bud
 
 ### Modified Capabilities
 
-(none)
+- `contact-shadows`: on surfaces drawn by the replacement shaders, contact shadows reduce only the sunlight and do not
+  darken cascade shadows further (moved here from add-contact-shadows, which had no cascades to combine with).
 
 ## Impact
 

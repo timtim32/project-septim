@@ -82,3 +82,9 @@ representative: City Isle at native 3024×1834 and 16:00 1.53–1.57 ms (two run
 average measured 0.35 ms in the same scene earlier, on battery as well. On the 3440×1378 window: Chorrol 0.42 ms,
 Market District 0.24 ms. The Cost requirement (0.6 ms in City Isle) is therefore not yet verified;
 measure-render-costs does that.
+
+## Moved to add-sun-shadows (2026-12-12)
+
+Sampling the term in the replacement shaders for the sun term only, combined with the cascades (former task 2.2), and
+its requirement "Sunlight only on replaced surfaces" moved to add-sun-shadows, which first samples the cascades in
+those shaders. This change covers the pass and the composite on original-shader pixels.

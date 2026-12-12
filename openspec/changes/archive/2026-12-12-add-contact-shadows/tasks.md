@@ -7,8 +7,7 @@
 ## 2. Pass
 
 - [x] 2.1 Implement the pass and the composite at the AO point; verify clutter shadows at a market stall and the pass cost in the benchmark suite
-- [ ] 2.2 Sample the term in the replacement shaders for the sun term only, combined with the cascades; verify no double darkening
-- [x] 2.3 Add strength, length and thickness to the overlay; verify night, interiors and 0 record nothing
+- [x] 2.2 Add strength, length and thickness to the overlay; verify night, interiors and 0 record nothing
 
 ## 3. Finish
 

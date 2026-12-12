@@ -9,6 +9,7 @@
 - [ ] 2.1 Add stable fitting, the cascade array and the quality presets; verify no shimmer when walking and turning at City Isle
 - [ ] 2.2 Add caching and quantised sun steps with cross-fade; verify with the benchmark suite that cached cascades cost nothing in frames they are not redrawn
 - [ ] 2.3 Sample the cascades with PCF (PCSS in cascade 0 on ultra) in the replacement SLS shaders, sun term only; verify shadowed areas keep the ambient colour
+- [ ] 2.4 Sample the contact shadow term (add-contact-shadows) in the replacement SLS shaders for the sun term only, combined with the cascades, and skip the contact shadow composite on those pixels; verify a pebble in a wall's shadow is not darker than the shadow
 
 ## 3. Integration
 
