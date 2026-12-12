@@ -36,6 +36,7 @@ enum Backend
 
 class Device;
 struct AmbientOcclusionParams;
+struct ContactShadowParams;
 struct PostProcessParams;
 struct TonemapParams;
 struct BloomParams;
@@ -295,6 +296,9 @@ public:
     // Screen-space ambient occlusion over the bound render target, from the bound depth buffer, inside the current
     // viewport. A no-op on backends without it.
     virtual void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) { (void)kParams; }
+    // Screen-space contact shadows toward the last FrameParams' sun over the bound render target, from the bound depth
+    // buffer, inside the current viewport (called where the ambient occlusion runs). A no-op on backends without it.
+    virtual void ApplyContactShadows(const ContactShadowParams& kParams) { (void)kParams; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
@@ -387,6 +391,18 @@ struct AmbientOcclusionParams
     float fFadeEnd;      // view depth past which it is gone
     int iQuality;        // 0 low, 1 medium, 2 high (slices per pixel and steps per slice)
     bool bDebug;         // write the occlusion itself instead of darkening the scene
+};
+
+// What the last contact shadow pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pContactShadowStatus;
+
+// Contact shadows: short screen-space shadows toward the sun (FrameParams::afSunDir), Bend Studio's algorithm.
+struct ContactShadowParams
+{
+    float fStrength;     // 0..1, how much of the lit colour a full shadow removes (already scaled by the sun's share)
+    int iLength;         // shadow length in pixels (samples per pixel)
+    float fThickness;    // assumed thickness of each depth sample, a fraction of the depth left to the far plane
+    bool bDebug;         // write the shadow term itself instead of darkening the scene
 };
 
 // One frame's camera, sun and weather data, filled by Main::DrawWorld from the world camera, the renderer and the

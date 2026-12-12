@@ -3070,6 +3070,12 @@ SettingT<INISettingCollection> iSSAORadius("iSSAORadius:Display", 28);          
 SettingT<INISettingCollection> iSSAOFadeDistance("iSSAOFadeDistance:Display", 14000);  // gone past this depth
 SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);            // show the occlusion only
 SettingT<INISettingCollection> iSSAOQuality("iSSAOQuality:Display", 2);            // 0 low, 1 medium, 2 high
+// Contact shadows (RHI/Vulkan/VkContactShadows.cpp: Bend Studio's screen-space shadows toward the sun), in the debug
+// overlay and Oblivion.ini; daytime exteriors only.
+SettingT<INISettingCollection> iContactShadowStrength("iContactShadowStrength:Display", 0);    // percent; 0 = off
+SettingT<INISettingCollection> iContactShadowLength("iContactShadowLength:Display", 60);       // pixels, 16-124
+SettingT<INISettingCollection> iContactShadowThickness("iContactShadowThickness:Display", 5);  // 0.1% of depth to far
+SettingT<INISettingCollection> bContactShadowDebug("bContactShadowDebug:Display", false);      // show the term only
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
 SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
@@ -3496,6 +3502,110 @@ static const char* DepthPyramidStatus()
     return DepthPyramidWanted() ? rhi::g_pDepthPyramidStatus : "off (no effect uses it)";
 }
 
+// Contact shadows: toward the frame's sun, scaled by the sun's share of the light (weaker when overcast) and by the
+// daylight of the climate's sunrise and sunset windows and by the weather (half under clouds, none in rain or snow);
+// off at night (the light is then the moon's) and in interiors.
+static const char* s_pContactShadowOff = "off (strength 0)";
+static float s_fContactShadowShare = 0.0f;   // the sun's share of the light last frame
+
+static const char* ContactShadowStatus()
+{
+    if (s_pContactShadowOff)
+        return s_pContactShadowOff;
+    static char s_ac[128];
+    snprintf(s_ac, sizeof(s_ac), "%s, sun share %.2f", rhi::g_pContactShadowStatus, s_fContactShadowShare);
+    return s_ac;
+}
+
+static float Luma(const float* c)
+{
+    return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+}
+
+// How clear the sky of a weather is, from its classification: the weather's sun colour stays bright under rain
+// clouds (0.91 luma in the Weye rain, measured), so the colour alone does not say the sun is hidden.
+static float WeatherClearness(const TESWeather* apWeather)
+{
+    if (!apWeather)
+        return 1.0f;
+    if (apWeather->IsRain() || apWeather->IsSnow())
+        return 0.0f;
+    return apWeather->IsCloudy() ? 0.5f : 1.0f;
+}
+
+static void ApplyContactShadows(NiD3DRenderer* apRenderer)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Contact shadows";
+        overlay::AddInt(kSection, "Strength", &iContactShadowStrength.uValue.i, 0, 100, "%d%%");
+        overlay::AddInt(kSection, "Length", &iContactShadowLength.uValue.i, 16, 124, "%d pixels");
+        overlay::AddInt(kSection, "Thickness", &iContactShadowThickness.uValue.i, 1, 50, "%d x 0.1%%");
+        overlay::AddBool(kSection, "Show shadow term only", &bContactShadowDebug.uValue.b);
+        overlay::AddText(kSection, ContactShadowStatus);
+    }
+    const rhi::FrameParams& f = s_kFrameParams;
+    s_pContactShadowOff = nullptr;
+    if (iContactShadowStrength.uValue.i <= 0)
+        s_pContactShadowOff = "off (strength 0)";
+    else if (f.bInterior)
+        s_pContactShadowOff = "off (interior)";
+    // Daylight: 0 before the sunrise window, rising through it, 1 by day, falling through the sunset window.
+    float fDay = 0.0f;
+    if (!s_pContactShadowOff)
+    {
+        Sky* pSky = Sky::GetInstance();
+        float fH = f.fGameHour, fRiseA = pSky->GetSunriseBegin(), fRiseB = pSky->GetSunriseEnd();
+        float fSetA = pSky->GetSunsetBegin(), fSetB = pSky->GetSunsetEnd();
+        if (fH > fRiseA && fH < fSetB)
+        {
+            fDay = 1.0f;
+            if (fH < fRiseB && fRiseB > fRiseA)
+                fDay = (fH - fRiseA) / (fRiseB - fRiseA);
+            else if (fH > fSetA && fSetB > fSetA)
+                fDay = (fSetB - fH) / (fSetB - fSetA);
+        }
+        if (fDay <= 0.0f)
+            s_pContactShadowOff = "off (night)";
+        // Blend the clearness over a weather transition.
+        float fPct = pSky->GetCurrentWeatherPct();
+        fPct = fPct < 0.0f ? 0.0f : (fPct > 1.0f ? 1.0f : fPct);
+        float fClear = WeatherClearness(pSky->GetCurrentWeather()) * fPct
+                       + WeatherClearness(pSky->GetLastWeather() ? pSky->GetLastWeather() : pSky->GetCurrentWeather())
+                             * (1.0f - fPct);
+        fDay *= fClear;
+        if (!s_pContactShadowOff && fDay <= 0.0f)
+            s_pContactShadowOff = "off (rain, snow or night)";
+    }
+    if (s_pContactShadowOff || !rhi::g_pActiveDevice || apRenderer->GetD3DProj()[11] == 0.0f)
+        return;
+    // The sun's share of the light (its colour times dimmer against the ambient), times the daylight.
+    float fSun = Luma(f.afSunColor) * f.fSunIntensity, fAmbient = Luma(f.afAmbient);
+    float fShare = fSun / (fSun + fAmbient + 1e-4f) * fDay;
+    s_fContactShadowShare = fShare;
+    static float s_fLoggedShare = -1.0f;
+    if (fabsf(fShare - s_fLoggedShare) > 0.05f)
+    {
+        s_fLoggedShare = fShare;
+        Sky* pSky = Sky::GetInstance();
+        const TESWeather* pCur = pSky->GetCurrentWeather();
+        const TESWeather* pLast = pSky->GetLastWeather();
+        rhi::Log("Contact shadows: sun %.3f (colour luma %.3f x dimmer %.3f), ambient %.3f, daylight x weather %.2f, "
+                 "share %.2f (weather %08X flags %02X -> %08X flags %02X at %.2f)",
+                 fSun, Luma(f.afSunColor), f.fSunIntensity, fAmbient, fDay, fShare, pLast ? pLast->GetFormID() : 0,
+                 pLast ? pLast->GetWeatherDataRaw(TESWeather::WD_FLAGS) : 0, pCur ? pCur->GetFormID() : 0,
+                 pCur ? pCur->GetWeatherDataRaw(TESWeather::WD_FLAGS) : 0, pSky->GetCurrentWeatherPct());
+    }
+    rhi::ContactShadowParams kParams;
+    kParams.fStrength = Clamp(iContactShadowStrength.uValue.i, 0, 100) / 100.0f * fShare;
+    kParams.iLength = Clamp(iContactShadowLength.uValue.i, 16, 124);
+    kParams.fThickness = Clamp(iContactShadowThickness.uValue.i, 1, 50) * 0.001f;
+    kParams.bDebug = bContactShadowDebug.uValue.b;
+    rhi::g_pActiveDevice->ApplyContactShadows(kParams);
+}
+
 static void ColorText(char* apOut, size_t auiSize, const char* apName, const float* c)
 {
     snprintf(apOut, auiSize, "%s %.3f %.3f %.3f", apName, c[0], c[1], c[2]);
@@ -3855,6 +3965,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     if (DepthPyramidWanted() && rhi::g_pActiveDevice)
         rhi::g_pActiveDevice->BuildDepthPyramid();
     ApplyAmbientOcclusion(pRenderer);
+    ApplyContactShadows(pRenderer);
 #endif
 
     // The first person player is drawn last with its own shadow pass.

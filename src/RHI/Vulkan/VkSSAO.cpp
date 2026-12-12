@@ -300,6 +300,24 @@ VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool b
     return hPipe;
 }
 
+// The full-screen triangle the composites draw (also used by the contact shadows).
+bool VulkanDevice::EnsureAOVertexShader()
+{
+    if (m_hAOVS)
+        return true;
+    static const char kVs[] =
+        "#version 450\n"
+        "void main() {\n"
+        "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
+        "    gl_Position = vec4(p, 0.0, 1.0);\n"
+        "}\n";
+    ShaderModule kMod;
+    if (!CompileModule(kVs, false, "ssao_vs", kMod, false))
+        return false;
+    m_hAOVS = kMod.module;
+    return true;
+}
+
 // GTAO's final power per strength unit: visibility^(power * strength / 100).
 static const float kGtaoPowerPerStrength = 0.7f;
 
@@ -344,19 +362,8 @@ bool VulkanDevice::EnsureGtaoPass()
         if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hGtaoPipeLayout) != VK_SUCCESS)
             return false;
     }
-    if (!m_hAOVS)
-    {
-        static const char kVs[] =
-            "#version 450\n"
-            "void main() {\n"
-            "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
-            "    gl_Position = vec4(p, 0.0, 1.0);\n"
-            "}\n";
-        ShaderModule kMod;
-        if (!CompileModule(kVs, false, "ssao_vs", kMod, false))
-            return false;
-        m_hAOVS = kMod.module;
-    }
+    if (!EnsureAOVertexShader())
+        return false;
     if (!m_hGtaoCompositePS)
     {
         ShaderModule kMod;

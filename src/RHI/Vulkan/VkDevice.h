@@ -648,6 +648,7 @@ public:
     void W_BeginEvent(const char* pName);
     void W_EndEvent();
     void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
+    void W_ApplyContactShadows(const ContactShadowParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
@@ -914,6 +915,20 @@ public:
     bool EnsureGtaoImages(uint32_t uiWidth, uint32_t uiHeight);
     void ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, GpuImage& kDepth, VkImageView hTarget, uint32_t w,
                    uint32_t h, const int32_t aiView[4]);
+    bool EnsureAOVertexShader();
+    // Contact shadows (VkContactShadows.cpp): Bend Studio's screen-space shadow wavefronts toward the sun in compute at
+    // full size, then a full-screen multiply of the target.
+    VkDescriptorSetLayout m_hCsSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hCsPipeLayout = VK_NULL_HANDLE;
+    VkSampler m_hCsSampler = VK_NULL_HANDLE;
+    VkShaderModule m_hCsCompositePS = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kCsMarch;               // samples per pixel -> pipeline
+    std::vector<std::pair<uint64_t, VkPipeline>> m_kCsComposite;      // (target format << 1 | debug) -> pipeline
+    GpuImage m_kCsImage;                                              // the shadow term, R8 (R16F where R8 cannot be stored)
+    bool m_bCsFailed = false;
+    bool EnsureContactShadowPass();
+    VkPipeline ContactShadowMarch(int iSamples);
+    void DestroyContactShadowPass();
     // Frame data, depth pyramid and debug views (VkFrameData.cpp).
     FrameParams m_kFrameParams = {};
     bool m_bHaveFrameParams = false;
@@ -1181,6 +1196,7 @@ public:
     void BeginEvent(const char* pName) override;
     void EndEvent() override;
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
+    void ApplyContactShadows(const ContactShadowParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
@@ -1190,7 +1206,7 @@ public:
     void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 10, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 11, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;
