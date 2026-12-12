@@ -884,6 +884,12 @@ void VulkanDevice::ApplyContactShadows(const ContactShadowParams& kParams)
     Emit([this, k]() { W_ApplyContactShadows(k); });
 }
 
+void VulkanDevice::ApplyHeightFog(const HeightFogParams& kParams)
+{
+    HeightFogParams k = kParams;
+    Emit([this, k]() { W_ApplyHeightFog(k); });
+}
+
 void VulkanDevice::SetFrameParams(const FrameParams& kParams)
 {
     EmitData(&kParams, sizeof(kParams), [this](const void* d) {

@@ -235,7 +235,7 @@ void VulkanDevice::DestroyAOPass()
         DestroyImage(kImg);
 }
 
-VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply, VkPipelineLayout hLayout)
+VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iMode, VkPipelineLayout hLayout)
 {
     VkPipelineShaderStageCreateInfo akStages[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, m_hAOVS, "main"},
@@ -255,7 +255,19 @@ VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool b
     kMs.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo kDs = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     VkPipelineColorBlendAttachmentState kAtt = {};
-    if (bMultiply)
+    if (iMode == kAOBlend)
+    {
+        // target.rgb = mix(target.rgb, out.rgb, out.a); alpha kept
+        kAtt.blendEnable = VK_TRUE;
+        kAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        kAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        kAtt.colorBlendOp = VK_BLEND_OP_ADD;
+        kAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        kAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        kAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+        kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+    }
+    else if (iMode == kAOMultiply)
     {
         // target.rgb *= occlusion; alpha kept
         kAtt.blendEnable = VK_TRUE;
