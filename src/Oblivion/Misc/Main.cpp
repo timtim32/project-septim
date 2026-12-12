@@ -3076,6 +3076,11 @@ SettingT<INISettingCollection> iContactShadowStrength("iContactShadowStrength:Di
 SettingT<INISettingCollection> iContactShadowLength("iContactShadowLength:Display", 60);       // pixels, 16-124
 SettingT<INISettingCollection> iContactShadowThickness("iContactShadowThickness:Display", 5);  // 0.1% of depth to far
 SettingT<INISettingCollection> bContactShadowDebug("bContactShadowDebug:Display", false);      // show the term only
+// Height fog (RHI/Vulkan/VkHeightFog.cpp): fog that thickens toward the ground, in the weather's fog colour and within
+// its fog distance, strongest around dawn; exteriors only. In the debug overlay, the Video menu and Oblivion.ini.
+SettingT<INISettingCollection> iHeightFogDensity("iHeightFogDensity:Display", 0);     // percent; 0 = off
+SettingT<INISettingCollection> iHeightFogFalloff("iHeightFogFalloff:Display", 600);   // world units per e-fold
+SettingT<INISettingCollection> iHeightFogBase("iHeightFogBase:Display", 0);           // world units above the water
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
 SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
@@ -3533,6 +3538,101 @@ static float WeatherClearness(const TESWeather* apWeather)
     return apWeather->IsCloudy() ? 0.5f : 1.0f;
 }
 
+static const char* s_pHeightFogOff = "off (density 0)";
+static float s_fHeightFogHour = 0.0f;   // the hour's density factor last frame
+
+static const char* HeightFogStatus()
+{
+    if (s_pHeightFogOff)
+        return s_pHeightFogOff;
+    static char s_ac[160];
+    snprintf(s_ac, sizeof(s_ac), "%s, hour factor %.2f", rhi::g_pHeightFogStatus, s_fHeightFogHour);
+    return s_ac;
+}
+
+// The hour's share of the height fog: low by day, a peak around dawn (the middle of the sunrise window), a smaller one
+// around dusk, and a middle level at night (assumption, tuned by eye in City Isle and at Weye).
+static float HeightFogHourFactor(float afHour)
+{
+    Sky* pSky = Sky::GetInstance();
+    float fRiseA = pSky->GetSunriseBegin(), fRiseB = pSky->GetSunriseEnd();
+    float fSetA = pSky->GetSunsetBegin(), fSetB = pSky->GetSunsetEnd();
+    float fDawn = (afHour - (fRiseA + fRiseB) * 0.5f) / 1.5f, fDusk = (afHour - (fSetA + fSetB) * 0.5f) / 1.5f;
+    float fF = 0.25f + 0.75f * expf(-fDawn * fDawn) + 0.25f * expf(-fDusk * fDusk);
+    if (afHour < fRiseA || afHour > fSetB)
+        fF = fF > 0.5f ? fF : 0.5f;
+    return fF;
+}
+
+// Whether a weather gets height fog: classified weathers (pleasant, cloudy, rainy, snow) do; unclassified ones are the
+// art-directed specials (the Oblivion planes' weathers among them), whose own fog stays as authored.
+static float HeightFogWeather(const TESWeather* apWeather)
+{
+    if (!apWeather)
+        return 1.0f;
+    return (apWeather->GetWeatherDataRaw(TESWeather::WD_FLAGS) & 0x0F) ? 1.0f : 0.0f;
+}
+
+static void ApplyHeightFog(NiD3DRenderer* apRenderer)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Height fog";
+        overlay::AddInt(kSection, "Density", &iHeightFogDensity.uValue.i, 0, 300, "%d%%");
+        overlay::AddInt(kSection, "Falloff", &iHeightFogFalloff.uValue.i, 100, 10000, "%d units");
+        overlay::AddInt(kSection, "Base above water", &iHeightFogBase.uValue.i, -5000, 5000, "%d units");
+        overlay::AddText(kSection, HeightFogStatus);
+    }
+    const rhi::FrameParams& f = s_kFrameParams;
+    s_pHeightFogOff = nullptr;
+    bool bWater = f.fWaterHeight > -1e30f;
+    if (iHeightFogDensity.uValue.i <= 0)
+        s_pHeightFogOff = "off (density 0)";
+    else if (f.bInterior)
+        s_pHeightFogOff = "off (interior)";
+    else if (bWater && f.afCameraPos[2] < f.fWaterHeight)
+        s_pHeightFogOff = "off (under water)";
+    else if (f.fFogFar <= f.fFogNear)
+        s_pHeightFogOff = "off (no weather fog)";
+    float fWeather = 0.0f;
+    const TESWeather* pCur = nullptr;
+    if (!s_pHeightFogOff)
+    {
+        Sky* pSky = Sky::GetInstance();
+        pCur = pSky->GetCurrentWeather();
+        float fPct = pSky->GetCurrentWeatherPct();
+        fPct = fPct < 0.0f ? 0.0f : (fPct > 1.0f ? 1.0f : fPct);
+        fWeather = HeightFogWeather(pCur) * fPct
+                   + HeightFogWeather(pSky->GetLastWeather() ? pSky->GetLastWeather() : pCur) * (1.0f - fPct);
+        if (fWeather <= 0.0f)
+            s_pHeightFogOff = "off (unclassified weather, e.g. an Oblivion plane)";
+    }
+    if (s_pHeightFogOff || !rhi::g_pActiveDevice || apRenderer->GetD3DProj()[11] == 0.0f)
+        return;
+    // Palette lock: at the base height, density 100% alone reaches a transmittance of 0.02 (ln 50 = 3.912) at a twelfth
+    // of the weather's fog-far distance (about 12000 units on a clear day), so a thicker weather fog gives a thicker
+    // height fog; tuned by eye at City Isle at 7:00 (a full fog-far reach was too faint to see).
+    s_fHeightFogHour = HeightFogHourFactor(f.fGameHour) * fWeather;
+    rhi::HeightFogParams kParams;
+    kParams.fDensity = Clamp(iHeightFogDensity.uValue.i, 0, 300) / 100.0f * 3.912f * 12.0f / f.fFogFar * s_fHeightFogHour;
+    kParams.fFalloff = 1.0f / (float)Clamp(iHeightFogFalloff.uValue.i, 100, 10000);
+    kParams.fBaseHeight = (bWater ? f.fWaterHeight : 0.0f) + (float)Clamp(iHeightFogBase.uValue.i, -5000, 5000);
+    static float s_fLoggedDensity = -1.0f;
+    if (fabsf(kParams.fDensity - s_fLoggedDensity) > 0.1f * s_fLoggedDensity)
+    {
+        s_fLoggedDensity = kParams.fDensity;
+        rhi::Log("Height fog: hour %.2f factor %.2f (weather %08X flags %02X), fog %.0f..%.0f, base %.0f (water %s), "
+                 "camera z %.0f, extinction at base %.3g per unit (%.0f%% fog over 10000 units at the base)",
+                 f.fGameHour, s_fHeightFogHour, pCur ? pCur->GetFormID() : 0,
+                 pCur ? pCur->GetWeatherDataRaw(TESWeather::WD_FLAGS) : 0, f.fFogNear, f.fFogFar, kParams.fBaseHeight,
+                 bWater ? "yes" : "none",
+                 f.afCameraPos[2], kParams.fDensity, 100.0f * (1.0f - expf(-kParams.fDensity * 10000.0f)));
+    }
+    rhi::g_pActiveDevice->ApplyHeightFog(kParams);
+}
+
 static void ApplyContactShadows(NiD3DRenderer* apRenderer)
 {
     static bool s_bRegistered;
@@ -3966,6 +4066,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         rhi::g_pActiveDevice->BuildDepthPyramid();
     ApplyAmbientOcclusion(pRenderer);
     ApplyContactShadows(pRenderer);
+    ApplyHeightFog(pRenderer);
 #endif
 
     // The first person player is drawn last with its own shadow pass.

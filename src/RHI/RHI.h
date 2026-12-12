@@ -37,6 +37,7 @@ enum Backend
 class Device;
 struct AmbientOcclusionParams;
 struct ContactShadowParams;
+struct HeightFogParams;
 struct PostProcessParams;
 struct TonemapParams;
 struct BloomParams;
@@ -299,6 +300,8 @@ public:
     // Screen-space contact shadows toward the last FrameParams' sun over the bound render target, from the bound depth
     // buffer, inside the current viewport (called where the ambient occlusion runs). A no-op on backends without it.
     virtual void ApplyContactShadows(const ContactShadowParams& kParams) { (void)kParams; }
+    // Height fog over the world depth, on top of the engine's distance fog (FrameParams fog colour and distances).
+    virtual void ApplyHeightFog(const HeightFogParams& kParams) { (void)kParams; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
@@ -403,6 +406,17 @@ struct ContactShadowParams
     int iLength;         // shadow length in pixels (samples per pixel)
     float fThickness;    // assumed thickness of each depth sample, a fraction of the depth left to the far plane
     bool bDebug;         // write the shadow term itself instead of darkening the scene
+};
+
+// What the last height fog pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pHeightFogStatus;
+
+// Height fog: density a * exp(-b * (z - base)) along each view ray, coloured by the weather's fog colour.
+struct HeightFogParams
+{
+    float fDensity;      // a: extinction at the base height, per world unit (already scaled by hour and setting)
+    float fFalloff;      // b: per world unit of height
+    float fBaseHeight;   // world z where the density is a
 };
 
 // One frame's camera, sun and weather data, filled by Main::DrawWorld from the world camera, the renderer and the

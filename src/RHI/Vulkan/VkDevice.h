@@ -649,6 +649,7 @@ public:
     void W_EndEvent();
     void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
     void W_ApplyContactShadows(const ContactShadowParams& kParams);
+    void W_ApplyHeightFog(const HeightFogParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
@@ -903,7 +904,9 @@ public:
     // half size on the depth pyramid, then a bilateral upsample that multiplies the target.
     VkShaderModule m_hAOVS = VK_NULL_HANDLE;
     bool m_bAOFailed = false;
-    VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, bool bMultiply, VkPipelineLayout hLayout);
+    // Full-screen composite pipelines: write the output, multiply the target by it, or blend it by its alpha.
+    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2 };
+    VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iMode, VkPipelineLayout hLayout);
     void DestroyAOPass();
     VkDescriptorSetLayout m_hGtaoSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_hGtaoPipeLayout = VK_NULL_HANDLE;
@@ -929,6 +932,15 @@ public:
     bool EnsureContactShadowPass();
     VkPipeline ContactShadowMarch(int iSamples);
     void DestroyContactShadowPass();
+    // Height fog (VkHeightFog.cpp): one blended full-screen pass over the world depth.
+    VkDescriptorSetLayout m_hHfSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hHfPipeLayout = VK_NULL_HANDLE;
+    VkSampler m_hHfSampler = VK_NULL_HANDLE;
+    VkShaderModule m_hHfPS = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kHfPipelines;   // (target format, pipeline)
+    bool m_bHfFailed = false;
+    bool EnsureHeightFogPass();
+    void DestroyHeightFogPass();
     // Frame data, depth pyramid and debug views (VkFrameData.cpp).
     FrameParams m_kFrameParams = {};
     bool m_bHaveFrameParams = false;
@@ -1197,6 +1209,7 @@ public:
     void EndEvent() override;
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
     void ApplyContactShadows(const ContactShadowParams& kParams) override;
+    void ApplyHeightFog(const HeightFogParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;
@@ -1206,7 +1219,7 @@ public:
     void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 11, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 12, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;

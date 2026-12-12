@@ -422,6 +422,7 @@ void VulkanDevice::DestroyDrawResources()
     DestroyGammaPass();
     DestroyAOPass();
     DestroyContactShadowPass();
+    DestroyHeightFogPass();
     DestroyFrameDataPass();
     DestroyOverlayPass();
     DestroyPostPass();

@@ -138,6 +138,11 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iContactShadowThickness=5: assumed thickness of each depth sample, in 0.1% of the depth left to the far
   plane (1-50)
 - [Display] bContactShadowDebug=0: show the contact shadow term only
+- [Display] iHeightFogDensity=0: height fog in percent, 0 = off (Video menu: Height Fog); fog that thickens toward the
+  water level in the weather's fog colour, strongest around dawn, exteriors only; it never adds fog beyond the game's
+  own fog wall
+- [Display] iHeightFogFalloff=600: height in world units over which the height fog thins by a factor e (100-10000)
+- [Display] iHeightFogBase=0: height of the densest fog relative to the cell's water level, in world units
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
   keeps running (Video menu: Post AA)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA
@@ -221,6 +226,6 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
 - `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
   `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
   the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary), as have the contact
-  shadows (`gpu_fx_cs`, "contact shadows").
+  shadows (`gpu_fx_cs`, "contact shadows") and the height fog (`gpu_fx_fog`, "height fog").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.
