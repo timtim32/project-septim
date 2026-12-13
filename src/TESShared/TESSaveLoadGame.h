@@ -1703,7 +1703,7 @@ public:
     UInt8 pad49[3];                 // 49. Name src: inferred
 private:
     UInt8* m_pFileIndexArray;         // 4C save file index -> loaded file index. Name src: OR PDB
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 public:
     // OBSE's ResolveRefID: plugin count of the loaded save and its save index -> loaded index table.
     UInt8 GetSavedPluginCount() const { return m_iSavedPluginCount; }

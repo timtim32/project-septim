@@ -52,7 +52,7 @@ inline SettingT<RegSettingCollection>::SettingT(const char* apName, SInt32 aiVal
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 0x004320F0 PC1.0 0x004321A0 XB1.0 ?.
 template <>
 inline SettingT<RegSettingCollection>::SettingT(const char* apName, const char* apValue)
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     : Setting(apName, apValue)
 #else
     : Setting(apName, (UInt32)(uintptr_t)apValue)

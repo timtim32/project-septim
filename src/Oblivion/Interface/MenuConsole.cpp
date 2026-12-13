@@ -101,6 +101,9 @@
 #include "TESShared/CombatFormulas.h"
 #include <xmmintrin.h>
 #include "Oblivion/Interface/Menus/SleepWaitMenu.h"
+#include "Oblivion/Misc/Main.h"
+#include "Oblivion/Misc/controls.h"
+#include "Port/Platform.h"
 
 // GLOBAL PC1.2.1 0x00B13980 XB1.2.1 ? PC1.2 0x00B13980 PC1.1 0x00AD4468 PC1.0 0x00ABEE78 XB1.0 ?. Name src: OR PDB
 SInt32 iConsoleLineSpacing = 35;
@@ -296,6 +299,313 @@ void MenuConsole::PrintLine(const char* apString, va_list axList)
     }
 }
 
+static char* ReadClipboardText()
+{
+#ifdef VIBLIVION_SDL
+    return port::GetClipboardText();
+#elif defined(_WIN32)
+    if (!OpenClipboard(0))
+        return 0;
+    char* pOut = 0;
+    HANDLE hData = GetClipboardData(CF_TEXT);
+    if (hData)
+    {
+        const char* pText = (const char*)GlobalLock(hData);
+        if (pText)
+        {
+            SIZE_T uMax = GlobalSize(hData);
+            size_t uLen = strnlen(pText, uMax);
+            if (uLen > 0)
+            {
+                pOut = (char*)malloc(uLen + 1);
+                if (pOut)
+                {
+                    memcpy(pOut, pText, uLen);
+                    pOut[uLen] = 0;
+                }
+            }
+            GlobalUnlock(hData);
+        }
+    }
+    CloseClipboard();
+    return pOut;
+#else
+    return 0;
+#endif
+}
+
+static void ReleaseClipboardText(char* apText)
+{
+    if (!apText)
+        return;
+#ifdef VIBLIVION_SDL
+    port::FreeClipboardText(apText);
+#elif defined(_WIN32)
+    free(apText);
+#endif
+}
+
+static void AppendLatin1AsUtf8(std::string& aOut, const char* apSrc)
+{
+    if (!apSrc)
+        return;
+    for (const unsigned char* p = (const unsigned char*)apSrc; *p; ++p)
+    {
+        unsigned char uc = *p;
+        if (uc < 0x80)
+            aOut.push_back((char)uc);
+        else
+        {
+            aOut.push_back((char)(0xC0 | (uc >> 6)));
+            aOut.push_back((char)(0x80 | (uc & 0x3F)));
+        }
+    }
+}
+
+static bool WriteClipboardText(const std::string& aText)
+{
+    if (aText.empty())
+        return false;
+#ifdef VIBLIVION_SDL
+    return port::SetClipboardText(aText.c_str());
+#elif defined(_WIN32)
+    std::string kCrlf;
+    kCrlf.reserve(aText.size() + 32);
+    for (size_t i = 0; i < aText.size(); ++i)
+    {
+        char c = aText[i];
+        if (c == '\r')
+            continue;
+        if (c == '\n')
+            kCrlf.push_back('\r');
+        kCrlf.push_back(c);
+    }
+    if (!OpenClipboard(0))
+        return false;
+    bool bOk = false;
+    if (EmptyClipboard())
+    {
+        HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, kCrlf.size() + 1);
+        if (hMem)
+        {
+            void* pDst = GlobalLock(hMem);
+            if (pDst)
+            {
+                memcpy(pDst, kCrlf.c_str(), kCrlf.size() + 1);
+                GlobalUnlock(hMem);
+                if (SetClipboardData(CF_TEXT, hMem))
+                    bOk = true;
+                else
+                    GlobalFree(hMem);
+            }
+            else
+                GlobalFree(hMem);
+        }
+    }
+    CloseClipboard();
+    return bOk;
+#else
+    return false;
+#endif
+}
+
+static bool IsClipboardShortcutModifierDown()
+{
+    InterfaceManager* pim = InterfaceManager::Instance(0, 1);
+    Controls* pControls = appMain ? appMain->GetControls() : 0;
+    // Exclude Alt / AltGr (Windows synthesizes AltGr as LCtrl + RAlt on European layouts).
+    if ((pim && (pim->iModifierKeys & 1) != 0)
+        || (pControls && (pControls->GetKeyboardButton(0x38, 0) != 0 || pControls->GetKeyboardButton(0xB8, 0) != 0)))
+        return false;
+    if (pim && (pim->iModifierKeys & 2) != 0)
+        return true;
+    if (!pControls)
+        return false;
+    if (pControls->GetKeyboardButton(0x1D, 0) != 0 || pControls->GetKeyboardButton(0x9D, 0) != 0)
+        return true;
+#ifdef __APPLE__
+    if (pControls->GetKeyboardButton(0xDB, 0) != 0 || pControls->GetKeyboardButton(0xDC, 0) != 0)
+        return true;
+#endif
+    return false;
+}
+
+void MenuConsole::CopyToClipboard()
+{
+    char pbuf[0x800];
+    pbuf[0] = 0;
+    DebugText::Instance(1)->GetDebugText(pbuf, (float)iConsoleXPos, (float)iConsoleYPos, 1);
+    pbuf[0x7FE] = 0;
+
+    std::string kInput;
+    const char* pCursor = strchr(pbuf, '|');
+    if (pCursor)
+    {
+        kInput.assign(pbuf, (size_t)(pCursor - pbuf));
+        kInput.append(pCursor + 1);
+    }
+    else
+        kInput.assign(pbuf);
+
+    std::string kOut;
+    if (!kInput.empty())
+    {
+#ifdef VIBLIVION_SDL
+        AppendLatin1AsUtf8(kOut, kInput.c_str());
+#else
+        kOut = kInput;
+#endif
+    }
+    else
+    {
+        for (NiTListItem<BSStringT<char> >* pNode = xStrings.m_pkHead; pNode; pNode = pNode->m_pkNext)
+        {
+            const char* pLine = pNode->m_element.String();
+            if (!pLine)
+                continue;
+            if (!kOut.empty())
+                kOut.push_back('\n');
+#ifdef VIBLIVION_SDL
+            AppendLatin1AsUtf8(kOut, pLine);
+#else
+            kOut.append(pLine);
+#endif
+        }
+    }
+    if (!kOut.empty())
+        WriteClipboardText(kOut);
+}
+
+void MenuConsole::PasteFromClipboard()
+{
+    char* pClip = ReadClipboardText();
+    if (!pClip)
+        return;
+
+    const size_t kMaxLineLen = 0x7FD;
+    std::vector<std::string> kLines;
+    const char* p = pClip;
+    while (*p)
+    {
+        std::string kLine;
+        bool bHasNonSpace = false;
+        while (*p && *p != '\r' && *p != '\n')
+        {
+            unsigned char uc = (unsigned char)*p;
+            char c = 0;
+#ifdef VIBLIVION_SDL
+            if ((uc == 0xC2 || uc == 0xC3) && (((unsigned char)p[1] & 0xC0) == 0x80))
+            {
+                unsigned char uDecoded = (unsigned char)(((uc & 0x03) << 6) | ((unsigned char)p[1] & 0x3F));
+                c = (uDecoded == 0xA0) ? ' ' : (char)uDecoded;   // UTF-8 Latin-1 (incl. NBSP -> space)
+                p += 2;
+            }
+            else if (uc == 0xE2 && (unsigned char)p[1] == 0x80 && p[2])
+            {
+                unsigned char uc2 = (unsigned char)p[2];
+                if (uc2 == 0x9C || uc2 == 0x9D)
+                    c = '"';   // UTF-8 smart double quotes
+                else if (uc2 == 0x98 || uc2 == 0x99)
+                    c = '\'';  // UTF-8 smart single quotes
+                else if (uc2 == 0x93 || uc2 == 0x94)
+                    c = '-';   // UTF-8 en/em dashes
+                if (c)
+                    p += 3;
+            }
+#endif
+            if (!c)
+            {
+                p++;
+                c = (uc == '\t') ? ' ' : (char)uc;
+            }
+            // '|' is the DebugText console cursor sentinel; strip it to avoid dual cursors.
+            if ((unsigned char)c < 0x20 || c == 0x7F || c == '|')
+                continue;
+            if (kLine.size() < kMaxLineLen)
+                kLine.push_back(c);
+            if (c != ' ')
+                bHasNonSpace = true;
+        }
+        if (*p == '\r')
+        {
+            p++;
+            if (*p == '\n')
+                p++;
+        }
+        else if (*p == '\n')
+            p++;
+        if (bHasNonSpace)
+            kLines.push_back(kLine);
+    }
+    ReleaseClipboardText(pClip);
+
+    if (kLines.empty())
+        return;
+
+    char pbuf[0x800];
+    pbuf[0] = 0;
+    DebugText::Instance(1)->GetDebugText(pbuf, (float)iConsoleXPos, (float)iConsoleYPos, 1);
+    pbuf[0x7FE] = 0;
+
+    std::string kPrefix;
+    std::string kSuffix;
+    const char* pCursor = strchr(pbuf, '|');
+    if (pCursor)
+    {
+        kPrefix.assign(pbuf, (size_t)(pCursor - pbuf));
+        kSuffix.assign(pCursor + 1);
+    }
+    else
+        kPrefix.assign(pbuf);
+
+    if (kLines.size() == 1)
+    {
+        size_t uAvail = (kPrefix.size() + kSuffix.size() < kMaxLineLen)
+            ? (kMaxLineLen - kPrefix.size() - kSuffix.size())
+            : 0;
+        std::string kResult = kPrefix;
+        if (uAvail > 0)
+            kResult.append(kLines[0], 0, kLines[0].size() < uAvail ? kLines[0].size() : uAvail);
+        kResult.push_back('|');
+        kResult.append(kSuffix);
+
+        BSStringT<char> xstr(kResult.c_str());
+        if (xInputs.GetSize())
+            xInputs.RemoveHead();
+        xInputs.AddHead(xstr);
+        DebugText::Instance(1)->Print(kResult.c_str(), (float)iConsoleXPos, (float)iConsoleYPos, 1, -1, -1.0f,
+            iConsoleFont.uValue.u);
+        return;
+    }
+
+    for (size_t i = 0; i < kLines.size(); ++i)
+    {
+        if (MenuConsole::Instance(false) != this || !IsVisible())
+            break;
+        std::string kLine;
+        const bool bFirst = (i == 0 && !kPrefix.empty());
+        const bool bLast = (i + 1 == kLines.size() && !kSuffix.empty());
+        if (bFirst)
+            kLine = kPrefix;
+        size_t uReserved = bLast ? kSuffix.size() : 0;
+        size_t uAvail = (kLine.size() + uReserved < kMaxLineLen)
+            ? (kMaxLineLen - kLine.size() - uReserved)
+            : 0;
+        if (uAvail > 0)
+            kLine.append(kLines[i], 0, kLines[i].size() < uAvail ? kLines[i].size() : uAvail);
+        if (bLast)
+        {
+            size_t uTailAvail = (kLine.size() < kMaxLineLen) ? (kMaxLineLen - kLine.size()) : 0;
+            if (uTailAvail > 0)
+                kLine.append(kSuffix, 0, kSuffix.size() < uTailAvail ? kSuffix.size() : uTailAvail);
+        }
+        kLine.push_back('|');
+        DebugText::Instance(1)->Print(kLine.c_str(), (float)iConsoleXPos, (float)iConsoleYPos, 1, -1, -1.0f,
+            iConsoleFont.uValue.u);
+        Idle(0x80000008);
+    }
+}
+
 // Handles a key typed into the open console. The input line keeps a '|' cursor: Enter prints the line, keeps
 // it in the history and runs it (a few built-in debug commands, a "bat" file of lines, else a console script);
 // the other keys edit the line, move the cursor, page the output or walk the history. Returns whether the key
@@ -308,6 +618,16 @@ bool MenuConsole::Idle(SInt32 aiKey)
         return false;
     if (!aiKey)
         return true;
+    if ((aiKey == 'v' || aiKey == 'V') && IsClipboardShortcutModifierDown())
+    {
+        PasteFromClipboard();
+        return true;
+    }
+    if ((aiKey == 'c' || aiKey == 'C') && IsClipboardShortcutModifierDown())
+    {
+        CopyToClipboard();
+        return true;
+    }
     char pbuf[0x800];
     char pubuf[0x800];
     DebugText::Instance(1)->GetDebugText(pbuf, (float)iConsoleXPos, (float)iConsoleYPos, 1);

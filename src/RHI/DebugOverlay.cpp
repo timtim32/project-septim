@@ -1,5 +1,5 @@
 // In-game debug overlay: Dear ImGui driven by SDL events, drawn by the render backend at Present (see DebugOverlay.h).
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #include "RHI/DebugOverlay.h"
 #include "RHI/RHI.h"

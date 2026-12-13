@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESConditionItem.cpp).
 #include <float.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 // OBSE's commands extend the function table past the game's own
 #define SCRIPT_FUNCTION_AT(i) (*OBSEHooks::ConditionFunction(i))
@@ -188,17 +188,20 @@ void TESConditionItem::Load(TESFile* apFile)
     {
         // The old CTDT layout is flagged in the low byte of bOldVariableData.
         bool bOldVariableData = apFile->GetTESChunk() == 'TDTC';
-#ifdef TES4_PTR64  // file layout (24 bytes): flags, value or global ID, function, param 1, param 2, unused
+#ifdef VIBLIVION  // file layout (24 bytes): flags, value or global ID, function, param 1, param 2, unused
         {
             typedef CONDITION_ITEM_DATA D;
-            static const DiskField kFields[] = { TES4_DISK_FIELD(D, iFlags, 0), TES4_DISK_FIELD(D, pGlobal, 4),
-                TES4_DISK_FIELD(D, FunctionData.iFunction, 8), TES4_DISK_FIELD(D, FunctionData.pad02, 10),
-                TES4_DISK_FIELD(D, FunctionData.pParam[0], 12), TES4_DISK_FIELD(D, FunctionData.pParam[1], 16) };
+            static const DiskField kFields[] = {
+                VIBLIVION_DISK_FIELD(D, iFlags, 0), VIBLIVION_DISK_FIELD(D, pGlobal, 4),
+                VIBLIVION_DISK_FIELD(D, FunctionData.iFunction, 8), VIBLIVION_DISK_FIELD(D, FunctionData.pad02, 10),
+                VIBLIVION_DISK_FIELD(D, FunctionData.pParam[0], 12),
+                VIBLIVION_DISK_FIELD(D, FunctionData.pParam[1], 16) };
             UInt8 aucDisk[0x18];
             memset(aucDisk, 0, sizeof(aucDisk));
             UInt32 uiSize = apFile->GetChunkSize();
             apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields,
+                VIBLIVION_DISK_COUNT(kFields));
         }
 #else
         apFile->GetChunkData(&Data, 0x18);

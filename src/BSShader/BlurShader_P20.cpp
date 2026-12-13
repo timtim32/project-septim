@@ -309,7 +309,7 @@ void BlurShader_P20::Render(NiGeometry* apGeometry, BSRenderedTexture** appSourc
     float fSrcY = fTexelSrcY + 0.0f;
     float fDownSrcX = fSrcX;
     float fDownSrcY = fSrcY;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Progressive <=2x bilinear blit chain before BlurShader_P20's bright-pass into TEX_BLUR20_BUFFER
     // so high resolutions (1080p/1440p/4K -> 256x256) never skip source pixels and cause bloom Moire.
     // Using flags=0x106 (NODEPTH, non-precreated) avoids spSharedDepthBuffer and lets BSTextureManager::Update auto-evict on resize.
@@ -354,7 +354,7 @@ void BlurShader_P20::Render(NiGeometry* apGeometry, BSRenderedTexture** appSourc
     pRenderer->SetScreenSpaceCameraData(0);
     ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
     BSRenderedTexture::StopOffscreen();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (pBlurSrc != *appSource)
         BSShaderManager::pTextureManager->ReturnRenderedTexture(pBlurSrc);
 #endif

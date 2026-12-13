@@ -125,7 +125,7 @@ inline float NiSin(float fRadians) { return float(sin(fRadians)); }
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 0x82287A60 PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 inline void NiSinCos(float fRadians, float& fSin, float& fCos)
 {
-#if defined(XENON) || defined(TES4_PTR64)
+#if defined(XENON) || defined(VIBLIVION)
     // No x87 on the PowerPC or in x64 code: the library sin and cos.
     fSin = (float)sin(fRadians);
     fCos = (float)cos(fRadians);

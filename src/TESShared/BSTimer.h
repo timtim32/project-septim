@@ -22,7 +22,7 @@ public:
     void Update(UInt32 aiTime);
     // Name src: OR PDB
     void Update();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Update() timed by QueryPerformanceCounter, not 15.6 ms GetTickCount. GetTime() still uses GetTickCount.
     void UpdateHiRes();
     // iFPSClamp (Main.cpp InitTES).

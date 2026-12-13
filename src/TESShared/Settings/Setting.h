@@ -102,7 +102,7 @@ public:
     // Inlined into the SettingT constructors.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     Setting(const char* apName, UInt32 auiValue) { pKey = apName; uValue.u = auiValue; }
-#ifdef TES4_PTR64  // string values do not fit the UInt32 constructor
+#ifdef VIBLIVION  // string values do not fit the UInt32 constructor
     Setting(const char* apName, const char* apValue) { pKey = apName; uValue.str = apValue; }
 #endif
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

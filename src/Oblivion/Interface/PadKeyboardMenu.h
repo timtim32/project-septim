@@ -1,9 +1,9 @@
-// On-screen keyboard for the pad (TES4_GAMEPAD_UI): opens over a text field being edited (names, save names, the
+// On-screen keyboard for the pad (VIBLIVION_SDL): opens over a text field being edited (names, save names, the
 // class name) or the console while the pad is in use, and types into it as the keyboard would.
 #ifndef OBLIVION_INTERFACE_PADKEYBOARDMENU_H
 #define OBLIVION_INTERFACE_PADKEYBOARDMENU_H
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/Menu.h"
 #include "Types.h"
 

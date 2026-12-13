@@ -35,7 +35,7 @@
 #include <string.h>
 #include "Types.h"
 #include <windows.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -413,7 +413,7 @@ void MainMenu::ConfirmNewGame()
         // 1.2 change: player anims are no longer queued when a new game starts.
         pPlayer->QueuePlayerAnims();
 #endif
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::NewGame();  // OBSE replaced this call
 #else
         DoNothing();

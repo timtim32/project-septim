@@ -394,7 +394,7 @@ MemoryPool* MemoryPool::pMemoryPoolsBySize[0x81];
 // FUNCTION PC1.2.1 0x00401F40 XB1.2.1 0x82111748 PC1.2 0x00401F50 PC1.1 0x00401FE0 PC1.0 0x00401F60 XB1.0 ?.
 void MemoryHeap::CreatePool(UInt32 blockSize, UInt32 poolSize, const char* name)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (bNoPools)
         return;   // a failed pool's destructor frees its never-set page table
 #endif
@@ -427,7 +427,7 @@ UInt32 MemoryHeap::GetAvailablePhysicalMemory()
 // FUNCTION PC1.2.1 0x00401260 XB1.2.1 0x821102D0 PC1.2 0x00401270 PC1.1 0x00401210 PC1.0 0x004010B0 XB1.0 ?.
 void MemoryHeap::InitHeap(size_t size, bool abNoPools)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Block heap and pools assume 32-bit addresses (28-bit sizes, pool table by address >> 24). Leave the heap
     // empty: with uiHeapSize == 0 every call falls through to the 16-byte aligned CRT heap.
     memset(&iDefaultAlignment, 0, (char*)&bDeleted + 1 - (char*)&iDefaultAlignment);
@@ -445,7 +445,7 @@ void MemoryHeap::InitHeap(size_t size, bool abNoPools)
     MinFreeBlockSize = 0x10;
     pBlockPageList = 0;
     uiReserved58 = 0;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // One contiguous 768 MB reservation can fail around system DLLs (retail silently exit(0)s): retry top-down,
     // then smaller, and log to MemoryHeap.log.
     pMemHeap = (uintptr_t)DoHeapAllocation(size);
@@ -624,8 +624,15 @@ MemoryHeap::Stats* MemoryHeap::GetStats(Stats* __restrict out, bool walkBlocks)
     return out;
 }
 
-#ifdef TES4_PTR64
-// Page heap, enabled by TES4_GUARD_HEAP=1: each block ends at a guard page and freed pages are never reused, so
+#ifdef VIBLIVION
+// VIBLIVION_GUARD_HEAP, or its old name TES4_GUARD_HEAP.
+static DWORD GuardHeapEnv(char* apBuf, DWORD auiSize)
+{
+    DWORD uiLen = GetEnvironmentVariableA("VIBLIVION_GUARD_HEAP", apBuf, auiSize);
+    return uiLen ? uiLen : GetEnvironmentVariableA("TES4_GUARD_HEAP", apBuf, auiSize);
+}
+
+// Page heap, enabled by VIBLIVION_GUARD_HEAP=1: each block ends at a guard page and freed pages are never reused, so
 // overruns and use-after-free fault at the culprit. Overruns inside the 16-byte rounding are caught on free.
 namespace GuardHeap
 {
@@ -643,7 +650,7 @@ namespace GuardHeap
         if (iEnabled < 0)
         {
             char buf[8] = {0};
-            bool on = GetEnvironmentVariableA("TES4_GUARD_HEAP", buf, sizeof(buf)) && buf[0] == '1';
+            bool on = GuardHeapEnv(buf, sizeof(buf)) && buf[0] == '1';
             if (on)
                 pArena = (char*)VirtualAlloc(0, kArena, MEM_RESERVE, PAGE_NOACCESS);
             iEnabled = (on && pArena) ? 1 : 0;
@@ -720,7 +727,7 @@ namespace GuardHeap
         VirtualFree(base, (size_t)h->uiPages * kPage, MEM_DECOMMIT);
     }
 }
-// TES4_GUARD_HEAP=2: canaries, a poisoned quarantine of freed blocks, allocating stacks; damage goes to GuardHeap.log.
+// VIBLIVION_GUARD_HEAP=2: canaries, a poisoned quarantine of freed blocks, allocating stacks; damage to GuardHeap.log.
 namespace CanaryHeap
 {
     static const UInt32 kMagic = 0x43414E41;            // 'CANA'
@@ -741,7 +748,7 @@ namespace CanaryHeap
         if (iEnabled < 0)
         {
             char buf[8] = {0};
-            iEnabled = GetEnvironmentVariableA("TES4_GUARD_HEAP", buf, sizeof(buf)) && buf[0] == '2';
+            iEnabled = GuardHeapEnv(buf, sizeof(buf)) && buf[0] == '2';
             if (iEnabled)
                 InitializeCriticalSection(&kLock);
         }
@@ -846,7 +853,7 @@ MemoryPool* g_apPoolsByAddress[256];
 size_t MemoryHeap::Size(void* apPointer)
 {
     uintptr_t address = (uintptr_t)apPointer;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (GuardHeap::Owns(apPointer))
         return GuardHeap::Size(apPointer);
     if (CanaryHeap::Is(apPointer))
@@ -949,7 +956,7 @@ void MemoryHeap::Free(void* ptr)
 {
     if (!ptr)
         return;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (GuardHeap::Owns(ptr))
         return GuardHeap::Free(ptr);
     if (CanaryHeap::Is(ptr))
@@ -996,7 +1003,7 @@ void* MemoryHeap::Allocate(size_t aSize, bool __formal)
 {
     if (!uiHeapSize)
     {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (GuardHeap::Enabled())
             return GuardHeap::Alloc(aSize);
         if (CanaryHeap::Enabled())
@@ -1294,7 +1301,7 @@ void MemoryHeap::CleanEnd()
 // FUNCTION PC1.2.1 0x00401A30 XB1.2.1 0x82111510 PC1.2 0x00401A40 PC1.1 0x00401AC0 PC1.0 0x004019A0 XB1.0 ?.
 void MemoryHeap::TryAndDefragment(Block* block)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Heap over 256 MB: skip merges that would overflow the 28-bit size field.
     while (block && block->Prev() && block->Prev()->IsFree()
         && block->Prev()->size + block->size + BLOCK_HEADER_SIZE <= 0x0FFFFFFF)

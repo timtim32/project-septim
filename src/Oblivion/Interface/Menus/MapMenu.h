@@ -20,7 +20,7 @@ class NiNode;
 // CLASS MapMenu. Name src: EXE
 class MapMenu : public Menu
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:
@@ -179,7 +179,7 @@ private:
     // Name src: inferred.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 0x82331A68 PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     void SetMapPosition(float afX, float afY, bool abWorldMap);
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82331960 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
     void ScrollMap(float afX, float afY, bool abWorldMap);

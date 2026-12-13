@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESQuestStage.cpp).
 #include "BSShared/BSAssert.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include <float.h>
@@ -237,7 +237,7 @@ static BSStringT<char> cLogEntry;
 // FUNCTION PC1.2.1 0x0052AF40 XB1.2.1 0x8227D9D8 PC1.2 0x0052AC70 PC1.1 0x0051FB50 PC1.0 0x0051FF70 XB1.0 ?.
 char* TESQuestStageItem::GetLogEntry(TESForm* apOwner)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (const char* ptext = OBSEHooks::QuestStageText(this))    // SetStageText
         return (char*)ptext;
 #endif

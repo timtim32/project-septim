@@ -2,7 +2,7 @@
 #ifndef TESSHARED_HAVOK_CAMERACASTER_H
 #define TESSHARED_HAVOK_CAMERACASTER_H
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #include <control.h>
 #include <dinput.h>
 #include <dsound.h>
@@ -17,7 +17,7 @@
 #include "Oblivion/AI/Character.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/controls.h"
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #include <strmif.h>
 #endif
 #include "TESShared/ActorValue.h"

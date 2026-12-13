@@ -1,7 +1,7 @@
 // Native OBSE: the game's calls into the OBSE runtime, at the places OBSE patched the retail exe.
 // Only this header is included by game code; it needs nothing beyond Types.h.
 #pragma once
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 
 #include "Types.h"
 #include <stdarg.h>

@@ -678,7 +678,7 @@ static inline bool IsScissorShape(NiAVObject* apObject)
     return false;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // Scissor rectangles in pixels follow a fitted menu's scale about the screen centre.
 static void FitScissor(Tile* apTile, float& afLeft, float& afTop, float& afRight, float& afBottom)
 {
@@ -732,7 +732,7 @@ void Tile::ReClipChildren(float afx, float afy, float afx2, float afy2)
                 }
                 if (ptri)
                 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     float fL = afx, fT = afy, fR = afx2, fB = afy2;
                     FitScissor(pitem, fL, fT, fR, fB);
                     ptri->SetScissorRect((SInt32)fL, (SInt32)fT, (SInt32)fR, (SInt32)fB);
@@ -986,7 +986,7 @@ void Tile::Release()
         pim->pDragOverTileTarget = 0;
         pim->pDragOverTileMenu = 0;
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (InterfaceManager::spPickedTile == this)
         InterfaceManager::spPickedTile = 0;
 #endif
@@ -1079,7 +1079,7 @@ Tile::~Tile()
     }
     if (pim->GetCurrentFocusTarget() == this)
         pim->pMouseOverTarget = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (InterfaceManager::spPickedTile == this)
         InterfaceManager::spPickedTile = 0;
 #endif
@@ -2088,7 +2088,7 @@ Tile* Tile::ReadFile(const char* apName)
 }
 #endif
 
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_PTR64)
+#ifdef VIBLIVION
 Tile* Tile::ReadXMLText(const char* apName, const char* apText)
 {
     gb_Parse_Error = false;
@@ -2708,7 +2708,7 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
                         b--;
                     } while (collect[0]);
                     collect[b + 1] = 0;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
                     // a pad entity reads as <copy src="screen()" trait="_pad..."/>, which follows the device in use
                     const char* pPadTrait = collect[0] == '&' ? GamepadUI::PadEntityTrait(collect, apName) : 0;
                     if (pPadTrait)
@@ -3436,7 +3436,7 @@ bool Tile::UpdateTile()
                             xpos.x = (float)((double)xpos.x - InterfaceManager::GetScreenWidth() * 0.5);
                             xpos.z = (float)((double)(InterfaceManager::GetScreenHeight() + xpos.z)
                                 - InterfaceManager::GetScreenHeight() * 0.5);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                             // A menu too big for the UI scale shrinks about the canvas centre (picking follows).
                             float fFit = InterfaceManager::QMenuFit(this);
                             xpos.x *= fFit;
@@ -3496,7 +3496,7 @@ bool Tile::UpdateTile()
                         float fBottom = (fy + pparent->GetFloat(Tile::eHeight)) * fScaleY;
                         float fLeft = fx * fScaleX;
                         float fTop = fy * fScaleY;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                         FitScissor(this, fLeft, fTop, fRight, fBottom);
 #endif
                         pModel->CompactChildArray();

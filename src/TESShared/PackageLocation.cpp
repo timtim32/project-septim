@@ -215,7 +215,7 @@ bool PackageLocation::Compare(PackageLocation* apCompare)
         return true;
     if (GetRadius() != apCompare->GetRadius())
         return true;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (GetLocReference() != apCompare->GetLocReference())
         return true;
     if (GetLocCell() != apCompare->GetLocCell())
@@ -412,7 +412,7 @@ void PackageLocation::LoadGame()
         }
         break;
     case 5:
-#ifdef TES4_PTR64  // 4-byte value into the pointer-sized slot
+#ifdef VIBLIVION  // 4-byte value into the pointer-sized slot
         this->pObject = 0;
 #endif
         pSaveLoadGame->LoadGameData(&this->pObject, 4);

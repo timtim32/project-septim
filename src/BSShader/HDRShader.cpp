@@ -412,7 +412,7 @@ float g_afHDRKernelHigh[64] = { 2.5f, 2.5f, 0.0625f, 0.0f, 1.5f, 2.5f, 0.0625f, 
 // GLOBAL PC1.2.1 0x00B2C7A8 XB1.2.1 ? PC1.2 0x00B27638 PC1.1 0x00AE77C0 PC1.0 0x00AD21B0 XB1.0 ?. Name src: inferred
 float g_afHDRKernelLow[16] = { 3.0f, 3.0f, 0.25f, 0.0f, 1.0f, 3.0f, 0.25f, 0.0f, 1.0f, 1.0f, 0.25f, 0.0f, 3.0f, 1.0f, 0.25f, 0.0f };
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 // Per-pass blur texel stride (integer texel steps for FILTER_NEAREST) and luminance downsample step override.
 static UInt32 s_uiHDRBlurStride = 1u;
 static float s_afHDRLuminanceStepScale[2] = { 0.0f, 0.0f };
@@ -468,7 +468,7 @@ static float ComputeHDRBlurTexelStep(BSRenderedTexture* apTex, bool abVertical)
     UInt32 uiAxis = abVertical ? apTex->GetHeight() : apTex->GetWidth();
     if (uiAxis == 0)
         return 0.0f;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     UInt32 uiStride = s_uiHDRBlurStride ? s_uiHDRBlurStride : 1u;
     return (float)uiStride / (float)uiAxis;
 #else
@@ -551,7 +551,7 @@ UInt32 HDRShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* a
             spPass->SetVertexShader(apkVertexShaders[1]);
             spPass->SetPixelShader(apkPixelShaders[1]);
         }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         if (uiCurrentPass == 3 && s_afHDRLuminanceStepScale[0] > 0.0f)
         {
             g_afHDRBlurScale[0] = s_afHDRLuminanceStepScale[0];
@@ -760,7 +760,7 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
     {
         kRect.m_right = 1.0f / fRatioX;
         kRect.m_top = 1.0f / fRatioY;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // Progressive 4x4 box downsample: never exceed 4x per pass so 720p/1440p/4K+ never skip pixels.
         BSRenderedTexture* pCur = pSource;
         const NiRect<float>* pCurRect = (const NiRect<float>*)&kRect;
@@ -805,7 +805,7 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
         NiTexture* pTex = (*appSource)->GetTexture();
         ((DebugShader*)(NiD3DShader*)BSShaderManager::GetSDInfo(9)->spShader)->SetTextureToRender(pTex);
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Step down to the largest power-of-4 strictly smaller than the larger axis first so 512x512 / ultrawide
     // targets transition cleanly onto the symmetric 4:1 pyramid (256 -> 64 -> 16 -> 4 -> 1) without 2x2 bias.
     while ((SInt32)uiWidth > 1 || (SInt32)uiHeight > 1)
@@ -895,7 +895,7 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
         BSRenderedTexture::StopOffscreen();
         iCount = 0;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     UInt32 auiStrides[64];
     UInt32 uiSubPasses = BuildHDRBlurSchedule(pTempC ? pTempC->GetHeight() : 256u, iCount, auiStrides, 64u);
     for (UInt32 s = 0; s < uiSubPasses; ++s)
@@ -989,14 +989,14 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
         NiRenderedTexture* pLumTex = g_spHDRLuminanceTexture ? g_spHDRLuminanceTexture->m_spRenderedTexture : NiPointer<NiRenderedTexture>(0);
         ((DebugShader*)(NiD3DShader*)BSShaderManager::GetSDInfo(9)->spShader)->SetTextureToRender(pLumTex);
     }
-#if defined(TES4_FPS_UNLOCK) && defined(TES4_PTR64)
+#ifdef VIBLIVION
     static UInt32 s_uiLastBlurW = 0, s_uiLastBlurH = 0;
     UInt32 uiCurBlurW = pTempA ? pTempA->GetWidth() : 0;
     UInt32 uiCurBlurH = pTempA ? pTempA->GetHeight() : 0;
 #endif
     BSShaderManager::pTextureManager->ReturnRenderedTexture(pTempA);
     BSShaderManager::pTextureManager->ReturnRenderedTexture(pTempC);
-#if defined(TES4_FPS_UNLOCK) && defined(TES4_PTR64)
+#ifdef VIBLIVION
     if (s_uiLastBlurH != 0 && (s_uiLastBlurW != uiCurBlurW || s_uiLastBlurH != uiCurBlurH))
     {
         if (s_uiLastBlurW > 256u || s_uiLastBlurH > 256u)
@@ -1047,7 +1047,7 @@ HDRShader::HDRShader()
     spSourceTexture = 0;
     spLuminanceTexture = 0;
     g_spHDRLuminanceTexture = 0;
-#if defined(XENON) || defined(TES4_FPS_UNLOCK)
+#if defined(XENON) || defined(VIBLIVION)
     // Hardware anisotropic minification on a 1-mip FP16 render target (maxLod=0.25) undersamples
     // high-res scenes and creates Moire shimmering on bright periodic geometry; use progressive 4x4 box filtering.
     ucAnisoDownsample = 0;

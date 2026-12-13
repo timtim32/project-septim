@@ -325,7 +325,7 @@ void BSFadeNode::OnVisible(NiCullingProcess& arCuller)
 {
     const NiCamera* apCamera = arCuller.GetCamera();
     bool bpop = false;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (!BSFadeNode::bFadeEnabled && BSFadeNode::pShadowViewCamera && cMultType != 7)
     {
         const NiCamera* pView = BSFadeNode::pShadowViewCamera;
@@ -613,7 +613,7 @@ bool BSFadeNode::ShouldUpdate(NiCamera* apCamera, float afDistMult)
 
 // GLOBAL PC1.2.1 0x00B0727C XB1.2.1 ? PC1.2 0x00B0727C PC1.1 0x00AC892B PC1.0 0x00AB332B XB1.0 ?. Name src: OR PDB
 bool BSFadeNode::bFadeEnabled = true;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 const NiCamera* BSFadeNode::pShadowViewCamera;
 #endif
 

@@ -32,7 +32,7 @@ class TESObjectBOOK : public TESBoundObject,
       public TESWeightForm,
       public TESDescription
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class BookMenu;

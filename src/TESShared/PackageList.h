@@ -11,7 +11,7 @@
 // CLASS PackageList. Name src: OR PDB
 class PackageList
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

@@ -7,7 +7,7 @@
 #include <hkbase/class/hkTypeInfo.h>
 #include <hkdynamics/world/hkWorldCinfo.h>
 
-#ifndef TES4_PTR64  /* x64 port: use the CRT's own declaration */
+#ifndef VIBLIVION  /* x64 port: use the CRT's own declaration */
 extern "C" void* HK_CALL memcpy(void*, const void*, unsigned int);
 #endif
 

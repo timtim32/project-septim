@@ -1,6 +1,4 @@
 // Movie playback on FFmpeg (see MovieDecoder.h).
-#ifdef TES4_FFMPEG
-
 #include "Port/MovieDecoder.h"
 extern "C"
 {
@@ -601,5 +599,3 @@ MovieStats MovieDecoder::Stats()
     kStats.fClock = pImpl->ClockLocked(Now());
     return kStats;
 }
-
-#endif

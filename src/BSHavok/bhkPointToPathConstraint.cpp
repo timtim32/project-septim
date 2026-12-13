@@ -29,12 +29,12 @@ struct __declspec(align(16)) oldhkPointToPathConstraintCinfo : public oldhkConst
     hkTransform m_transforms[2];        // 20
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static const DiskField kOldCinfo64[] = {
-    TES4_OLD_CONSTRAINT_HEAD(oldhkPointToPathConstraintCinfo),
-    TES4_DISK_FIELD(oldhkPointToPathConstraintCinfo, m_ucOrientation, 0xC),
-    TES4_DISK_FIELD(oldhkPointToPathConstraintCinfo, m_fMaxFriction, 0x14),
-    TES4_DISK_BLOCK(oldhkPointToPathConstraintCinfo, m_transforms, 0x20, 0x80),
+    VIBLIVION_OLD_CONSTRAINT_HEAD(oldhkPointToPathConstraintCinfo),
+    VIBLIVION_DISK_FIELD(oldhkPointToPathConstraintCinfo, m_ucOrientation, 0xC),
+    VIBLIVION_DISK_FIELD(oldhkPointToPathConstraintCinfo, m_fMaxFriction, 0x14),
+    VIBLIVION_DISK_BLOCK(oldhkPointToPathConstraintCinfo, m_transforms, 0x20, 0x80),
 };
 #endif
 
@@ -91,8 +91,8 @@ void hkPointToPathConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCi
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
-#ifdef TES4_PTR64
-        bhkReadOldConstraintCinfo64(arStream, apInfo, 0xA0, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#ifdef VIBLIVION
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0xA0, kOldCinfo64, VIBLIVION_DISK_COUNT(kOldCinfo64));
 #else
         arStream.Istr().BinaryRead(apInfo, 0xA0, 0, 0);
 #endif

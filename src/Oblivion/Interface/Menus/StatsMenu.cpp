@@ -131,7 +131,7 @@ void StatsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82362E50 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void StatsMenu::HidePopup()
@@ -269,7 +269,7 @@ void StatsMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if (aiID != 0x22 && aiID != 0x18 && aiID != 0xE)
         return;
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (!PAD_UI())   // DoGamepadEvent played it
 #endif
     InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);

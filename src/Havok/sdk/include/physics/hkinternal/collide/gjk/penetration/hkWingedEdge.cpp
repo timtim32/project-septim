@@ -56,7 +56,7 @@ void hkWingedEdge::addTetrahedron()
 		for (Edge* edge = &triangle->m_edge[0]; edge < triangle->m_edge + 3; ++edge, row += 3)
 		{
 			edge->m_triangle = triangle;
-#ifdef TES4_PTR64  // the table holds 32-bit byte offsets (Vertex 0x40, Triangle 0x50, Edge 0x10): use them as indices
+#ifdef VIBLIVION  // the table holds 32-bit byte offsets (Vertex 0x40, Triangle 0x50, Edge 0x10): use them as indices
 			edge->m_vertex = &m_vertex[row[0] / 0x40];
 			edge->m_neighbour = &m_triangles[row[1] / 0x50].m_edge[row[2] / 0x10];
 #else

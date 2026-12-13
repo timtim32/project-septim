@@ -61,7 +61,7 @@ private:
     class TESGlobal* pGameHour;         // 0C GameHour. Name src: OR PDB
     class TESGlobal* pGameDaysPassed;   // 10 GameDaysPassed. Name src: OR PDB
     class TESGlobal* pTimeScale;    // 14 TimeScale. Name src: OR PDB
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     double dGameHour;
     float fLastGameHour;
     bool bHasGameHour;

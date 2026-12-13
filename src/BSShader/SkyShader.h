@@ -98,7 +98,7 @@ public:
     NiPointer<NiD3DPixelShader> spSkySICloudsPixelShader;             // D8. Name src: inferred
     float pVSParam;                  // DC. Name src: FNV PDB
     float pPSParam[2];               // E0. Name src: FNV PDB
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     float afParamPad[2];             // port: the "Params" constants upload whole 16-byte registers from here
 #endif
     // Name src: OR PDB.

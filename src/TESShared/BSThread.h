@@ -2,7 +2,7 @@
 #ifndef GAMEBRYO_SUPPORT_BSTHREAD_H
 #define GAMEBRYO_SUPPORT_BSTHREAD_H
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #define _WIN32_WINNT 0x0400
 #endif
 #include "Types.h"

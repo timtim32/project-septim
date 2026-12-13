@@ -40,11 +40,11 @@ const hkInternalClassMember hkPoweredHingeConstraintData::Members[] =
 // FUNCTION PC1.2.1 0x00A148B0 XB1.2.1 0x82A13CD0 PC1.2 0x00A02A30 PC1.1 0x009EC7D0 PC1.0 0x009DB180 XB1.0 ?.
 const hkClass hkPoweredHingeConstraintDataClass("hkPoweredHingeConstraintData", &hkLimitedHingeConstraintDataClass, 0xA0, HK_NULL, 0, HK_NULL, 0, reinterpret_cast<const hkClassMember*>(hkPoweredHingeConstraintData::Members), 4, HK_NULL);
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <string.h>
 #include <time.h>
 #endif
-#ifndef TES4_PTR64  /* x64 port: use the CRT's own declaration */
+#ifndef VIBLIVION  /* x64 port: use the CRT's own declaration */
 extern "C" char* HK_CALL strncat(char*, const char*, unsigned int);
 extern "C" long HK_CALL time(long*);
 #endif

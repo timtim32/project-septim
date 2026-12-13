@@ -448,11 +448,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
 #include "Oblivion/Misc/Main.h"
 #include "FpsUnlock.h"
 #include "Port/Platform.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "RHI/RHI.h"
-#ifdef TES4_PTR64
 const char* NiDX9RendererCreateError();   // NiDX9Renderer.cpp: why Create failed, or empty
-#endif
 #endif
 
 __declspec(noreturn) void ThrowVectorLengthError();
@@ -585,7 +583,7 @@ void Renderer::DoResize()
 #ifndef XENON // no window to resize on Xbox
     if (success)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i,
             Renderer::iINIScreenWidth.uValue.u, Renderer::iINIScreenHeight.uValue.u);
 #else
@@ -595,7 +593,7 @@ void Renderer::DoResize()
         rect.top = 0;
         rect.right = Renderer::iINIScreenWidth.uValue.u;
         rect.bottom = Renderer::iINIScreenHeight.uValue.u;
-        #ifdef TES4_PTR64
+        #ifdef VIBLIVION
         AdjustWindowRect(&rect, GetWindowLongA(hParentWndRef, GWL_STYLE), GetClassLongPtrA((HWND)Renderer::hRendererWnd, GCLP_MENUNAME) != 0);
 #else
         AdjustWindowRect(&rect, GetWindowLongA(hParentWndRef, GWL_STYLE), GetClassLongA((HWND)Renderer::hRendererWnd, GCL_MENUNAME));
@@ -622,7 +620,7 @@ void Renderer::DoResize()
 }
 #endif
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 extern SettingT<INISettingCollection> iMaxAnisotropy;   // Main.cpp
 
 bool Renderer::bApplyDisplay;
@@ -630,7 +628,7 @@ bool Renderer::bApplyDisplay;
 // The display's own size, the size every fallback lands on.
 static bool DesktopSize(UInt32& auiWidth, UInt32& auiHeight)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     return port::GetDesktopSize(auiWidth, auiHeight);
 #else
     auiWidth = (UInt32)GetSystemMetrics(SM_CXSCREEN);
@@ -655,14 +653,14 @@ SettingT<INISettingCollection> bNativeResolution("bNativeResolution:Display",
 
 static bool FollowsDrawable()
 {
-#if defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
     return bNativeResolution.uValue.b || !Renderer::QFullScreen();
 #else
     return false;
 #endif
 }
 
-#if defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
 // The window state last applied, so Return only moves the window when the mode or size changed.
 static bool s_bWindowFull, s_bWindowNative;
 static UInt32 s_uiWindowW, s_uiWindowH;
@@ -688,7 +686,7 @@ static void RecordWindowState(bool abFull, UInt32 auiWidth, UInt32 auiHeight)
 // The size the back buffer should have now: the drawable's when it follows the window, else the one passed in.
 static void TargetSize(SInt32& aiWidth, SInt32& aiHeight)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     UInt32 uiW, uiH;
     if (FollowsDrawable() && port::GetDrawableSize(uiW, uiH) && uiW >= 64 && uiH >= 64)
     {
@@ -704,11 +702,7 @@ NiDX9Renderer::FramebufferMode Renderer::QSettingsFramebufferMode()
     if (Renderer::iMultiSamples.uValue.i > 4)   // a saved 8x: the most the Switch offers (IsMultiSampleTypeSupported)
         Renderer::iMultiSamples.uValue.i = 4;
 #endif
-#ifdef TES4_FPS_UNLOCK
     SInt32 iMode = Renderer::iMultiSamples.uValue.i <= 1 ? 0 : Renderer::iMultiSamples.uValue.i;   // HDR keeps it too
-#else
-    SInt32 iMode = (BSShaderManager::bHDR || Renderer::iMultiSamples.uValue.i <= 1) ? 0 : Renderer::iMultiSamples.uValue.i;
-#endif
     if (Renderer::bAllowScreenShot.uValue.b && !iMode)
         iMode = NiDX9Renderer::FBMODE_LOCKABLE;
     return (NiDX9Renderer::FramebufferMode)iMode;
@@ -746,7 +740,7 @@ bool Renderer::ApplyDisplaySettings(bool abWindow)
         Renderer::iINIScreenHeight.uValue.i = Renderer::iScreenHeight;
     }
     // The window first: the swapchain follows its drawable at the next Present.
-#if defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
     bool bWindowChanged = Renderer::QFullScreen() != s_bWindowFull || bNativeResolution.uValue.b != s_bWindowNative
         || (!bNativeResolution.uValue.b && (Renderer::iINIScreenWidth.uValue.u != s_uiWindowW
                                              || Renderer::iINIScreenHeight.uValue.u != s_uiWindowH));
@@ -809,7 +803,7 @@ bool Renderer::ApplyDisplaySettings(bool abWindow)
                 Renderer::iINIScreenHeight.uValue.i = (SInt32)kSaved.BackBufferHeight;
             }
             Renderer::iMultiSamples.uValue.i = Renderer::eMode >= 2 && Renderer::eMode <= 16 ? (SInt32)Renderer::eMode : 0;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
             if (!Renderer::QFullScreen() && !FollowsDrawable())
                 port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i,
                     kSaved.BackBufferWidth, kSaved.BackBufferHeight);
@@ -831,7 +825,6 @@ bool Renderer::ApplyDisplaySettings(bool abWindow)
     return bOk;
 }
 
-#ifdef TES4_FPS_UNLOCK
 void Renderer::HarnessWindowMode(bool abFullscreen)
 {
     Renderer::bFullScreen.uValue.b = abFullscreen;
@@ -841,18 +834,17 @@ void Renderer::HarnessWindowMode(bool abFullscreen)
 void Renderer::HarnessDescribeDisplay(char* apBuffer, UInt32 auiSize)
 {
     UInt32 uiW = 0, uiH = 0;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     port::GetDrawableSize(uiW, uiH);
 #endif
     snprintf(apBuffer, auiSize, "display: full %d native %d back buffer %dx%d drawable %ux%u iSize %dx%d",
         (int)Renderer::QFullScreen(), (int)bNativeResolution.uValue.b, Renderer::iScreenWidth, Renderer::iScreenHeight, uiW, uiH,
         Renderer::iINIScreenWidth.uValue.i, Renderer::iINIScreenHeight.uValue.i);
 }
-#endif
 
 void Renderer::FollowDrawableSize()
 {
-#if defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
     // Event driven: a size change is acted on once the window has had three frames without one (a drag, a fullscreen
     // animation or a Retina scale change settles first).
     static bool s_bCheck = true;
@@ -1141,7 +1133,7 @@ bool IsMultiSampleTypeSupported(SInt32 aiSamples)
     if (aiSamples > 4)   // 8x costs the Switch's GPU too much; adaptive resolution then blurs to pay for it
         return false;
 #endif
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (pRenderer)   // HDR multisamples too (a float back buffer, Renderer::Init)
 #else
     if (pRenderer && !Renderer::bHighDynamicRange.uValue.b)
@@ -1259,7 +1251,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
 #else
     Renderer::iScreenWidth = Renderer::iINIScreenWidth.uValue.i;
     Renderer::iScreenHeight = Renderer::iINIScreenHeight.uValue.i;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     Renderer::ValidateStartupSize();
     if (Renderer::ValidateSettings(false))   // no exclusive mode to match: any size renders
 #else
@@ -1273,12 +1265,11 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         }
         else
         {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
             // One window: the retail child render window is not needed.
             Renderer::hRendererWnd = Renderer::hParentWnd;
             port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i, Renderer::iScreenWidth,
                 Renderer::iScreenHeight);
-#ifdef TES4_PTR64
             UInt32 uiNativeW, uiNativeH;
             if (bNativeResolution.uValue.b)
             {
@@ -1290,7 +1281,6 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
                     Renderer::iScreenHeight = (SInt32)uiNativeH;
                 }
             }
-#endif
 #else
             Renderer::hRendererWnd = CreateWindowExA(0, pAppClassName, 0, WS_CHILD | WS_VISIBLE, 0, 0, Renderer::iScreenWidth,
                 Renderer::iScreenHeight, Renderer::hParentWnd, 0, Renderer::hInstance, 0);
@@ -1299,7 +1289,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
             rect.top = 0;
             rect.right = Renderer::iScreenWidth;
             rect.bottom = Renderer::iScreenHeight;
-            #ifdef TES4_PTR64
+            #ifdef VIBLIVION
             BOOL bMenu = GetClassLongPtrA(Renderer::hRendererWnd, GCLP_MENUNAME) != 0;
 #else
             BOOL bMenu = (BOOL)GetClassLongA(Renderer::hRendererWnd, GCL_MENUNAME);
@@ -1311,7 +1301,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
                 iWidth, iHeight, SWP_SHOWWINDOW);
 #endif
         }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // Retail dropped AA under HDR (no D3D9 float MSAA); here the back buffer becomes RGBA16F MSAA.
         Renderer::eMode = Renderer::QSettingsFramebufferMode();
         rhi::SetBackBufferFormat(Renderer::GetHighDynamicRange() && Renderer::eMode >= 2 ? D3DFMT_A16B16G16R16F : 0);
@@ -1320,11 +1310,9 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
 #endif
         if (Renderer::bAllowScreenShot.uValue.b && !Renderer::eMode)
             Renderer::eMode = NiDX9Renderer::FBMODE_LOCKABLE;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // Retail never sets iRefreshRate (0 = driver default, often 60 Hz in fullscreen).
         Renderer::iRefreshRate = FpsUnlock::QRefreshRate(Renderer::iScreenWidth, Renderer::iScreenHeight);
-#endif
-#ifdef TES4_PTR64
         // Gamebryo presents a windowed device immediately (D3D9 windows were composited): iPresentInterval decides here.
         rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
         rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
@@ -1333,7 +1321,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
             Renderer::hRendererWnd, Renderer::hRendererWnd, Renderer::iAdapter.uValue.u, Renderer::eType,
             Renderer::eFrameBufferFormat, Renderer::eStencilFormat, Renderer::ePresentationInterval, Renderer::eSwapEffect, Renderer::eMode,
             Renderer::iBackBufferCount, Renderer::iRefreshRate);
-#if defined(TES4_PTR64) && defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
         RecordWindowState(Renderer::QFullScreen(), Renderer::iINIScreenWidth.uValue.u, Renderer::iINIScreenHeight.uValue.u);
 #endif
     }
@@ -1352,7 +1340,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         }
 #endif
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     else if (*NiDX9RendererCreateError())
     {
         // Gamebryo's own reason (a mode, format or caps check failed before any device was asked for).
@@ -1362,7 +1350,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
 #endif
     else
         SetAdapterMessage("Unknown error creating the Gamebryo Renderer.");
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // A failed RHI device takes its instance with it, where retail kept the D3D9 object: stop with the reason.
     if (!Renderer::spRenderer.m_pObject)
         return 0;
@@ -1383,7 +1371,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         SetAdapterMessage("NiXAdapaterDesc::GetDeviceCaps() failed.");
         return 0;
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Gamma runs in our shader pass rather than the OS desktop ramp, so it works in windowed mode too.
     Renderer::bGammaSupport = (pCaps->Caps2 >> 17) & 1;
 #else
@@ -1409,7 +1397,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
     bool bNonPow2 = (pCaps->TextureCaps & D3DPTEXTURECAPS_POW2) == 0
         || (pCaps->TextureCaps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL);
     BSShaderManager::bHDR = Renderer::GetHighDynamicRange() && Renderer::QDoImageSpaceEffects() && Renderer::bFloatBlend;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     BSShaderManager::bBlurShader = Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();   // with HDR too
 #else
     BSShaderManager::bBlurShader = !BSShaderManager::bHDR && Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();

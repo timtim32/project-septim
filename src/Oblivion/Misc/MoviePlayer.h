@@ -242,7 +242,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004105F0 XB1.2.1 INLINEE PC1.2 0x004105C0 PC1.1 0x0040FF90 PC1.0 0x004100F0 XB1.0 ?.
     bool PlayBackground(const char* apPath, bool abAsync);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Fits the frame to the screen again: the back buffer can change size under a playing movie (Native resolution).
     void FitToScreen();
 #endif

@@ -79,7 +79,7 @@ void HK_CALL hkMemory::replaceInstance(hkMemory* m)
     s_instance = m;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <malloc.h>
 #else
 extern "C" void* HK_CALL _aligned_malloc(unsigned int size, unsigned int alignment);

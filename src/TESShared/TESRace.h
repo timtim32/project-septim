@@ -82,7 +82,7 @@ class TESRace : public TESForm,
       public TESSpellList,
       public TESReactionForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend void UpdatePlayerFaceAge();

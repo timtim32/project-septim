@@ -1,0 +1,33 @@
+# Bug and performance checks for port code. Left out: checks that mostly flag deliberate code here (reserved __imp_
+# names, int-to-pointer casts, memcmp'd keys, Vulkan pNext chains).
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-casting-through-void,
+  -bugprone-dynamic-static-initializers,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-empty-catch,
+  -bugprone-exception-escape,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-narrowing-conversions,
+  -bugprone-reserved-identifier,
+  -bugprone-suspicious-memory-comparison,
+  -bugprone-suspicious-string-compare,
+  -bugprone-switch-missing-default-case,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.*,
+  clang-analyzer-unix.*,
+  performance-*,
+  -performance-avoid-endl,
+  -performance-enum-size,
+  -performance-inefficient-string-concatenation,
+  -performance-no-int-to-ptr,
+  modernize-use-override,
+  misc-definitions-in-headers,
+  misc-misplaced-const,
+  misc-redundant-expression,
+  readability-misleading-indentation
+# Port headers only.
+HeaderFilterRegex: '.*[\\/]src[\\/](RHI|Port)[\\/].*|.*[\\/]src[\\/](FpsUnlock|BinkFFmpeg|LinkFixes)\.[ch].*'

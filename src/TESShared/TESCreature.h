@@ -45,7 +45,7 @@ struct CREATURE_DATA
 // CLASS TESCreature. Name src: EXE
 class TESCreature : public TESActorBase, public TESAttackDamageForm, public TESModelList
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class ImpactMixer;

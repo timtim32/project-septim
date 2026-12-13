@@ -7,7 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #ifndef _WIN32_WINNT
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #define _WIN32_WINNT 0x0403  /* InitializeCriticalSectionAndSpinCount (the VC8 SDK headers gate it) */
 #endif
 #endif

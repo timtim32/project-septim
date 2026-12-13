@@ -72,7 +72,7 @@
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
 #include <mbstring.h>
-#ifdef TES4_MOD_LIMITS
+#ifdef VIBLIVION
 #include "TESShared/Settings/XINISetting.h"
 #include <mutex>
 #include <string>
@@ -572,7 +572,7 @@ SInt32 MessageHandler::DoMessageBox(const char* apText, const char* apCaption, U
             pFaderManager->RemoveFader(FADER_TO_BLACK, true);
             do
             {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
                 port::PumpEvents();
                 if (port::IsWindowActive())
 #else
@@ -762,7 +762,7 @@ const char* GetWarningFileName()
 
 
 #ifndef XENON
-#ifdef TES4_MOD_LIMITS
+#ifdef VIBLIVION
 // Retail drops every warning; [General] bLogWarnings writes each distinct one to Warnings.txt.
 static SettingT<INISettingCollection> bLogWarnings("bLogWarnings:General", false);
 static std::mutex s_kWarningLock;
@@ -774,7 +774,7 @@ static FILE* s_pWarningLog;
 // FUNCTION PC1.2.1 0x004943A0 XB1.2.1 - PC1.2 F0x0060CE30 PC1.1 F0x007C4820 PC1.0 F0x007B5DF0 XB1.0 -.
 int MessageHandler::Warning(char const * apMessage)
 {
-#ifdef TES4_MOD_LIMITS
+#ifdef VIBLIVION
     if (!bLogWarnings.uValue.b || !apMessage)
         return 0;
     std::lock_guard<std::mutex> kLock(s_kWarningLock);
@@ -820,7 +820,7 @@ SInt32 MessageHandler::VSend(TES_MESSAGE_TYPES aeType, const char* apMessage, va
 {
     char acBuffer[0x32C8];
     SInt32 iResult = 0;
-#ifdef TES4_MOD_LIMITS
+#ifdef VIBLIVION
     // skip formatting warnings nobody logs
     if (aeType == M_WARNING && !bLogWarnings.uValue.b)
         return 0;

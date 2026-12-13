@@ -3,7 +3,7 @@
 
 #include <string.h>
 #include <hkbase/hkBase.h>
-#ifndef TES4_PTR64  /* x64 port: use the CRT's own declaration */
+#ifndef VIBLIVION  /* x64 port: use the CRT's own declaration */
 extern "C" char* HK_CALL strncat(char*, const char*, unsigned int);
 #endif
 

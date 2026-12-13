@@ -185,7 +185,7 @@ BSShaderProperty::RenderPassList* BSShaderProperty::GetRenderPasses(NiGeometry* 
     SInt32 aiEnabledPasses, UInt32* asCount, bool abUpdateList)
 {
     UInt32 uiMode = BSShaderManager::usRenderMode;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Sun cascades: SpeedTree fronds cast with their own (alpha-tested) shader, from the list the accumulator draws in
     // the sun pass. The list is the main pass's, built here if it is not yet.
     if ((UInt16)uiMode == 5 && BSShaderManager::bSunShadowPass && GetShaderPropertyType() == 8)
@@ -445,7 +445,7 @@ BSShaderProperty::RenderPass::RenderPass(NiGeometry* apGeometry, UInt16 ausPassE
         va_list kArgs;
         va_start(kArgs, aucMaxNumLights);
         for (int i = 0; i < iCount; i++)
-#ifdef TES4_PTR64   // va_list is not a pointer to the stack slots everywhere
+#ifdef VIBLIVION   // va_list is not a pointer to the stack slots everywhere
             ppSceneLights[i] = va_arg(kArgs, ShadowSceneLight*);
 #else
             ppSceneLights[i] = ((ShadowSceneLight**)kArgs)[i];

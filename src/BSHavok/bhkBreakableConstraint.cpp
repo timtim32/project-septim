@@ -108,12 +108,12 @@ struct oldhkBreakableConstraintCinfo : public oldhkConstraintCinfo
     UInt32 pad1C;                       // 1C. Name src: inferred
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static const DiskField kOldCinfo64[] = {
-    TES4_OLD_CONSTRAINT_HEAD(oldhkBreakableConstraintCinfo),
-    TES4_DISK_FIELD(oldhkBreakableConstraintCinfo, m_isBroken, 0xC),
-    TES4_DISK_FIELD(oldhkBreakableConstraintCinfo, m_solverResultLimit, 0x10),
-    TES4_DISK_FIELD(oldhkBreakableConstraintCinfo, m_removeWhenBroken, 0x14),
+    VIBLIVION_OLD_CONSTRAINT_HEAD(oldhkBreakableConstraintCinfo),
+    VIBLIVION_DISK_FIELD(oldhkBreakableConstraintCinfo, m_isBroken, 0xC),
+    VIBLIVION_DISK_FIELD(oldhkBreakableConstraintCinfo, m_solverResultLimit, 0x10),
+    VIBLIVION_DISK_FIELD(oldhkBreakableConstraintCinfo, m_removeWhenBroken, 0x14),
 };
 #endif
 
@@ -175,8 +175,8 @@ void hkBreakableConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinf
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
-#ifdef TES4_PTR64
-        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x20, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#ifdef VIBLIVION
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x20, kOldCinfo64, VIBLIVION_DISK_COUNT(kOldCinfo64));
 #else
         arStream.Istr().BinaryRead(apInfo, 0x20, 0, 0);
 #endif

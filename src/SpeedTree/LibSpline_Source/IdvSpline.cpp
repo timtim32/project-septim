@@ -530,6 +530,6 @@ struct StreambufFixture : std::basic_streambuf<char>
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00784B30 XB1.2.1 ? PC1.2 0x0093B140 PC1.1 0x009446E0 PC1.0 0x00944410 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template float* std::vector<float, FaceGenAlloc<float> >::_Ufill(float*, size_t, const float&);
 #endif

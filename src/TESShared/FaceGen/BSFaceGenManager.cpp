@@ -2043,7 +2043,7 @@ template <> FR2MatrixVTC<float>::FR2MatrixVTC(const FR2MatrixVTC<float>& arOther
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x005522B0 XB1.2.1 0x822AB070 PC1.2 0x00552720 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Destroy_range<FanLinCtlS, std::allocator<FanLinCtlS> >(FanLinCtlS*, FanLinCtlS*, std::allocator<FanLinCtlS>&, std::_Nonscalar_ptr_iterator_tag);
 #endif
 
@@ -2127,7 +2127,7 @@ void BSFaceGenManager::ComputeModelBound(NiBound* apBound, NiGeometryDataIterato
 // FUNCTION PC1.2.1 0x00551EF0 XB1.2.1 ? PC1.2 0x00552320 PC1.1 0x00545BF0 PC1.0 0x00546210 XB1.0 ?.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00552090 XB1.2.1 ? PC1.2 0x005524F0 PC1.1 0x00545DA0 PC1.0 0x005463F0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FanLinCtlS>::destroy(FanLinCtlS*);
 #endif
 
@@ -2155,19 +2155,19 @@ FanGenCtlsGrpC::FanGenCtlsGrpC() : initialized(false)
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0054F6A0 XB1.2.1 0x82597020 PC1.2 0x0054F7E0 PC1.1 0x00542DC0 PC1.0 0x00543490 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template size_t std::vector<FanLinCtlS>::size() const;
 #endif
 
 // FUNCTION PC1.2.1 0x00552E50 XB1.2.1 0x822A5BC0 PC1.2 0x005532C0 PC1.1 0x00546A20 PC1.0 0x00547030 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<FanLinCtlS>::~vector();
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00552D60 XB1.2.1 ? PC1.2 0x005531D0 PC1.1 - PC1.0 - XB1.0 ?.
 // FUNCTION PC1.2.1 0x00552E90 XB1.2.1 ? PC1.2 0x00553300 PC1.1 0x00546A70 PC1.0 0x00547080 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FanFgResidualS, FaceGenAlloc<FanFgResidualS> >;
 #endif
 
@@ -2243,7 +2243,7 @@ extern SettingT<GameSettingCollection> fWeatherTransAccel;
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00552D40 XB1.2.1 ? PC1.2 0x005531B0 PC1.1 0x005469F0 PC1.0 0x00547000 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FanLinCtlS>::_Destroy(FanLinCtlS*, FanLinCtlS*);
 #endif
 

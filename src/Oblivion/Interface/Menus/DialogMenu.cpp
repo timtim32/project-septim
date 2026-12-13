@@ -137,7 +137,7 @@ void DialogMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if ((SInt32)aiID < 0x64)
         return;
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (!PAD_UI())   // DoGamepadEvent played it
 #endif
     InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);

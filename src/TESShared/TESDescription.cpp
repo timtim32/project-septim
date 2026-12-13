@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESDescription.cpp).
 #include <malloc.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 class TESDescription;
 const char* OBSE_GetDescriptionOverride(TESDescription* desc);   // Commands_MiscForms.cpp
 #endif
@@ -97,7 +97,7 @@ bool TESDescription::CompareComponent(BaseFormComponent* apCompareFC)
 // FUNCTION PC1.2.1 0x0046A710 XB1.2.1 0x82191CA0 PC1.2 0x0046A5D0 PC1.1 0x00464250 PC1.0 0x004642A0 XB1.0 ?.
 const char* TESDescription::GetDescription(TESForm* apForm, CHUNK_ID aeChunk)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE's SetDescription
     if (const char* poverride = OBSE_GetDescriptionOverride(this))
     {

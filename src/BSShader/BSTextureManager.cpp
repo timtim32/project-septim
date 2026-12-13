@@ -184,7 +184,7 @@ void BSTextureManager::PrecreateTextures(NiRenderer* apRenderer)
         apTargets[6] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), TEX_HDR_BLURSWAP);
         apTargets[7] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), TEX_HDR_DOWNSAMPLE);
         apTargets[8] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), TEX_MAIN_IMAGESPACE);
-#ifndef TES4_FPS_UNLOCK
+#ifndef VIBLIVION
         if (BSShaderManager::bFPFiltering && BSShaderManager::bAnisoMinFiltering)
             apTargets[9] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), TEX_HDR_DOWNSAMPLE_ANISOINTERMEDIATE);
         else
@@ -352,7 +352,7 @@ void BSTextureManager::SetFrustumShadowTextureCount(NiRenderer* apRenderer, UInt
     }
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 void BSTextureManager::FreeUnusedSized(UInt32 auiWidth, UInt32 auiHeight, UInt32 auiFormat)
 {
     NiTListItem<BSTextureManager::RenderedTextureData*>* pPos = unusedRTPool.GetHeadPos();
@@ -396,16 +396,14 @@ void* BSTextureManager::GetShadowDepthBuffer()
     return (NiRefObject*)rspOwn;
 }
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #include "TESShared/Settings/XINISetting.h"
 // Percent of the screen the world renders at (BSTextureManager::LookupTextureParameters, TEX_MAIN_IMAGESPACE).
 SettingT<INISettingCollection> iSceneScale("iSceneScale:Display", 100);
 // The dynamic scale's current value (FpsUnlock.cpp), 0 when off; never written to the ini.
 int g_iSceneScaleDynamic;
-#endif
 
-#ifdef TES4_FPS_UNLOCK
 // Size HDR blur targets so bloom sharpness scales with resolution and Hor+ aspect ratios:
 // - Keep vanilla 256 height up to 768p (480p, 720p, 768p)
 // - Promote to 512 above 768p (1080p, 1440p, 3440x1440, 4K / 2160p+) to avoid 4x FP16 RT cost at 4K+
@@ -444,7 +442,7 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
     *apuiArg = 0;
     switch (auiId)
     {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     case 0:
     case 2:
     {
@@ -495,7 +493,7 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
     case 4:
         *apuiWidth = apOwner->GetDefaultRenderTargetGroup()->GetWidth(0);
         *apuiHeight = apOwner->GetDefaultRenderTargetGroup()->GetHeight(0);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // World target for image space effects: iSceneScale (50-100%) sizes it while menus and HUD stay native.
         FpsUnlock::SceneTargetSize(*apuiWidth, *apuiHeight);
 #endif
@@ -585,6 +583,10 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
     case 20:
         *apuiWidth = apOwner->GetDefaultRenderTargetGroup()->GetWidth(0);
         *apuiHeight = apOwner->GetDefaultRenderTargetGroup()->GetHeight(0);
+#ifdef VIBLIVION
+        // Match TEX_MAIN_IMAGESPACE scaled dimensions (Ws x Hs) so refraction UV sampling and depth occlusion align.
+        FpsUnlock::SceneTargetSize(*apuiWidth, *apuiHeight);
+#endif
         *apuiType = 0x46;
         *apuiFormat = 0;
         return;

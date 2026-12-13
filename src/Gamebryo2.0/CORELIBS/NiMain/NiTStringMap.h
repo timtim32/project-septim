@@ -25,7 +25,7 @@ protected:
     virtual void ClearValue(NiTMapItem<const char*, Value>* item);
 
 public:
-#if defined(TES4_PTR64) && !defined(_WIN32)
+#if defined(VIBLIVION) && !defined(_WIN32)
     alignas(8)   // past the base's tail padding, which the Itanium ABI reuses: IsCopy reads it at sizeof(base)
 #endif
     bool m_bCopy;  // Name src: Gamebryo 1.2.2.6

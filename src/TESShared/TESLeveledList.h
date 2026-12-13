@@ -37,7 +37,7 @@ struct LEVELED_OBJECT
 // CLASS TESLeveledList. Name src: EXE
 class TESLeveledList : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

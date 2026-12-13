@@ -149,7 +149,7 @@ class BSCriticalSection;
 // Type location src: OR PDB.
 class TESWorldSpace : public TESForm, public TESFullName, public TESTexture
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

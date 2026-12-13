@@ -42,7 +42,7 @@ void hkSimpleContactConstraintData::getConstraintInfo(hkConstraintInfo& info) co
     info.m_maxSizeOfJacobians = numPoints * 0x30 + 0x80;
     info.m_sizeOfJacobians = (numPoints + 2) * 0x30;
     info.m_sizeOfSchemas = numPoints * 4 + 0x2C;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     static_assert(sizeof(hkJacobianHeaderSchema) - 0x18 + sizeof(hkJacobian3dFrictionSchema) - 0x14 <= HK_CONSTRAINT_INFO_PTR64_SLACK,
         "64-bit schema slack too small");
 #endif

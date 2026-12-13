@@ -3,7 +3,7 @@
 #define GAMEBRYO_NID3DUTILS_H
 
 #include <windows.h>
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <xmmintrin.h>
 #endif
 
@@ -13,7 +13,7 @@ static inline int FastFloatToInt(float fValue)
 {
 #ifdef XENON
     return (int)fValue;
-#elif defined(TES4_PTR64)
+#elif defined(VIBLIVION)
     return _mm_cvtss_si32(_mm_set_ss(fValue));  // fistp equivalent: rounds in the current mode
 #else
     int iValue;

@@ -137,7 +137,7 @@ bool NiD3DPixelShader::SetPixelShaderConstantArray(NiD3DShaderConstantMapEntry* 
 bool NiD3DHLSLPixelShader::SetPixelShaderConstant(NiD3DShaderConstantMapEntry* entry,
     const void* dataSource, UInt32)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return false;  // no D3DX constant table: HLSL shaders are not compiled at run time
 #else
     if (m_pkConstantTable == NULL || m_pkD3DDevice == NULL)
@@ -231,7 +231,7 @@ bool NiD3DHLSLPixelShader::SetPixelShaderConstantArray(NiD3DShaderConstantMapEnt
     const void* dataSource, UInt32 numEntries, UInt32 registersPerEntry,
     UInt16* reorderArray)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return false;  // no D3DX constant table: HLSL shaders are not compiled at run time
 #else
     if (m_pkConstantTable == NULL || m_pkD3DDevice == NULL)

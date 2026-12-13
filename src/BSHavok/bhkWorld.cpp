@@ -153,7 +153,7 @@ UInt32 bhkWorld::iSteps;
 
 // GLOBAL PC1.2.1 0x00BA7910 XB1.2.1 ? PC1.2 0x00B9C310 PC1.1 0x00B61D10 PC1.0 0x00B48090 XB1.0 ?. Name src: OR PDB
 float bhkWorld::fTimeRemainder;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 bool bhkWorld::bFixedStepInterp;
 float bhkWorld::fInterpAlpha;
 #endif
@@ -2444,7 +2444,7 @@ void bhkWorld::SetDeltaTime(float afDeltaTime, bool abQuickSimulate)
         return;
     }
     unsigned int imaxSteps = abQuickSimulate ? 2 : 3;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (bhkWorld::bFixedStepInterp)
     {
         // Whole steps only (mode 0's odd-sized half steps made bodies stutter at high fps). Up to 4 catch-up steps

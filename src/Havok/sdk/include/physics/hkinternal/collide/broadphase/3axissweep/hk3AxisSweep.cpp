@@ -492,7 +492,7 @@ void hk3AxisSweep::updateNodesAfterInsert(hkBpNode* nodes, int numNodes, hkBpNod
 	hk3AxisSweep::hkBpNode* end = nodes + numNodes;
 	if (n < end)
 	{
-#if defined(XENON) || defined(TES4_PTR64)  /* x64 port: no MMX; scalar path works on the x64 node layout */
+#if defined(XENON) || defined(VIBLIVION)  /* x64 port: no MMX; scalar path works on the x64 node layout */
 		// No MMX on Xenon: each end point index moves up once per bound below it, one field at a time.
 		for (; n < end; n++)
 		{
@@ -527,7 +527,7 @@ void hk3AxisSweep::updateNodesAfterInsert(hkBpNode* nodes, int numNodes, hkBpNod
 		while (n < end);
 #endif
 	}
-#if !defined(XENON) && !defined(TES4_PTR64)
+#if !defined(XENON) && !defined(VIBLIVION)
 	_mm_empty();
 #endif
 }
@@ -630,7 +630,7 @@ void hk3AxisSweep::updateNodesAfterDelete(hkBpNode* nodes, int numNodes, hkBpNod
 	maNode.m_handle = reinterpret_cast<hkBroadPhaseHandle*>(-1);
 	if (n < end)
 	{
-#if defined(XENON) || defined(TES4_PTR64)  /* x64 port: no MMX; scalar path works on the x64 node layout */
+#if defined(XENON) || defined(VIBLIVION)  /* x64 port: no MMX; scalar path works on the x64 node layout */
 		// No MMX on Xenon: each end point index moves down once per bound below it, one field at a time.
 		for (; n < end; n++)
 		{
@@ -665,7 +665,7 @@ void hk3AxisSweep::updateNodesAfterDelete(hkBpNode* nodes, int numNodes, hkBpNod
 		while (n < end);
 #endif
 	}
-#if !defined(XENON) && !defined(TES4_PTR64)
+#if !defined(XENON) && !defined(VIBLIVION)
 	_mm_empty();
 #endif
 }

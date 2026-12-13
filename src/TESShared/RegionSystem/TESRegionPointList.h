@@ -76,7 +76,7 @@ public:
     // FUNCTION PC1.2.1 0x004A7220 XB1.2.1 ? PC1.2 0x004A7060 PC1.1 0x0049FAF0 PC1.0 0x0049FC20 XB1.0 ?.
     float GetMaxY();
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     uintptr_t uiHeadPoint;          // 00. Match BSSimpleList<TESRegionPoint*>::m_item size on x64 so m_pkNext does not alias pLastScaleResult
     uintptr_t uiHeadNext;           // 08. Match BSSimpleList<TESRegionPoint*>::m_pkNext
 #else

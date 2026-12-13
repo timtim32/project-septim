@@ -429,7 +429,7 @@ int OSInputGlobalsEx::GetBufferedKeyStateChange(UInt32* key) {
 	return 2 - ((temp.dwData & 0x80) == 0x80);
 }
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 // OBSE's InitializeEx, run after the game's input constructor
 void OBSEHooks::InputInit(char (*apKeyState)[0x100], _DIMOUSESTATE2* apMouseState, UInt8 (*apControlMap)[0x1D],
 	bool abMouseButtonsSwapped)
@@ -472,7 +472,7 @@ SInt32 OBSEHooks::InputFakeBufferedKey(UInt32* apKey)
 // menu class whose shortcut keys text input disabled, 0 for none
 static SInt32 s_shortcutsDisabledClass = 0;
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 bool OBSEHooks::MenuKeysDisabled(Menu* apMenu)
 {
 	return s_shortcutsDisabledClass && apMenu && apMenu->GetClass() == s_shortcutsDisabledClass;

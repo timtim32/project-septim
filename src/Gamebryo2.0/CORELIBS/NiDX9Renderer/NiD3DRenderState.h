@@ -29,7 +29,7 @@ class NiTransform;
 // their bodies and by NiD3DRenderStateGroup call sites.
 
 // Integer view of a shader handle.
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 typedef uintptr_t NiD3DShaderBits;
 #else
 typedef UInt32 NiD3DShaderBits;
@@ -173,7 +173,7 @@ public:
     virtual UInt32 GetTextureStageState(UInt32 stage, UInt32 state);
     virtual void SetSamplerState(UInt32 sampler, UInt32 state, UInt32 value, bool save = false) = 0;
     virtual UInt32 GetSamplerState(UInt32 sampler, UInt32 state) = 0;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Stage groups (NiD3DTextureStageGroup.cpp): whether a stage state or sampler state (by its settings index) already
     // holds a value, without the setter's virtual call. The setters change nothing in that case.
     bool QTextureStageStateIs(UInt32 stage, UInt32 mapped, UInt32 value) const
@@ -318,27 +318,27 @@ public:
     NiRenderStateSetting m_akRenderStateSettings[256]; // 120. Name src: Gamebryo 1.2.2.6
     NiRenderStateSetting m_akTextureStageStateSettings[16][8]; // 920. Name src: Gamebryo 1.2.2.6
     NiRenderStateSetting m_akSamplerStateSettings[16][5]; // D20. Name src: Gamebryo 1.2.2.6
-#ifdef TES4_PTR64  // the integer view must be pointer-sized
+#ifdef VIBLIVION  // the integer view must be pointer-sized
     union { uintptr_t m_apkTextures[16]; D3DBaseTexturePtr m_apkTextureStageTextures[16]; }; // FA0. Name src: inferred
 #else
     union { UInt32 m_apkTextures[16]; D3DBaseTexturePtr m_apkTextureStageTextures[16]; }; // FA0. Name src: inferred
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     union { uintptr_t m_uiVertexShader; NiD3DVertexShaderHandle m_hCurrentVertexShader; };      // FE0. Name src: inferred
 #else
     union { UInt32 m_uiVertexShader; NiD3DVertexShaderHandle m_hCurrentVertexShader; };      // FE0. Name src: inferred
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     union { uintptr_t m_uiSavedVertexShader; NiD3DVertexShaderHandle m_hPreviousVertexShader; }; // FE4. Name src: inferred
 #else
     union { UInt32 m_uiSavedVertexShader; NiD3DVertexShaderHandle m_hPreviousVertexShader; }; // FE4. Name src: inferred
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     union { uintptr_t m_uiPixelShader; NiD3DPixelShaderHandle m_hCurrentPixelShader; };         // FE8. Name src: inferred
 #else
     union { UInt32 m_uiPixelShader; NiD3DPixelShaderHandle m_hCurrentPixelShader; };         // FE8. Name src: inferred
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     union { uintptr_t m_uiSavedPixelShader; NiD3DPixelShaderHandle m_hPreviousPixelShader; };   // FEC. Name src: inferred
 #else
     union { UInt32 m_uiSavedPixelShader; NiD3DPixelShaderHandle m_hPreviousPixelShader; };   // FEC. Name src: inferred
@@ -476,7 +476,7 @@ inline bool NiD3DRenderState::SetPixelShaderConstantI(unsigned int uiStartRegist
 }
 
 extern UInt16 g_auiTextureStageStateMap[];
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 inline bool NiD3DRenderState::QStageStateIs(UInt32 stage, UInt32 state, UInt32 value) const
 {
     return QTextureStageStateIs(stage, g_auiTextureStageStateMap[state], value);

@@ -1,5 +1,5 @@
-// Win32 implementation of VkPlatform.h (builds without TES4_SDL).
-#ifndef TES4_SDL
+// Win32 implementation of VkPlatform.h (builds without VIBLIVION_SDL).
+#ifndef VIBLIVION_SDL
 #include "RHI/Vulkan/VkPlatform.h"
 
 #include <algorithm>

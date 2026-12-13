@@ -25,13 +25,13 @@
 #include "Types.h"
 #include <windows.h>
 #include "TESShared/MenuGameSettings.h"
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Port/Platform.h"
 #include "TESShared/FileIO/FileFinder.h"
 #include <math.h>
 #endif
 extern SettingT<GameSettingCollection> sNo;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 // A UI mod's loose controls_menu.xml is up: the retail per-device pages run on it instead of the built-in table.
 static bool s_bModLayout;
 // The built-in first page's stick look slider and its marker (horiz_floating_scroll's user6).
@@ -66,7 +66,7 @@ void ControlsMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
         apTarget->Set(Tile::eUser9, (float)(int)fmarker);
         apTarget->Set(Tile::eUser9, 0.0f);
     }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     else if (aiID == PAD_SLIDER_MARKER_ID && !s_bModLayout)   // dragged as the mouse slider's marker
     {
         Tile* pSlider = Tile::SearchForTileByID(pMenu, PAD_SLIDER_ID);
@@ -132,7 +132,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
 {
     if (pActive)
         return;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (aiID > 0xD && !s_bModLayout)
     {
         if (aiID < CELL_END && !bSuppress)
@@ -150,7 +150,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
             pMenu->Set(Tile::eUser0, 1.0f);
         else
         {
-#ifdef TES4_GAMEPAD_UI  // retail's ends on a curve: the default sits near the middle, not low on a line
+#ifdef VIBLIVION_SDL  // retail's ends on a curve: the default sits near the middle, not low on a line
             fMouseSensitivity.uValue.f = 0.0005f * powf(20.0f, pTiles[4]->GetFloat(Tile::eUser7) / 100.0f);
 #else
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -159,12 +159,12 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
             fMouseSensitivity.uValue.f = pTiles[4]->GetFloat(Tile::eUser7) / 100.0 * 0.0095f + 0.0005f;
 #endif
 #endif
-#ifdef TES4_GAMEPAD_UI  // the stick's slider: a quarter to four times the default, the default mid-way
+#ifdef VIBLIVION_SDL  // the stick's slider: a quarter to four times the default, the default mid-way
             if (Tile* pPadSlider = s_bModLayout ? 0 : Tile::SearchForTileByID(pMenu, PAD_SLIDER_ID))
                 fJoystickLookSensitivity.uValue.f = 0.002f * powf(4.0f, (pPadSlider->GetFloat(Tile::eUser7) - 50.0f) / 50.0f);
 #endif
             appMain->GetControls()->SaveControls();
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             HUDInfoMenu::UpdateActivateButton(0);   // the activate prompt's pad glyph
 #endif
             Close();
@@ -175,7 +175,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     {
         InterfaceManager::PlayMenuSound(MENU_SOUND_OK);
         BSStringT<char> strconfirm;
-#ifdef TES4_GAMEPAD_UI  // one table for every device: they all reset
+#ifdef VIBLIVION_SDL  // one table for every device: they all reset
         char tmp[96];
         if (!s_bModLayout)
             _snprintf(tmp, sizeof(tmp) - 1, "%s / %s / %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE], *psDevice[DEVICE_JOYSTICK]);
@@ -208,7 +208,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     case 9:
         InterfaceManager::PlayMenuSound(MENU_SOUND_OK);
         this->pMenu->Set(Tile::eUser0, 2.0f);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (Controls::PadUI() && !s_bModLayout)
             FocusCell(GetCell((SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser7), false));
 #endif
@@ -233,7 +233,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
         MakeActiveTile(apTarget);
 }
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)
 {
     if (!Interface::IsTopMenuID((Interface::enumMenus)0x3FD))
@@ -330,7 +330,7 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
 #endif
 #endif
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82A750B0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
 SettingT<INISettingCollection> fXenonHorizLookSpeed("fXenonHorizLookSpeed:Controls", 1500.0f);
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82A750B8 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
@@ -491,7 +491,7 @@ void ControlsMenu::DoIdle()
         OptionsMenu::Show();
     }
 #else
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (!s_bModLayout)
     {
         IdleBindings();
@@ -516,7 +516,7 @@ void ControlsMenu::DoIdle()
                 strControl.SPrintF("%s", psMouse[ucControl]->uValue.str);
             else if (eCurrentDevice == DEVICE_JOYSTICK)
             {
-#ifdef TES4_GAMEPAD_UI  // an Xbox-layout pad names its buttons (Port/SDL/InputSDL.cpp order)
+#ifdef VIBLIVION_SDL  // an Xbox-layout pad names its buttons (Port/SDL/InputSDL.cpp order)
                 static const char* const kapPadButton[12] = { "A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT" };
                 if (port::InputPadIsController(0) && ucControl < 12)
                     strControl.Set(kapPadButton[ucControl], 0);
@@ -571,7 +571,7 @@ void ControlsMenu::DoIdle()
     {
         for (SInt32 nButton = 0; !this->bUpdate && nButton < appMain->GetControls()->GetButtonCount(0); nButton++)
         {
-#ifdef TES4_GAMEPAD_UI  // not the pad press that picked the row
+#ifdef VIBLIVION_SDL  // not the pad press that picked the row
             if (appMain->GetControls()->GetJoystickButton(0, nButton, 1) && GetTickCount() >= g_uiNextJoystickBindTime)
 #else
             if (appMain->GetControls()->GetJoystickButton(0, nButton, 1))
@@ -659,7 +659,7 @@ void ControlsMenu::ConfirmResetToDefaults()
         ControlsMenu* pMenu = dynamic_cast<ControlsMenu*>(pTile ? pTile->GetMenu() : 0);
         if (pMenu)
         {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             appMain->GetControls()->ResetControlMap(s_bModLayout ? (SInt32)pMenu->eCurrentDevice : 3);   // the table: every device
 #else
             appMain->GetControls()->ResetControlMap(pMenu->eCurrentDevice);
@@ -692,7 +692,7 @@ static inline UInt32 IsSchemeAvailable(Controls* apInput, SInt32 aiScheme)
 {
     switch (aiScheme)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     case 0:
     case 1:
         return 1;   // SDL always has a keyboard and mouse
@@ -772,7 +772,7 @@ void ControlsMenu::MakeActiveTile(Tile* apSelectedTile)
     pTiles[3]->Set(Tile::eString, strinstructions.m_data);
     pActive = (Tile*)apSelectedTile;
 #else
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     g_uiNextJoystickBindTime = GetTickCount() + 250;   // the pad button that picked the row binds nothing
 #endif
     NiTListItem<Tile*>* node = pTiles[3]->xChildren.m_pkHead;
@@ -823,7 +823,7 @@ extern SettingT<INISettingCollection> fMouseSensitivity;
 // GLOBAL PC1.2.1 0x00B14F38 XB1.2.1 ? PC1.2 0x00B14F38 PC1.1 0x00AFDF9C PC1.0 0x00AE4844 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> bInvertYValues;
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 // Built-in layout (game art and prefabs); split because MSVC caps one string literal at 16 KB.
 static const char kacControlsXML[] = R"XML(
 <menu name="ControlsMenu">
@@ -1721,7 +1721,7 @@ bool ControlsMenu::Create()
         delete pOld;
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
     float fDepth = Tile::GetMaximumDepth();
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     // loose beats the archives as the game resolves it (FileFinder, then Menu::CompressAndStoreXML's archive type)
     s_bModLayout = FileFinder::Locate("Data\\Menus\\Options\\controls_menu.xml", 0, 0, 4) == FileFinder::HARDDRIVE;
     Tile* pTile = s_bModLayout ? pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\controls_menu.xml")
@@ -1785,7 +1785,7 @@ bool ControlsMenu::Create()
         }
         if (pTile->GetFloat(Tile::eStackingType) == 6006.0f || pTile->GetFloat(Tile::eStackingType) == 102.0f)
             pTile->Set(Tile::eDepth, fDepth);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         float fMousePos = fMouseSensitivity.uValue.f > 0.0f ? 100.0f * logf(fMouseSensitivity.uValue.f / 0.0005f) / logf(20.0f) : 0.0f;
         pMenu->pTiles[4]->Set(Tile::eUser5, fMousePos < 0.0f ? 0.0f : fMousePos > 100.0f ? 100.0f : fMousePos);
 #else
@@ -1796,7 +1796,7 @@ bool ControlsMenu::Create()
         if (!appMain->GetControls()->GetJoystickCount())
             pMenu->pTiles[7]->Set(Tile::eTarget, 1.0f);
         SInt32 iRow = 0;
-#ifdef TES4_GAMEPAD_UI  // every action, a cell per device
+#ifdef VIBLIVION_SDL  // every action, a cell per device
         for (SInt32 i = 0; i < 0x1D && !s_bModLayout; i++)
         {
             Tile* pRow = pMenu->RenderTemplate(pMenu->pTiles[3], "controls_template", 0);

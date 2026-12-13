@@ -4110,7 +4110,7 @@ void LockFreeStringMap<Model*>::LockFreeStringMapIterator::DeleteKey(const char*
 // FUNCTION PC1.2.1 0x00438C10 XB1.2.1 0x82158A68 PC1.2 0x00438C60 PC1.1 - PC1.0 - XB1.0 ?.
 UInt32 LockFreeMap<TESObjectREFR*, NiPointer<QueuedReference> >::GetBucketForKey(TESObjectREFR* aKey)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return (UInt32)((uintptr_t)aKey % iNumBuckets);
 #else
     return (UInt32)(uintptr_t)aKey % iNumBuckets;
@@ -4252,7 +4252,7 @@ void BackgroundCloneThread::ThreadUpdate()
     for (;;)
     {
         WaitSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (bStopRequested)
             return;
 #endif
@@ -4263,7 +4263,7 @@ void BackgroundCloneThread::ThreadUpdate()
             while (spqueuedReference)
             {
                 WaitPauseSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 if (bStopRequested)
                 {
                     SignalPauseSemaphore();
@@ -4283,7 +4283,7 @@ void BackgroundCloneThread::ThreadUpdate()
             SignalPauseSemaphore();
         }
         InterlockedDecrement((volatile LONG*)&this->iRunningCount);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (bStopRequested)
             return;
 #endif
@@ -5944,7 +5944,7 @@ typedef LockFreeQueue<NiPointer<IOTask> > IOTaskQueue;
 template <class Node> inline bool QueueCompareExchange(Node* volatile* location,
     Node* desired, Node* expected)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return InterlockedCompareExchangePointer((void* volatile*)location, desired, expected) == expected;
 #else
     bool result = InterlockedCompareExchange((volatile LONG*)location,
@@ -5976,7 +5976,7 @@ void LockFreeQueue<T>::LockFreeQueueInterface::Push(T* apItem)
             QueueCompareExchange(&pQueue->pTail, pNext, pCurrentTail);
             continue;
         }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (InterlockedCompareExchangePointer((void* volatile*)&pCurrentTail->pNext, pNode, 0) != 0)
 #else
         if (InterlockedCompareExchange((volatile LONG*)&pCurrentTail->pNext, (LONG)(uintptr_t)pNode, 0) != 0)
@@ -5994,7 +5994,7 @@ template FR2MatrixVTC<float>::FR2MatrixVTC();
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00439050 XB1.2.1 0x826A6710 PC1.2 0x00438ED0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<float, FaceGenAlloc<float> >::iterator std::vector<float, FaceGenAlloc<float> >::erase(std::vector<float, FaceGenAlloc<float> >::iterator, std::vector<float, FaceGenAlloc<float> >::iterator);
 #endif
 
@@ -7460,7 +7460,7 @@ void ModelLoader::LoadQueuedPriority(UInt8 aucPriority, bool abWait)
             {
                 do
                 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
                     port::PumpEvents();
 #else
                     while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))
@@ -7519,7 +7519,7 @@ void ModelLoader::LoadQueuedPriority(UInt8 aucPriority, bool abWait)
             {
                 do
                 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
                     port::PumpEvents();
 #else
                     while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))

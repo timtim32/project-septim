@@ -8,7 +8,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiFile.h"
 #include <malloc.h>
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <mutex>
 #include <vector>
 #endif
@@ -397,7 +397,7 @@ inline TESFileThreadMap*& GetThreadSafeFiles(TESFile* apFile)
     return apFile->pThreadSafeFileMap;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static std::mutex s_kThreadSafeFileMutex;
 #endif
 
@@ -405,7 +405,7 @@ static std::mutex s_kThreadSafeFileMutex;
 // FUNCTION PC1.2.1 0x00451000 XB1.2.1 0x82172748 PC1.2 0x004511C0 PC1.1 0x0044BC00 PC1.0 0x0044BD10 XB1.0 ?.
 void TESFile::ClearThreadSafeFiles()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESFile*> kFiles;
     {
         std::lock_guard<std::mutex> kLock(s_kThreadSafeFileMutex);
@@ -554,7 +554,7 @@ void TESFile::TESRewind(bool getform)
 // FUNCTION PC1.2.1 0x00451F80 XB1.2.1 0x82172888 PC1.2 0x00452140 PC1.1 0x0044C9D0 PC1.0 0x0044CB10 XB1.0 ?.
 TESFile* TESFile::GetThreadSafeFileForThread(UInt32 aiThreadID)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::lock_guard<std::mutex> kLock(s_kThreadSafeFileMutex);
 #endif
     TESFile* pretfile = 0;

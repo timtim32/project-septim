@@ -13,7 +13,7 @@ class EnchantmentItem;
 // CLASS TESEnchantableForm. Name src: EXE
 class TESEnchantableForm : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class ItemChange;

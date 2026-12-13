@@ -5,7 +5,7 @@
 // pitch; DirectSound's left-handed coordinates flip z. Deferred 3D settings apply at once. Checked against Windows
 // DirectSound: DSBCAPS_MUTE3DATMAXDISTANCE buffers keep playing (silent) beyond max distance, and Play rejects
 // location and voice-management flags on buffers without DSBCAPS_LOCDEFER.
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #include <windows.h>
 #include <mmsystem.h>

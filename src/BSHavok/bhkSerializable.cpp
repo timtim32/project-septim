@@ -60,7 +60,7 @@ void bhkSerializable::LoadBinary(NiStream& arStream)
     LoadCInfo(arStream);
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // .nif files hold the 32-bit image of each cinfo struct; bhkCinfoLayout64.inl maps it onto the 64-bit layout.
 struct bhkCinfoLayout64
 {
@@ -73,7 +73,7 @@ struct bhkCinfoLayout64
 
 static const bhkCinfoLayout64* FindCinfoLayout64(const char* apClassName)
 {
-    for (UInt32 i = 0; i < TES4_DISK_COUNT(kCinfoLayouts64); i++)
+    for (UInt32 i = 0; i < VIBLIVION_DISK_COUNT(kCinfoLayouts64); i++)
     {
         if (!strcmp(kCinfoLayouts64[i].pClassName, apClassName))
             return &kCinfoLayouts64[i];
@@ -113,7 +113,7 @@ SInt32 bhkSerializable::LoadCInfo(NiStream& arStream)
     if (pi)
     {
         isize = QCinfoSize();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         bhkReadCinfoImage64(arStream, GetRTTI()->GetName(), pi, isize);
 #else
         arStream.Istr().BinaryRead(pi, isize, 0, 0);

@@ -793,25 +793,25 @@ BSStringT<char> EffectItem::GetEffectString(MagicItem* apSpell, float afEffectiv
 }
 
 // FUNCTION PC1.2.1 0x00414680 XB1.2.1 0x82158EC8 PC1.2 0x00414650 PC1.1 0x00413D60 PC1.0 0x00413F70 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(const std::string&);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00414420 XB1.2.1 0x82158848 PC1.2 0x004143F0 PC1.1 0x004138D0 PC1.0 0x00413AE0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::assign(const std::string&, size_t, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00414500 XB1.2.1 0x82158FE8 PC1.2 0x004144D0 PC1.1 0x004139C0 PC1.0 0x00413BD0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::assign(const char*, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x004146B0 XB1.2.1 ? PC1.2 0x00414680 PC1.1 0x00413D90 PC1.0 0x00413FA0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::assign(const char*);
 #endif
 
@@ -841,31 +841,31 @@ char* AppendStringToBuffer(char* pcDestination, const char* pcSource)
 }
 
 // FUNCTION PC1.2.1 0x00414750 XB1.2.1 0x82158F78 PC1.2 0x00414720 PC1.1 0x00413E20 PC1.0 0x00414050 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(const char*);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00412E70 XB1.2.1 ? PC1.2 0x00412E70 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template char* std::_Allocate<char>(size_t, char*);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x004134E0 XB1.2.1 0x82158940 PC1.2 0x004134E0 PC1.1 0x00412B40 PC1.0 0x00412DC0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::erase(size_t, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00413570 XB1.2.1 0x82158CD8 PC1.2 0x00413570 PC1.1 0x00412BC0 PC1.0 0x00412D60 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::string::_Tidy(bool, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x004135C0 XB1.2.1 ? PC1.2 0x004135C0 PC1.1 0x00412C20 PC1.0 0x00412E40 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::string::_Copy(size_t, size_t);
 #endif
 

@@ -255,7 +255,7 @@
 #include "BSShader/ShadowLightShader.h"
 #include "BSShader/ShadowSceneLight.h"
 #include "BSShader/BSShader.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #endif
 
@@ -1238,7 +1238,7 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
     if (spCamera == 0)
         spCamera = new NiCamera;
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Size reflection target to SceneTargetSize (matching world scale & adaptive resolution) and
     // re-borrow if screen size, iSceneScale, or dynamic scale changed, or if spReflectionTexture was
     // freed while spCamera remained non-null (bUseWaterReflections toggled off->on).
@@ -1917,7 +1917,7 @@ struct TESWaterGridRoot
 struct TESWaterGridData
 {
     UInt32 pad00;                   // 00. Name src: inferred
-#ifdef TES4_PTR64  // mirrors TESWater: bOn, spWaterNode, spaWaterGeometry
+#ifdef VIBLIVION  // mirrors TESWater: bOn, spWaterNode, spaWaterGeometry
     void* pad04;                    // 04. Name src: inferred
 #else
     UInt32 pad04;                   // 04. Name src: inferred

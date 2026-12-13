@@ -1067,7 +1067,7 @@ static bool Cmd_SetCameraFOV2_Execute(COMMAND_ARGS) {
 static void GetLoadedType(UInt8 formType, int index, ArrayID arr){
 	if(formType <= kFormType_TOFT){
 		UInt32 idx = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 		TESForm::ScopedAllFormsLock kAllFormsLock;
 #endif
 		for (NiTMapIterator pos = TESForm::allForms.GetFirstPos(); pos; ) {

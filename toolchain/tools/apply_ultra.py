@@ -30,7 +30,7 @@ if a.res:
 hz = a.hz or hz
 
 SETTINGS = [
-    # fullscreen, vsync (iRefreshRate needs the FPS-unlock build)
+    # fullscreen, vsync
     ('Display', 'bFull Screen', '1'), ('Display', 'iSize W', str(w)), ('Display', 'iSize H', str(h)),
     ('Display', 'iPresentInterval', '1'), ('Display', 'iRefreshRate', str(hz)),
     # textures: full resolution

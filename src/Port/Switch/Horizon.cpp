@@ -80,7 +80,7 @@ extern "C" void userAppInit(void)
         }
     }
     // Shell folders fall back here if the ini asks for My Games (SHGetFolderPathA in FilesPosix.cpp).
-    setenv("TES4_USER_DIR", "/switch/oblivion", 0);
+    setenv("VIBLIVION_USER_DIR", "/switch/oblivion", 0);
     g_bDocked = port::nx::IsDocked();
     port::nx::HeapStats s = port::nx::GetHeapStats();
     fprintf(stderr, "Switch: %s, heap %llu MB, home %s\n", g_bDocked ? "docked" : "handheld", s.uiTotal >> 20, kHome);

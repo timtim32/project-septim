@@ -50,7 +50,7 @@ struct hkAgent1nMachineEntry : public hkAgentEntry
 // Type location src: inferred.
 struct hkAgent1nMachinePaddedEntry : public hkAgent1nMachineEntry
 {
-#ifdef TES4_PTR64  // entries are copied in 16-byte blocks: 24-byte entry + 8 = 32
+#ifdef VIBLIVION  // entries are copied in 16-byte blocks: 24-byte entry + 8 = 32
     hkUint32 m_padUpTo16Bytes[2];
 #else
     hkUint32 m_padUpTo16Bytes;  // +0xC. Name src: inferred

@@ -18,7 +18,7 @@ class TESObjectDOOR : public TESBoundAnimObject,
       public TESMagicCasterForm,
       public TESMagicTargetForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

@@ -129,7 +129,7 @@ public:
 
     // GLOBAL PC1.2.1 0x00B3F600 XB1.2.1 ? PC1.2 0x00BA4500 PC1.1 - PC1.0 - XB1.0 ?. Name src: OR PDB
     static NiCriticalSection ExtraDataCrit;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 public:   // TES sets the copy type directly
 #else
 protected:

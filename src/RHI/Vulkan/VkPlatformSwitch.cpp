@@ -1,7 +1,7 @@
 // Nintendo Switch implementation of VkPlatform.h: NVK is linked statically and presents to libnx's default NWindow
 // through VK_NN_vi_surface. The output is 1920x1080 docked and 1280x720 handheld; the compositor scales any other
 // swapchain size to it.
-#if defined(TES4_SDL) && defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && defined(__SWITCH__)
 
 #include "RHI/Vulkan/VkPlatform.h"
 #include "Port/Switch/SwitchPort.h"

@@ -11,7 +11,7 @@ class TESObjectREFR;
 // CLASS HUDInfoMenu. Name src: EXE
 class HUDInfoMenu : public Menu
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:
@@ -74,7 +74,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005A47B0 XB1.2.1 ? PC1.2 0x005A4620 PC1.1 0x00596E60 PC1.0 0x00597020 XB1.0 ?.
     static SInt32 GetTopOfInfo();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Shows the pad button bound to activate (the instance's tile without a tile).
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82310F98 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

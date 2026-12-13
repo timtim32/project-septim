@@ -1095,7 +1095,7 @@ void NiD3DShader::SetupSCMExtraData(NiD3DShader* pkD3DShader, NiGeometry* pkGeom
 template <>
 NiTArray<NiPointer<NiD3DPass> >::~NiTArray()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Port fix: the #else body hand-codes the 4-byte new[] cookie; x64 uses 8, so freeing base - 4 corrupts the heap.
     delete[] m_pBase;
 #else

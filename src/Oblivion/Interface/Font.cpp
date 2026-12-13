@@ -612,7 +612,7 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
             UInt32 uiNameLength = strlen(ptemp) + 2;
             Setting* pEntitySetting = 0;
             SettingT<GameSettingCollection>::stCollection.SettingsA.GetAt(ptemp, pEntitySetting);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             uintptr_t iEntity = (uintptr_t)pEntitySetting;
             SInt32 iindex = 0;
             for (; iindex < 0x1D; iindex++)
@@ -739,7 +739,7 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
                         axData.xLineWidths.Append(iwidth - iHyphen);
                         if (imax_width < iwidth - iHyphen)
                             imax_width = iwidth - iHyphen;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                         // Retail reads the heap byte before the buffer, which can index unmapped memory here.
                         pGlyph = &pFontData->pFontLetters[(UInt8)pdest[uiPos - 1]];
 #else
@@ -765,7 +765,7 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
                     iline_count++;
                     iBreakIndex = 0;
                 }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 else if (uiPos)   // retail breaks before the first character too, through pdest[-1] (heap header)
 #else
                 else
@@ -788,7 +788,7 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
                     if (imax_width < iwidth - iHyphen)
                         imax_width = iwidth - iHyphen;
                     iline_count++;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     pGlyph = &pFontData->pFontLetters[(UInt8)pdest[uiPos - 1]];   // retail: signed, so chars >= 0x80 index before the table
 #else
                     pGlyph = &pFontData->pFontLetters[(SInt8)pdest[uiPos - 1]];
@@ -811,7 +811,7 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
         }
         if (iLineEnd > 0 && iline_count > iLineEnd && uiPos)
         {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             while (uiPos && pdest[uiPos] != axData.cLineSep)   // retail walks on below the buffer if hyphen breaks left no separator
 #else
             while (pdest[uiPos] != axData.cLineSep)

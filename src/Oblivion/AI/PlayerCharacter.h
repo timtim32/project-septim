@@ -2,7 +2,7 @@
 #ifndef TESSHARED_PLAYERCHARACTER_H
 #define TESSHARED_PLAYERCHARACTER_H
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #define DIRECTINPUT_VERSION 0x0800
 #include <control.h>
 #include <dinput.h>
@@ -20,13 +20,13 @@ struct IDirectInputDevice8A;
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include <intrin.h>
 #include "BSShared/XInputManager.h"
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPoint2.h"
 #endif
 #include "Oblivion/AI/Character.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/controls.h"
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #include <strmif.h>
 #endif
 #include "TESShared/ActorValue.h"
@@ -185,7 +185,7 @@ extern SettingT<GameSettingCollection> sNoCharge;
 // GLOBAL PC1.2.1 0x00B3BB06 XB1.2.1 0x82AF1640 PC1.2 0x00B3BB06 PC1.1 0x00AFDEB7 PC1.0 0x00AE475F XB1.0 ?. Name src: OR PDB
 extern bool bGodMode;
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Vibration option of the controls menu. Name src: inferred
 extern bool g_bXenonVibration;
 #endif
@@ -194,11 +194,11 @@ extern bool g_bXenonVibration;
 // Members of the main loop object.
 // CLASS Controls. Name src: OR PDB
 class Controls
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the Xbox reads the pads through XInput; the PC menus too
+#if defined(XENON) || defined(VIBLIVION_SDL)  // the Xbox reads the pads through XInput; the PC menus too
     : public XInputManager
 #endif
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Member functions keep the DirectInput names; the layouts are the same.
     typedef port::DIJoyState DIJOYSTATE;
     typedef port::DIMouseState2 DIMOUSESTATE2;
@@ -207,7 +207,7 @@ class Controls
 #endif
     friend class InterfaceManager;
 #ifndef XENON // DirectInput joystick setup is PC only
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     friend BOOL __stdcall InitializeJoystickProperties(const ::DIDEVICEINSTANCEA* apInstance, void* apControls);
 #else
     friend BOOL __stdcall InitializeJoystickProperties(LPCDIDEVICEINSTANCEA apInstance, LPVOID apControls);
@@ -309,7 +309,7 @@ public:
     // Name src: OR PDB
     SInt32 GetControlValue(USERACTIONS action);
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Polls the pads, then applies the active pad's input. Name + args src: FNV PDB
     void Poll(float afTime, bool abDoSwapsOnDisconnect, bool abClearOnSwap);
     // Name src: FNV PDB
@@ -437,7 +437,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     SInt32 GetJoystickCount() { return joystickCount; }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     // The pad drives the menus (it was the last device used).
     static bool PadUI();
     // The Xbox 360 layout as the joystick bindings.
@@ -448,7 +448,7 @@ public:
     SInt32 GetActionPadButton(USERACTIONS aeAction);
 #endif
 };
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Whether the pad paths of the menus run: always on the Xbox; on the PC while the pad is the last device used.
 #ifdef XENON
 #define PAD_UI() true
@@ -475,7 +475,7 @@ extern Main* appMain;
 // CLASS PlayerCharacter. Name src: EXE
 class PlayerCharacter : public Character
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class Actor;
@@ -710,7 +710,7 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0065DAF0 XB1.2.1 0x8241C598 PC1.2 0x0065D5A0 PC1.1 0x00649C10 PC1.0 0x00649E80 XB1.0 ?.
     virtual float GetMagicEffectivenessModifier(bool ignoreFatigue, float fatigue); // 5C:0B
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     float GetMagicEffectivenessModifierBase(bool ignoreFatigue, float fatigue);
 #endif
     // Name & args src: OR PDB.
@@ -1886,12 +1886,12 @@ inline bool PlayerCharacter::GetVampireFed()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0066B120 XB1.2.1 0x824257D8 PC1.2 0x0066ABE0 PC1.1 0x00654320 PC1.0 0x006545A0 XB1.0 ?.
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 namespace OBSEHooks { void VampireFeed(); }
 #endif
 inline void PlayerCharacter::SetVampireFed(bool ab)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (ab)
         OBSEHooks::VampireFeed();
 #endif

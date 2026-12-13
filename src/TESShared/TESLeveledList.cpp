@@ -21,7 +21,7 @@ inline void TESLeveledList::SetUseAll(bool abVal)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 bool TESLeveledList::GetMultCalc()   // out of line: OBSE calls it from other units
 #else
 inline bool TESLeveledList::GetMultCalc()

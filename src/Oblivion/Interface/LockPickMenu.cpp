@@ -18,11 +18,11 @@
 #ifdef XENON
 #include "Oblivion/Misc/XNotifyListener.h"
 #endif
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // GLOBAL PC1.2.1 0x00B13580 XB1.2.1 0x82A74C44 PC1.2 0x00B13580 PC1.1 0x00AFAB08 PC1.0 0x00AE15B8 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> fXenonMenuMouseXYMult;
 #endif
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/GamepadUI.h"
 static float s_fPadPickLift;   // stick lift not yet applied (whole steps per frame)
 #endif
@@ -252,14 +252,14 @@ bool LockPickMenu::DoGamepad(Interface::enumGamepadButtons aiButton, float afVal
         }
         else if (aiButton == Interface::eButtonA)
         {
-#ifdef TES4_GAMEPAD_UI  // the PC menu acts on mouse presses: A is the pick's (id 5)
+#ifdef VIBLIVION_SDL  // the PC menu acts on mouse presses: A is the pick's (id 5)
             DoDownClick(5, 0);
 #else
             DoClick(0, 0);
 #endif
             return true;
         }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         else if (aiButton == Interface::eButtonB)   // its xbuttonb click reaches no DoClick on the PC
         {
             QuitClicked();
@@ -836,7 +836,7 @@ void LockPickMenu::PickBreaking()
 void LockPickMenu::SetPickPosition()
 {
     Controls* pcontrols = appMain->GetControls();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the left stick lifts the pick; a d-pad up press gives a full flick
+#if defined(XENON) || defined(VIBLIVION_SDL)  // the left stick lifts the pick; a d-pad up press gives a full flick
     SInt32 iDeltaY;
 #ifndef XENON
     if (!PAD_UI())
@@ -913,7 +913,7 @@ void LockPickMenu::SetPickPosition()
 // Picks the tumbler under the cursor and nudges the current one when the pick touches it.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005B0E70 XB1.2.1 0x823220D0 PC1.2 0x005B0DC0 PC1.1 0x005A2C90 PC1.0 0x005A2E70 XB1.0 ?.
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 #ifdef XENON
 void LockPickMenu::UpdateTumblerPosition()
 #else
@@ -997,7 +997,7 @@ void LockPickMenu::UpdatePadTumblerPosition()
 // FUNCTION PC1.2.1 0x005B0E70 XB1.2.1 0x823220D0 PC1.2 0x005B0DC0 PC1.1 0x005A2C90 PC1.0 0x005A2E70 XB1.0 ?.
 void LockPickMenu::UpdateTumblerPosition()
 {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (PAD_UI())
     {
         UpdatePadTumblerPosition();

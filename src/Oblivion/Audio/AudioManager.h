@@ -3,7 +3,7 @@
 #define OBLIVION_AUDIO_AUDIOMANAGER_H
 
 #include "OblivionVersion.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "Port/AudioTypes.h"
 #endif
 #ifdef XENON
@@ -102,10 +102,10 @@ extern NiTPointerMap<UInt32, AudioSoundStatus*> kSoundStatusMap;
 // CLASS AudioManager. Name src: OR PDB
 class AudioManager
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     typedef port::DSCaps DSCAPS;
 #endif
     friend class ImpactMixer;

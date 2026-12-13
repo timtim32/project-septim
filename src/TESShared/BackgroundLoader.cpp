@@ -3,7 +3,7 @@
 #include <intrin.h>
 #include "SDK/BSMemory/CriticalSection.h"
 #include "TESShared/BackgroundLoader.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <algorithm>
 #include <mutex>
 #include <stdio.h>
@@ -24,14 +24,14 @@ BackgroundLoaderThread::BackgroundLoaderThread(BackgroundLoader* apkLoader,
       m_kLoadEndSema(uiCount1, uiMaxCount1),
       m_kPauseSema(1, 1)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     bStopRequested = false;
     std::lock_guard<std::mutex> kLock(s_kLoaderThreadsLock);
     s_kLoaderThreads.push_back(this);
 #endif
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 BackgroundLoaderThread::~BackgroundLoaderThread()
 {
     {
@@ -89,7 +89,7 @@ UInt32 __stdcall BackgroundLoaderThread::BSThreadProc(void* lpParameter)
     for (;;)
     {
         self->m_kLoadStartSema.Wait();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (self->bStopRequested)
             return 0;
 #endif

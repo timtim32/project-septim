@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/SigilStoneMenu.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks_Menu.h"
 #endif
 #include "BSShared/BSUtilities.h"
@@ -580,7 +580,7 @@ void SigilStoneMenu::CreateEnchantedItem()
         return;
     }
     TESForm* pNewForm = TESDataHandler::CreateFormOfType(pItemEnchant->GetContainerObject()->GetFormType());
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::SigilStoneEnchant(pSigilStone, pItemEnchant->GetContainerObject(), pNewForm);  // OBSE's GetLastSigilStoneInfo
 #endif
     pNewForm->Copy(pItemEnchant->GetContainerObject());

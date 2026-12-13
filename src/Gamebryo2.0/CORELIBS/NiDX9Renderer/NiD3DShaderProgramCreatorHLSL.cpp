@@ -44,7 +44,7 @@ void NiD3DShaderProgramCreatorHLSL::SetShaderCreationFlags(unsigned int uiFlags)
 // FUNCTION PC1.2.1 0x00781070 XB1.2.1 0x825E54E8 PC1.2 0x008C2120 PC1.1 0x006E5ED0 PC1.0 0x006E6030 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::RecreateVertexShader(NiD3DVertexShader* pkVertexShader)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     (void)pkVertexShader;
     return false;  // no run-time HLSL compiler
 #else
@@ -81,7 +81,7 @@ bool NiD3DShaderProgramCreatorHLSL::RecreateVertexShader(NiD3DVertexShader* pkVe
 // FUNCTION PC1.2.1 0x00781100 XB1.2.1 0x825E55E8 PC1.2 0x008C21B0 PC1.1 0x006E5F60 PC1.0 0x006E60C0 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::RecreatePixelShader(NiD3DPixelShader* pkPixelShader)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     (void)pkPixelShader;
     return false;  // no run-time HLSL compiler
 #else
@@ -116,7 +116,7 @@ bool NiD3DShaderProgramCreatorHLSL::RecreatePixelShader(NiD3DPixelShader* pkPixe
 // FUNCTION PC1.2.1 0x00781170 XB1.2.1 0x825E56A8 PC1.2 0x008C2220 PC1.1 0x006E5FD0 PC1.0 0x006E6130 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromFile(const char* pcFileName, const char* pcEntryPoint, const char* pcShaderTarget, void*& pvCode, unsigned int& uiCodeSize, LPD3DXCONSTANTTABLE& pkConstantTable)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     pvCode = 0;
     uiCodeSize = 0;
     pkConstantTable = 0;
@@ -205,7 +205,7 @@ bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromFile(const char* pcFileNam
 // FUNCTION PC1.2.1 0x00781350 XB1.2.1 0x825E58F0 PC1.2 0x008C2400 PC1.1 0x006E61A0 PC1.0 0x006E6300 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromBuffer(const void* pvBuffer, unsigned int uiBufferSize, const char* pcEntryPoint, const char* pcShaderTarget, void*& pvCode, unsigned int& uiCodeSize, LPD3DXCONSTANTTABLE& pkConstantTable)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     pvCode = 0;
     uiCodeSize = 0;
     pkConstantTable = 0;
@@ -281,7 +281,7 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromFile(
     const char* target, NiD3DVertexDeclaration hDecl, UInt32 usage,
     bool softwareVertexProcessing)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return NULL;  // no run-time HLSL compiler: shaders come precompiled
 #else
     NiD3DHLSLVertexShader* pkVertexShader =
@@ -338,7 +338,7 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromBuffer(
     const char* entryPoint, const char* target, NiD3DVertexDeclaration hDecl,
     UInt32 usage, bool softwareVertexProcessing)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return NULL;  // no run-time HLSL compiler: shaders come precompiled
 #else
     NiD3DHLSLVertexShader* pkVertexShader =
@@ -394,7 +394,7 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromFile(
     const char* fileName, const char* pcShaderName, const char* entryPoint,
     const char* target)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return NULL;  // no run-time HLSL compiler: shaders come precompiled
 #else
     NiD3DHLSLPixelShader* pkPixelShader =
@@ -447,7 +447,7 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromBuffer(
     const void* buffer, UInt32 bufferSize, const char* pcShaderName,
     const char* entryPoint, const char* target)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return NULL;  // no run-time HLSL compiler: shaders come precompiled
 #else
     NiD3DHLSLPixelShader* pkPixelShader =

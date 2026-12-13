@@ -1,6 +1,6 @@
 // Music stream (see Port/Platform.h): minimp3 decodes the track on a worker into four small buffers queued on one
 // OpenAL source (about 0.4 s in flight at 44.1 kHz).
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #define MINIMP3_IMPLEMENTATION
 #include <minimp3.h>

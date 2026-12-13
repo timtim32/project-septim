@@ -27,7 +27,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004A83B0 XB1.2.1 0x821D7F90 PC1.2 0x004A8120 PC1.1 0x004A0CB0 PC1.0 0x004A0E00 XB1.0 ?.
     virtual bool Open(bool create);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     virtual bool WriteSettings();   // OBSE's SaveIni event around the write
 #endif
 
@@ -80,7 +80,7 @@ inline SettingT<INISettingCollection>::SettingT(const char* apName, SInt32 aiVal
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 0x0040D010 PC1.0 0x0040D140 XB1.0 ?.
 template <>
 inline SettingT<INISettingCollection>::SettingT(const char* apName, const char* apValue)
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     : Setting(apName, apValue)
 #else
     : Setting(apName, (UInt32)(uintptr_t)apValue)

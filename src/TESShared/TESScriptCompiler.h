@@ -94,7 +94,7 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     BSSimpleList<SCRIPT_LINE*>* GetScriptLineList() { return &listLines; }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE's ScriptBuffer helpers (src/OBSE/Script.cpp).
     SCRIPT_REFERENCED_OBJECT* ResolveRef(const char* apName);
     UInt32 GetRefIdx(SCRIPT_REFERENCED_OBJECT* apRef);
@@ -120,7 +120,7 @@ struct SCRIPT_LINE
     SCRIPT_OUTPUT sExpression;              // 410. Name src: OR PDB
     UInt32 uiRefObjectIndex;        // 414. Name src: OR PDB
     SCRIPT_ERROR eScriptError;                  // 418. Name src: OR PDB
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE's ScriptLineBuffer writers: append to pOutput and advance uiOutputSize.
     static const UInt32 kBufferSize = 0x200;
     bool Write(const void* apBuf, UInt32 auiSize)
@@ -233,7 +233,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00500150 XB1.2.1 0x82247778 PC1.2 0x005002A0 PC1.1 0x004F60C0 PC1.0 0x004F65B0 XB1.0 ?.
     static bool MessageCompile(UInt16 asParamCount, const SCRIPT_PARAMETER* apParameters, SCRIPT_LINE* apScriptLine, ScriptCompileData* apCompileData);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Test harness: compiles a whole script text (scn and blocks) as the editor does.
     bool CompileText(Script* apScript)
     {

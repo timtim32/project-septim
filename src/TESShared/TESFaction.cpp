@@ -195,7 +195,7 @@ bool TESFaction::Load(TESFile* apFile)
         case 'MANX':
             {
                 GROUP_REACTION* pdata = new GROUP_REACTION;
-#ifdef TES4_PTR64  // file layout: form ID, reaction
+#ifdef VIBLIVION  // file layout: form ID, reaction
                 {
                     UInt32 auiDisk[2] = { 0, 0 };
                     apFile->GetChunkData(auiDisk, 8);

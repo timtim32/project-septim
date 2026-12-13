@@ -233,7 +233,7 @@ void PersuasionMenu::DoIdle()
     bool hover = false;
     if (pmenu && pmenu->xFadeState == Menu::FADE_SHOWN)
     {
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
         if (PAD_UI())
         {
             hover = true;
@@ -1006,7 +1006,7 @@ void BSFaceGenAnimationData::SetDisregardDisposition(bool aDisregardDisposition)
     bDisregardDisposition = aDisregardDisposition;
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x823393C0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool PersuasionMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)

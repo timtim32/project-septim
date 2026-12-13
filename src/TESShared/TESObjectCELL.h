@@ -99,7 +99,7 @@ class NiRenderedTexture;
 // Type location src: OR PDB.
 class TESObjectCELL : public TESForm, public TESFullName, public TESMemContextForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class HighProcess;

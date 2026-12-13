@@ -197,14 +197,14 @@ oldhkRigidBodyCinfo::oldhkRigidBodyCinfo()
 {
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // 32-bit image (0xC0 bytes); m_properties skipped so the destructor never frees its disk pointer.
 static const DiskField kOldRigidBodyCinfo64[] = {
-    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_collisionFilterInfo, 0x0),
-    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_shape, 0x4),
-    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_broadPhaseType, 0x8),
-    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_collisionResponse, 0x18),
-    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_processContactCallbackDelay, 0x1A),
+    VIBLIVION_DISK_FIELD(oldhkRigidBodyCinfo, m_collisionFilterInfo, 0x0),
+    VIBLIVION_DISK_FIELD(oldhkRigidBodyCinfo, m_shape, 0x4),
+    VIBLIVION_DISK_FIELD(oldhkRigidBodyCinfo, m_broadPhaseType, 0x8),
+    VIBLIVION_DISK_FIELD(oldhkRigidBodyCinfo, m_collisionResponse, 0x18),
+    VIBLIVION_DISK_FIELD(oldhkRigidBodyCinfo, m_processContactCallbackDelay, 0x1A),
     { 0x20, (UInt16)offsetof(oldhkRigidBodyCinfo, m_position), 0xA0, false },
 };
 static_assert(sizeof(oldhkRigidBodyCinfo) - offsetof(oldhkRigidBodyCinfo, m_position) >= 0xA0, "old cinfo tail");
@@ -1081,10 +1081,10 @@ SInt32 bhkRigidBody::LoadCInfo(NiStream& arStream)
     if (arStream.m_BSStreamHeader.uiVersion < 6)
     {
         oldhkRigidBodyCinfo ci;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         UInt8 aucImage[0xC0];
         arStream.Istr().BinaryRead(aucImage, sizeof(aucImage), 0, 0);
-        DiskToMem(&ci, aucImage, sizeof(aucImage), kOldRigidBodyCinfo64, TES4_DISK_COUNT(kOldRigidBodyCinfo64));
+        DiskToMem(&ci, aucImage, sizeof(aucImage), kOldRigidBodyCinfo64, VIBLIVION_DISK_COUNT(kOldRigidBodyCinfo64));
         PortLog("x64: old bhkRigidBody in %s\n", arStream.GetFileName());
 #else
         arStream.Istr().BinaryRead(&ci, 0xC0, 0, 0);

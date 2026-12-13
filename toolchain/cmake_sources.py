@@ -94,7 +94,7 @@ def main(out):
             for src, std in stds:   # after the target's own -std, so it wins; GNU mode: libstdc++ takes __int128 as integral
                 lines.append('set_property(SOURCE "%s" APPEND PROPERTY COMPILE_OPTIONS "$<IF:$<BOOL:${WIN32}>,/std:%s,-std=gnu%s>")'
                              % (src.replace('\\', '/'), std, std[1:]))
-    lines.insert(0, 'set(TES4_PROJECTS %s)' % ' '.join(names))
+    lines.insert(0, 'set(VIBLIVION_PROJECTS %s)' % ' '.join(names))
     new = '\n'.join(lines) + '\n'
     if not os.path.exists(out) or open(out).read() != new:
         open(out, 'w').write(new)

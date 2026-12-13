@@ -506,7 +506,7 @@ bool Lighting30Shader::LoadVertexShaders()
         Lighting30Shader::spVertexShader[i] = BSShader::CompileVertexShaderHLSL(ptempFName, pshader[i].pMacros, pcProfile, pcacheFName
 , 0, 0);
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return true;   // retail falls off the end; callers ignore the result
 #endif
 }

@@ -33,7 +33,7 @@
 #include <ctype.h>
 #include "RHI/D3DXMath.h"
 #include <float.h>
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <mutex>
 #endif
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
@@ -254,7 +254,7 @@
 #include "BSHavok/bhkMouseSpringAction.h"
 #include "TESShared/GlobalFunc.h"
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // Guards pCellMap container operations only (leaf-level; never held across disk I/O or TESObjectCELL calls).
 static std::mutex s_kCellMapMutex;
 // Serializes LoadCell state (pLastLoadedWorld/Cell, loading flags, duplicate-coord creation) without blocking per-frame cell lookups.
@@ -423,7 +423,7 @@ void TESWorldSpace::Copy(TESForm* apCopy)
     pWorldWater = pCopy->GetWaterType();
     memcpy(&WorldMapData, pCopy->GetWorldMapData(), sizeof(WorldMapData));
     this->eMusicType = pCopy->eMusicType;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     {
         ScopedCellMapLock kCellMapLock;
         pCellMap->RemoveAll();
@@ -557,7 +557,7 @@ TESWorldSpace::~TESWorldSpace()
     TESForm::ClearData();
     FreeSubSpaceList();
     ClearCellMap();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     {
         ScopedCellMapLock kCellMapLock;
         if (pCellMap)
@@ -688,7 +688,7 @@ bool TESWorldSpace::Load(TESFile* apFile)
         if (!apFile->NextChunk())
             break;
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     {
         ScopedCellMapLock kCellMapLock;
         if (!pCellMap->GetCount() && !GetSmallWorld())
@@ -753,7 +753,7 @@ void TESWorldSpace::Save()
 TESForm* TESWorldSpace::CreateDuplicateForm(bool abCreateEditorID, NiTPointerMap<TESForm*, TESForm*>* apCopyMap)
 {
     TESWorldSpace* pdupworld = dynamic_cast<TESWorldSpace*>(TESForm::CreateDuplicateForm(abCreateEditorID, apCopyMap)); // 0x46C360
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESObjectCELL*> kCells;
     {
         ScopedCellMapLock kCellMapLock;
@@ -1194,7 +1194,7 @@ SInt32 TESWorldSpace::GetIndexForCellCoord(SInt32 aiX, SInt32 aiY)
 // FUNCTION PC1.2.1 0x004F0030 XB1.2.1 0x822346A0 PC1.2 0x004F00A0 PC1.1 0x004E5C90 PC1.0 0x004E6050 XB1.0 ?.
 void TESWorldSpace::ClearCellMap()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Snapshot and clear pCellMap under CellMapLock, then delete cells outside the lock
     // so ~TESObjectCELL / ~TESForm never nests CellMapLock -> AllFormsLock.
     std::vector<TESObjectCELL*> kCells;
@@ -1274,7 +1274,7 @@ void TESWorldSpace::InitItem()
         }
         SetInitialized(1);
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESObjectCELL*> kCells;
     {
         ScopedCellMapLock kCellMapLock;
@@ -1455,7 +1455,7 @@ bool TESWorldSpace::AddCell(TESObjectCELL* apCell)
     }
     else
     {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         ScopedCellMapLock kCellMapLock;
 #endif
         int key = GetKeyForCellCoord(apCell->GetDataX(), apCell->GetDataY());
@@ -1480,7 +1480,7 @@ void TESWorldSpace::ReleaseCell(TESObjectCELL* apCell)
 {
     if (apCell && !apCell->GetInterior())
     {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         ScopedCellMapLock kCellMapLock;
 #endif
         int key = GetKeyForCellCoord(apCell->GetDataX(), apCell->GetDataY());
@@ -1754,7 +1754,7 @@ TESObjectCELL* TESWorldSpace::GetCellFromCellCoord(SInt32 aiX, SInt32 aiY)
         return 0;
     }
     TESObjectCELL* pCell = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     ScopedCellMapLock kCellMapLock;
 #endif
     if (pCellMap->GetAt(GetKeyForCellCoord(aiX, aiY), pCell))
@@ -1899,7 +1899,7 @@ TESObjectCELL* TESWorldSpace::GetCellByEditorID(const char* apEditorID)
     TESObjectCELL* pFoundCell = 0;
     if (apEditorID)
     {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         ScopedCellMapLock kCellMapLock;
 #endif
         void* it = pCellMap->GetFirstPos();
@@ -2313,7 +2313,7 @@ void TESWorldSpace::ResetWorld()
     tes->ClearCellsForWorld(this);
     pSaveLoadGame->PurgeSavedDataForWorld(this);
     NiTPointerMap<TESObjectCELL*, bool> resetcells(0x25);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESObjectCELL*> kCells;
     {
         ScopedCellMapLock kCellMapLock;
@@ -2350,7 +2350,7 @@ bool TESWorldSpace::RunOblivionPurge()
     bool bretval = false;
     NiTPointerMap<TESObjectCELL*, bool> resetcells;
     TESObjectCELL* pcell;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESObjectCELL*> kCells;
     {
         ScopedCellMapLock kCellMapLock;
@@ -2485,7 +2485,7 @@ void TESWorldSpace::LoadDistant3DForCell(SInt32 aiX, SInt32 aiY, NiTPointerMap<T
 // FUNCTION PC1.2.1 0x004F1630 XB1.2.1 0x82233148 PC1.2 0x004F1690 PC1.1 0x004E7000 PC1.0 0x004E7400 XB1.0 ?.
 TESObjectCELL* TESWorldSpace::LoadCell(SInt32 aiX, SInt32 aiY)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::lock_guard<std::mutex> kLoadCellLock(s_kLoadCellMutex);
 #endif
     bool bsuccess = true;

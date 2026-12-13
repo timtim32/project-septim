@@ -24,7 +24,7 @@
 #include <hkmath/linear/hkSweptTransformUtil.h>
 #include <hkmath/linear/hkTransform.h>
 
-#ifdef TES4_PTR64  // agent streams are copied in 16-byte blocks (hkString::memCpy16)
+#ifdef VIBLIVION  // agent streams are copied in 16-byte blocks (hkString::memCpy16)
 static_assert((sizeof(hkAgentNnMachinePaddedEntry) & 15) == 0, "hkAgentNnMachinePaddedEntry must be a multiple of 16 bytes");
 static_assert((sizeof(hkAgentNnMachineTimEntry) & 15) == 0, "hkAgentNnMachineTimEntry must be a multiple of 16 bytes");
 #endif

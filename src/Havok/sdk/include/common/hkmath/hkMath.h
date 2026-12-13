@@ -33,7 +33,7 @@ namespace hkMath
 	// FUNCTION PC1.2.1 INLINEE XB1.2.1 - PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 -.
 	HK_FORCE_INLINE int HK_CALL hkToIntFast(const hkReal r)
 	{
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 		// x64 port: cvtss2si rounds in the current SSE mode, as fistp did in the x87 one.
 		return _mm_cvtss_si32(_mm_set_ss(r));
 #else

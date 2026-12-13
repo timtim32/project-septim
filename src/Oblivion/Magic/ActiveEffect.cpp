@@ -330,7 +330,7 @@ ActiveEffect::ActiveEffect(MagicCaster* apCaster, MagicItem* apSpell, EffectItem
     eSpellType = apSpell->GetSpellType();
     this->pEffect = apEffect;
     fElapsedSeconds = 0.0f;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     dElapsedSeconds = 0.0;
     fLastElapsedSeconds = 0.0f;
     bHasElapsedSeconds = true;
@@ -395,7 +395,7 @@ void ActiveEffect::CopyData(ActiveEffect* apDestination)
 {
     ActiveEffect* other = apDestination;
     other->fElapsedSeconds = fElapsedSeconds;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     other->dElapsedSeconds = dElapsedSeconds;
     other->fLastElapsedSeconds = fLastElapsedSeconds;
     other->bHasElapsedSeconds = bHasElapsedSeconds;
@@ -510,7 +510,7 @@ void ActiveEffect::SaveGame(Actor* apActor)
 void ActiveEffect::LoadGame(Actor* apActor)
 {
     pSaveLoadGame->LoadGameData(&fElapsedSeconds, 4);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     dElapsedSeconds = (double)fElapsedSeconds;
     fLastElapsedSeconds = fElapsedSeconds;
     bHasElapsedSeconds = true;
@@ -947,7 +947,7 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
                 }
                 this->bStarted = 1;
                 fElapsedSeconds = 0.0f;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                 dElapsedSeconds = 0.0;
                 fLastElapsedSeconds = 0.0f;
                 bHasElapsedSeconds = true;
@@ -958,7 +958,7 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
         if (!bFinished && !bDone)
         {
             float fupdateTime = afSecondsElapsed;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             // Accumulate elapsed seconds in double so long-lived effects advance accurately at high frame rates.
             if (!bHasElapsedSeconds || fElapsedSeconds != fLastElapsedSeconds)
                 dElapsedSeconds = (double)fElapsedSeconds;

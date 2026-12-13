@@ -88,7 +88,7 @@ void NiSkinInstance::Deform(const NiPoint3* pkSrcVertex, const NiPoint3* pkSrcNo
 
                 // the following assembly is to perform: *pkV += fWeight*kVertex;
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 *pkV += fWeight * kVertex;  // x64 port: the x87 block below does exactly this
 #else
                 NiPoint3* pkVertex = &kVertex;

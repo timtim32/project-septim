@@ -329,7 +329,7 @@ bool TESRegionPointList::Add(TESRegionPoint* apPoint, float afMaxDelta)
         RegionPointNode* pNext = ((RegionPointNode*)this)->pNext;
         if (pNext)
         {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             uiHeadNext = (uintptr_t)pNext->pNext;
             uiHeadPoint = (uintptr_t)pNext->pPoint;
 #else

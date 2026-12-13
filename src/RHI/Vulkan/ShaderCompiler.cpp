@@ -18,7 +18,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#elif defined(TES4_GLSLANG)
+#elif defined(VIBLIVION_GLSLANG)
 #include "ShadercGlslang.h"
 #else
 #include <dlfcn.h>
@@ -58,7 +58,7 @@ std::string ExeDir()
     const size_t slash = s.find_last_of("\\/");
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
 }
-#elif defined(TES4_GLSLANG)
+#elif defined(VIBLIVION_GLSLANG)
 const char* const kLibNames[] = {"glslang (static)"};
 
 // Linked in: the "library" is a non-null token and symbols resolve to ShadercGlslang.cpp.

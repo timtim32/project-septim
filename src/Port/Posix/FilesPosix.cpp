@@ -1099,9 +1099,9 @@ void _makepath(char* path, const char* drive, const char* dir, const char* fname
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Shell folders, the first that applies: TES4_USER_DIR; the folder older builds used ($XDG_DATA_HOME/viblivion, macOS
-// Application Support/viblivion), so their saves stay put; the original game's Proton prefix when the binary sits in a
-// Steam library that has one (the game's own ini, saves and plugins.txt, as on Windows); else the game folder.
+// Shell folders, the first that applies: VIBLIVION_USER_DIR; the folder older builds used ($XDG_DATA_HOME/viblivion,
+// macOS Application Support/viblivion), so their saves stay put; the original game's Proton prefix when the binary sits
+// in a Steam library that has one (the game's own ini, saves and plugins.txt, as on Windows); else the game folder.
 static void MakePath(const std::string& p)
 {
     for (size_t i = 1; i <= p.size(); ++i)
@@ -1151,7 +1151,10 @@ HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath)
     else if (const char* h = getenv("HOME"))
         kLegacy = std::string(h) + "/.local/share/viblivion";
 #endif
-    if (const char* e = getenv("TES4_USER_DIR"))
+    const char* e = getenv("VIBLIVION_USER_DIR");
+    if (!e)
+        e = getenv("TES4_USER_DIR");   // the old name
+    if (e)
         kBase = e;
     else if (!kLegacy.empty() && IsDirectory(kLegacy))
         kBase = kLegacy;

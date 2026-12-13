@@ -13,7 +13,7 @@
 #include <hkinternal/collide/mopp/machine/hkMoppAabbCastVirtualMachine.h>
 
 // The jump offset can be negative: don't zero-extend it into 64-bit pointer arithmetic.
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #define HK_MOPP_JUMP_DELTA(a, b) ((int)((a) - (b)))
 #else
 #define HK_MOPP_JUMP_DELTA(a, b) ((a) - (b))

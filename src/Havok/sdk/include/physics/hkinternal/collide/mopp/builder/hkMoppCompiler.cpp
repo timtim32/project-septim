@@ -6,7 +6,7 @@
 #include <hkinternal/collide/mopp/builder/hkMoppDefaultSplitter.h>
 #include <hkinternal/collide/mopp/code/hkMoppCode.h>
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // Scratch: primitives, then 0x1000-node pools, sized for 64-bit nodes (retail assumed 0xF8/0xBC-byte nodes).
 static const int kMoppNodePool = 0x1000;
 static int MoppScratchSize(int aiNumPrimitives)
@@ -52,7 +52,7 @@ void hkMoppCompiler::setAssemblerParams(const hkMoppAssembler::hkMoppAssemblerPa
 // FUNCTION PC1.2.1 0x009436B0 XB1.2.1 0x8286E400 PC1.2 0x0079BA30 PC1.1 0x00836640 PC1.0 0x00836540 XB1.0 ?.
 int hkMoppCompiler::calculateRequiredBufferSize(hkMoppMediator* mediator)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 	return MoppScratchSize(mediator->getNumPrimitives() + m_splitParams.m_maxPrimitiveSplits);
 #else
 	return (mediator->getNumPrimitives() + m_splitParams.m_maxPrimitiveSplits + 0x1b400) << 4;
@@ -67,7 +67,7 @@ hkMoppCode* hkMoppCompiler::compile(hkMoppMediator* mediator, char* buffer, int 
 	hkMoppCodeGenerator generator(numPrimitives * 12);
 	hkMoppDefaultCostFunction costFunction(m_costParams);
 	hkMoppDefaultAssembler assembler(m_assemblerParams, &generator, mediator);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 	const int required = MoppScratchSize(numPrimitives);
 #else
 	const int required = (mediator->getNumPrimitives() + m_splitParams.m_maxPrimitiveSplits + 0x1b400) << 4;
@@ -80,7 +80,7 @@ hkMoppCode* hkMoppCompiler::compile(hkMoppMediator* mediator, char* buffer, int 
 	hkMoppSplitter::hkMoppScratchArea scratch;
 	scratch.m_internalNodes = (hkMoppTreeInternalNode*)(memory + numPrimitives * 16);
 	scratch.m_primitiveInfos = (hkMoppCompilerPrimitive*)memory;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 	scratch.m_internalNodes = (hkMoppTreeInternalNode*)(memory + numPrimitives * sizeof(hkMoppCompilerPrimitive));
 	scratch.m_terminals = (hkMoppTreeTerminal*)(scratch.m_internalNodes + kMoppNodePool);
 #else

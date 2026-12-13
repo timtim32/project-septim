@@ -239,7 +239,7 @@ inline void NiD3DShaderConstantMapEntry::SetData(UInt32 uiDataSize,
     {
         m_bOwnData = true;
         delete [] (unsigned char*)m_pvDataSource;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // Port fix: D3D reads whole 16-byte registers (up to a 4-register matrix); zero-pad instead of over-reading.
         UInt32 uiAlloc = (uiDataSize + 15) & ~15u;
         if (uiAlloc < 64)

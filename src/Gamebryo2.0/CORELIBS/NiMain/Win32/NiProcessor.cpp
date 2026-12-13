@@ -16,7 +16,7 @@ NiProcessorSpecificCode::PointTransformFunc
 
 #pragma optimize("w",on)
 
-#ifndef TES4_PTR64  // x64 port: x87 inline asm; x64 uses TransformPointsBasic/VectorsBasic
+#ifndef VIBLIVION  // x64 port: x87 inline asm; x64 uses TransformPointsBasic/VectorsBasic
 //---------------------------------------------------------------------------
 // Assembly version - appears to be about 15-20% faster than the tuned C++
 // code below (on a Pentium).  Change the above if to 0 if this code has 
@@ -181,7 +181,7 @@ NIASMPTLOOPTOP:
 NIASMPTEND:
 }
 }
-#endif  // !TES4_PTR64 (x87 transforms)
+#endif  // !VIBLIVION (x87 transforms)
 #pragma optimize("",off)
 
 //---------------------------------------------------------------------------
@@ -210,12 +210,12 @@ void NiProcessorSpecificCode::IdentifyProcessor()
     ms_bIDSet = true;
     
     ((void)0);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     ms_eProcessorID = NI_PENTIUM_III;  // x64 port: SSE2 is baseline; no cpuid asm needed
     return;
 #endif
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
     static unsigned int uiCPUIDResults = 0;
 
     __try
@@ -347,7 +347,7 @@ void NiProcessorSpecificCode::OptimizeMainEngineForProcessor()
     SetPointTransformFunction(TransformPointsBasic);
     SetVectorTransformFunction(TransformVectorsBasic);
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
     switch(ms_eProcessorID)
     {
         case NI_UNSUPPORTED: 

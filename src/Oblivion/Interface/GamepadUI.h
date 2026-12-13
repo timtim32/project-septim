@@ -1,9 +1,9 @@
-// Pad-driven menus on the PC (TES4_GAMEPAD_UI). The 360 code turned pad presses into InterfaceManager::DoGamepadEvent
+// Pad-driven menus on the PC (VIBLIVION_SDL). The 360 code turned pad presses into InterfaceManager::DoGamepadEvent
 // calls in a part the decomp lacks; this is a reconstruction of it, plus the helpers the pad menus share.
 #ifndef OBLIVION_INTERFACE_GAMEPADUI_H
 #define OBLIVION_INTERFACE_GAMEPADUI_H
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Types.h"
 
 class InterfaceManager;

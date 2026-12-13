@@ -27,7 +27,7 @@ class QuickKeysMenu : public Menu
     friend class PauseMenu;
     friend class StatsMenu;
 public:
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // A d-pad release in the inventory or magic menu binds the item under the cursor to the selected key.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x8233CDC8 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -69,7 +69,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static bool QuickKeyReleased();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Selects the quick key of the d-pad direction held (diagonals included); releasing the d-pad releases it.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x8233B4A0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -167,7 +167,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005C1F70 XB1.2.1 0x8233BB80 PC1.2 0x005C1DF0 PC1.1 0x005B3030 PC1.0 0x005B33F0 XB1.0 ?.
     static void CheckQuickKeys();
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     // The XENON CheckQuickKeys: the d-pad picks the key, Y holds the selection open in the item menus.
     static void CheckPadQuickKeys();
 #endif

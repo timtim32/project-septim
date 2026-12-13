@@ -35,6 +35,7 @@ namespace vk
 extern std::atomic<const char*> g_pWorkerStage;
 extern std::atomic<int64_t> g_aStatGpuUs;   // GPU time of profiled frames (rhi::TakeFrameStats)
 extern std::atomic<uint32_t> g_aStatGpuFrames;
+extern std::atomic<uint32_t> g_aStatPasses;
 
 class VulkanInstance;
 class VulkanDevice;
@@ -652,6 +653,7 @@ public:
     HRESULT W_DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UINT MinVertexIndex, UINT NumVertices,
                                    UINT PrimitiveCount, const void* pIndexData, D3DFORMAT IndexDataFormat,
                                    const void* pVertexStreamZeroData, UINT VertexStreamZeroStride);
+    HRESULT StretchDepth(VkSurfaceObj* s, VkSurfaceObj* d, const RECT& sr, const RECT& dr);
     HRESULT W_StretchRect(Surface* pSourceSurface, const RECT* pSourceRect, Surface* pDestSurface,
                         const RECT* pDestRect, D3DTEXTUREFILTERTYPE Filter);
     HRESULT W_ColorFill(Surface* pSurface, const RECT* pRect, D3DCOLOR color);
@@ -861,6 +863,7 @@ public:
     bool m_bFragmentAtomics = false;  // fragmentStoresAndAtomics: the replacement comparison mode
     uint32_t m_uiMaxPushDescriptors = 0;  // VkPhysicalDevicePushDescriptorPropertiesKHR
     bool m_bMemoryPriority = false, m_bPageable = false;
+    bool m_bDepthTransferDst = true;  // depth surfaces take copies (StretchRect): all drivers but NVK
     // Memory accounting (bytes), logged with LogMemory.
     std::atomic<int64_t> m_aTexCpuBytes{0}, m_aShadowBytes{0}, m_aCsChunkBytes{0};
     std::atomic<int64_t> m_aMemObjects{0}, m_aMemAllocated{0}, m_aMemFreed{0};  // VkDeviceMemory via VMA

@@ -1791,7 +1791,7 @@ void NiDX9Renderer::Do_RenderScreenTexture(NiScreenTexture* pkScreenTexture)
 
 // GLOBAL PC1.2.1 0x00B3F828 XB1.2.1 ? PC1.2 0x00BA4728 PC1.1 0x00B01B80 PC1.0 0x00AE7F00 XB1.0 ?. Name src: inferred
 static char g_acRendererCreateError[0x100];
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 const char* NiDX9RendererCreateError() { return g_acRendererCreateError; }   // for Renderer.cpp's message
 #endif
 
@@ -1987,7 +1987,7 @@ bool NiDX9Renderer::InitializePresentParams(void* kWndDevice, UInt32 uiWidth, UI
             kD3DPresentParams.BackBufferHeight,
             &kD3DPresentParams.FullScreen_RefreshRateInHz))
         {
-#if defined(TES4_PTR64) && defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
             // Fullscreen is a borderless window over the desktop that Present scales into: any size works.
             kD3DPresentParams.FullScreen_RefreshRateInHz = 0;
 #else
@@ -2219,7 +2219,7 @@ public:
     void StoreValue(NiTMapItem<void*, NiPointer<NiRenderTargetGroup> >* pkItem, void* kKey,
         const NiPointer<NiRenderTargetGroup>& spValue)
     {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // The map's reference keeps the default group alive (m_spDefaultRenderTargetGroup is raw here); never released.
         pkItem->m_key = kKey;
         NiRenderTargetGroup* pkGroup = spValue;
@@ -4856,7 +4856,7 @@ UInt32 NiDX9AdapterDesc::ModeDesc::GetNearestRefreshRate(UInt32 rate)
     if (rate == 0)
         return 0;
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Retail starts from best = 0, so a match at the list head returned 0 (driver default).
     NiTListIterator position = m_kRefreshRates.GetHeadPos();
     UInt32 best = m_kRefreshRates.GetNext(position);

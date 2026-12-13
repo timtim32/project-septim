@@ -1,4 +1,4 @@
-# Fetch the TES4_SDL build's third-party packages into toolchain\deps (git-excluded), pinned and SHA-256 checked.
+# Fetch the VIBLIVION_SDL build's third-party packages into toolchain\deps (git-excluded), pinned and SHA-256 checked.
 #
 #   python -I get_deps.py [--force]
 #

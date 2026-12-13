@@ -39,7 +39,7 @@ class NiCloningProcess;
 template <class T> class NiTArray;
 typedef NiTArray<char*> NiViewerStringsArray;
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // x64 port: reads a cinfo's 32-bit .nif image into the 64-bit struct.
 class NiStream;
 void bhkReadCinfoImage64(NiStream& arStream, const char* apClassName, void* apInfo, SInt32 aiSize);

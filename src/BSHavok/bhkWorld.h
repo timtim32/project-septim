@@ -515,7 +515,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static float QDeltaTime() { return fDeltaTime; }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Fixed-step physics (iUpdateType 0 and bPhysicsInterpolation): SetDeltaTime takes whole fMaxStepTime steps
     // and keeps the rest; fInterpAlpha = rest / step places each body between its last two states.
     static bool bFixedStepInterp;

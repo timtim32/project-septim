@@ -153,7 +153,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x005D22C0 XB1.2.1 0x82352628 PC1.2 0x005D2120 PC1.1 0x005C2C80 PC1.0 0x005C3060 XB1.0 ?.
     virtual void DoClick(SInt32 aiID, Tile* apTarget);
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Y toggles the alchemy select filter and keeps the hovered item focused.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x823523F0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

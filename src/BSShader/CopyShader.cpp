@@ -625,7 +625,7 @@ BSImageSpaceRenderer::BSImageSpaceRenderer()
     BSShaderManager::SDInfo* pEntry = BSShaderManager::GetSDInfo(0x12);
     if (pEntry && pEntry->spShader)
         AddShader((BSImageSpaceShader*)(NiD3DShader*)pEntry->spShader);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // HDR tone maps first, then bloom (active only while bBlurShader) glows the result.
     if (BSShaderManager::bHDR)
     {

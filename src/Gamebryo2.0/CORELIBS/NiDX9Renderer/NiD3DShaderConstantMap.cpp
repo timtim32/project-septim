@@ -1463,7 +1463,7 @@ void NiD3DShaderConstantMap::SortByEnabled()
     UInt32 size = m_aspEntries.m_usSize;
     if (size <= 1)
         return;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Runs per shader per frame: skip when already partitioned (no NiPointer refcount traffic).
     {
         bool bSeenInactive = false, bSorted = true;

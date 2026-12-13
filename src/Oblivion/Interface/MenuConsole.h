@@ -61,6 +61,10 @@ private:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00585540 XB1.2.1 ? PC1.2 0x00585510 PC1.1 0x00578A00 PC1.0 0x00578BB0 XB1.0 ?.
     void Init();
+    // Pastes clipboard text at the cursor; multi-line pastes run each non-empty line in order.
+    void PasteFromClipboard();
+    // Copies the current input line (or console output scrollback if the prompt is empty) to the clipboard.
+    void CopyToClipboard();
 public:
     // Scrolls the console by some lines.
     // Name src: OR PDB.

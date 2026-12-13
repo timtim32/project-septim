@@ -76,7 +76,7 @@ void bhkCharacterStateOnGround::Update(bhkCharacterController& arInput)
         hkVector4 gravity = arInput.GethkWorld()->getGravity();
         arInput.GethkWorld()->unmarkForRead();
         gravity.mul4(arInput.fGravity);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // When stationary in SUPPORT2 hover (not truly supported), Move() zeroes OutVelocity(2) each frame;
         // scale gravity by max(dt, 1/60s) so settle/slide speed matches 60 Hz instead of slowing by FPS/60.
         float fGravStep = arInput.StepInfo.m_deltaTime;

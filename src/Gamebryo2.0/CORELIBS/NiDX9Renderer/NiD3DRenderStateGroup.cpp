@@ -97,7 +97,7 @@ void NiD3DRenderStateGroup::SetRenderState(UInt32 uiRenderState, UInt32 uiValue,
     NiD3DRSEntry* pkRSEntry;
     bool bInSave = false;
     pkRSEntry = FindRenderStateEntry(uiRenderState, bInSave);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // An equal write leaves the group and its stamp alone.
     if (pkRSEntry && pkRSEntry->GetValue() == uiValue && bInSave == bSave)
         return;
@@ -156,7 +156,7 @@ UInt32 NiD3DRenderStateGroup::SetRenderStates()
 {
     assert(ms_pkD3DRenderState);
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Skip the replay when this unchanged group was the last applied and no render state has changed since.
     static const NiD3DRenderStateGroup* s_pkLast;
     static UInt32 s_uiLastGroupStamp, s_uiLastStateStamp;
@@ -252,7 +252,7 @@ void NiD3DRenderStateGroup::ReleaseRenderStateGroup(NiD3DRenderStateGroup* pkGro
         delete pkGroup;
         return;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     pkGroup->m_uiTes4Stamp = ++NiD3DRenderState::ms_uiStateStamp;
 #endif
 

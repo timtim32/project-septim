@@ -12,7 +12,7 @@ class Script;
 // CLASS ScriptEffect. Name src: EXE
 class ScriptEffect : public ActiveEffect
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

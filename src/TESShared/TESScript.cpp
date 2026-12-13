@@ -288,7 +288,7 @@
 #include "TESShared/TESForm.h"
 #include "TESShared/TESScriptShared.h"
 #include "TESShared/Expression.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -640,7 +640,7 @@ extern UInt32 iWarnCurrentLine;
 double ScriptLocals::GetVariable(UInt32 auiID, Script* apScript)
 {
     SCRIPT_LOCAL* plocalvar = 0;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // no cache: function scripts reuse locals (OBSE's numeric variable fix)
     if (true)
 #else
@@ -686,7 +686,7 @@ SCRIPT_REFERENCED_OBJECT* Script::GetReferencedObject(UInt32 aiIndex, ScriptLoca
         return 0;
     if (aiIndex > m_header.refObjectCount)
         return 0;
-#ifndef TES4_OBSE  // OBSE's "apple bug" fix: the cache missed changes to the ref variable
+#ifndef VIBLIVION_OBSE  // OBSE's "apple bug" fix: the cache missed changes to the ref variable
     if (Script::pLastRefSearchScript == this && Script::iLastRefSearchIndex == aiIndex && Script::pLastScriptLocals == apScriptLocals)
         return Script::pLastRefObject;
 #endif
@@ -707,6 +707,11 @@ SCRIPT_REFERENCED_OBJECT* Script::GetReferencedObject(UInt32 aiIndex, ScriptLoca
         GetNumericIDFromDouble(formID, dtemp);
         if (formID)
             pRefObj->pForm = (TESForm*)TESForm::GetFormByNumericID(formID);
+#ifdef VIBLIVION_OBSE
+        else
+            // A cleared ref must stop resolving to its last item, including in IsFormValid loops.
+            pRefObj->pForm = nullptr;
+#endif
     }
     Script::pLastRefObject = pRefObj;
     Script::pLastScriptLocals = apScriptLocals;
@@ -1402,7 +1407,7 @@ bool Script::ParseParameters(const SCRIPT_PARAMETER* apParameters, const char* a
         return false;
     SInt16 sActualParamCount = *(UInt16*)(apCompiledParams + auiOffset);
     auiOffset += 2;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // a negative count: compiled by OBSE's expression parser (compiler override)
     if (sActualParamCount < 0)
     {
@@ -1414,7 +1419,7 @@ bool Script::ParseParameters(const SCRIPT_PARAMETER* apParameters, const char* a
 #endif
     for (SInt16 n = 0; n < sActualParamCount; n++)
     {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         if ((UInt32)apParameters[n].eParamType >= SCRIPT_PARAM_COUNT)  // OBSE types need ExtractArgsEx
             return false;
 #endif
@@ -1728,7 +1733,7 @@ bool Script::ParseParameters(const SCRIPT_PARAMETER* apParameters, const char* a
                     char* pOut = va_arg(args, char*);
                     memcpy(pOut, apCompiledParams + auiOffset, sSize);
                     pOut[sSize] = 0;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                     OBSEHooks::ResolveStringArg(pOut, sSize, apScriptLocals);
 #endif
                 }
@@ -2211,7 +2216,7 @@ BSSimpleList<Script*>* TESDataHandler::GetScriptList()
 bool Script::SetActionFlag(TESForm* apActionForm, ExtraDataList* apExtra, uintptr_t aiFlag)
 {
     bool result = false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::GameEvent((UInt32)aiFlag, apExtra, apActionForm);  // OBSE's game events (OnHit, OnDeath...)
 #endif
     if (apExtra && apExtra->GetScriptLocals())

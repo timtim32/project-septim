@@ -1,6 +1,6 @@
 // Menu calls the game makes into OBSE (xOBSE Hooks_Gameplay buy/sell and sigil stone hooks). Types.h only.
 #pragma once
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 
 #include "Types.h"
 

@@ -71,7 +71,7 @@ struct FACTION_RANK
 // CLASS TESActorBaseData. Name src: EXE
 class TESActorBaseData : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class HighProcess;

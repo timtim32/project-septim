@@ -167,11 +167,12 @@ struct oldhkConstraintCinfo
     UInt32 m_userData;         // 08. Name src: OR PDB
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "TESShared/DiskLayout.h"
 // Old constraint cinfos are 32-bit images: entity pointers and user data, then the subclass fields from +0xC.
-#define TES4_OLD_CONSTRAINT_HEAD(T) \
-    TES4_DISK_FIELD(T, m_bodyA, 0x0),TES4_DISK_FIELD(T, m_bodyB, 0x4), TES4_DISK_FIELD(T, m_userData, 0x8)
+#define VIBLIVION_OLD_CONSTRAINT_HEAD(T) \
+    VIBLIVION_DISK_FIELD(T, m_bodyA, 0x0), VIBLIVION_DISK_FIELD(T, m_bodyB, 0x4), \
+    VIBLIVION_DISK_FIELD(T, m_userData, 0x8)
 void bhkReadOldConstraintCinfo64(NiStream& arStream, void* apInfo, UInt32 auiSize, const DiskField* apFields, UInt32 auiCount);
 #endif
 template <class T> class NiTArray;

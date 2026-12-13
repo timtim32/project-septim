@@ -24,7 +24,7 @@ class TESLevCreature : public TESBoundAnimObject,
       public TESLeveledList,
       public TESScriptableForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

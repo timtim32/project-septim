@@ -161,7 +161,7 @@ struct CombatMovementRestrictions
 // CLASS CombatController. Name src: EXE
 class CombatController : public TESPackage
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend void SpeakCombatTopic(TESGameSoundHandle** appHandle, Actor* apActor, Actor* apTarget, UInt32 aiDialogueTopic, bool abInterrupt);

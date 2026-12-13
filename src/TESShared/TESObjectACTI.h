@@ -17,7 +17,7 @@ class TESObjectACTI : public TESBoundAnimObject,
       public TESScriptableForm,
       public TESMagicTargetForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class TESObjectREFR;

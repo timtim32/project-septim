@@ -586,7 +586,7 @@ void LoadingMenu::ChaseBarUpdate(bool abForceScreenUpdate)
     UInt32 uiMainThread = appMain->GetThread();
     if (GetCurrentThreadId() == uiMainThread)
     {
-#if defined(_WIN32) && defined(TES4_SDL)
+#if defined(_WIN32) && defined(VIBLIVION_SDL)
         port::PumpLoadWindowEvents();
 #else
         appMain->DoNothing();
@@ -613,7 +613,7 @@ void LoadingMenu::WaitForBar()
 #endif
     pMenu->bWaiting = true;
     pMenu->iRealPercentage = 100;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     pMenu->iChasePercentage = 100;   // was animated 1% per GetTickCount tick (15.6 ms): up to 1.5 s per load
 #endif
     while ((SInt32)pMenu->iShownPercentage < 100)

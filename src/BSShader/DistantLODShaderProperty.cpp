@@ -334,7 +334,7 @@ template class NiTPointerMap<unsigned int,NiPointer<DistantLODShaderProperty::Ca
 #include "TESShared/TESWeather.h"
 #include "TESShared/TESWorldSpace.h"
 #include "TESShared/ThreadSafeStructures.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include <unordered_map>
 #include <vector>
 // Cell key -> cached entries with instances there; RemoveCachedTerrainChunk used to scan every entry per cell.
@@ -506,7 +506,7 @@ void DistantLODShaderProperty::RemoveAllDistantLOD()
         } while (pPos);
     }
     g_kCachedDistantLODMap.RemoveAll();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     g_kDistantLODByCell.clear();
 #endif
     g_uiDistantLODGeometryCount = 0;
@@ -529,7 +529,7 @@ inline UInt32 NiTPointerListBase<DFALL<UInt32>, UInt32>::Remove(const UInt32& el
 // FUNCTION PC1.2.1 0x007B3A40 XB1.2.1 0x826EB960 PC1.2 0x007C24B0 PC1.1 0x0084E590 PC1.0 0x00857A30 XB1.0 ?.
 void RemoveCachedTerrainChunk(UInt32 auiKey)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     std::unordered_map<UInt32, std::vector<DistantLODShaderProperty::CachedDistantLOD*> >::iterator it =
         g_kDistantLODByCell.find(auiKey);
     if (it == g_kDistantLODByCell.end())
@@ -670,7 +670,7 @@ void DistantLODShaderProperty::AddDistantLOD(UInt32 aiCellChunk, UInt32 aiCellKe
     {
         DistantLODShaderProperty::CachedDistantLOD* pcachedlod = 0;
         g_kCachedDistantLODMap.GetAt(apDistantLODParam->iBaseObjectID, pcachedlod);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         std::vector<DistantLODShaderProperty::CachedDistantLOD*>& kEntries = g_kDistantLODByCell[aiCellKey];
         size_t e = 0;
         while (e < kEntries.size() && kEntries[e] != pcachedlod)

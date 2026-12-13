@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESParameters.cpp).
 #include "BSHavok/bhkCharacterController.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 // OBSE's commands extend the function table past the game's own
 #define SCRIPT_FUNCTION_AT(i) (*OBSEHooks::ConditionFunction(i))

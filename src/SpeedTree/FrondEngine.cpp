@@ -43,7 +43,7 @@
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00799EE0 XB1.2.1 ? PC1.2 0x0093BB30 PC1.1 0x00949220 PC1.0 0x00948FD0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template size_t std::vector<SFrondVertex>::size() const;
 #endif
 
@@ -1419,7 +1419,7 @@ void CFrondEngine::BuildGuideLods( )
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 0x00790E40 XB1.2.1 0x826AB500 PC1.2 0x00932AC0 PC1.1 0x00940CF0 PC1.0 0x00940AA0 XB1.0 ?.
 // SpeedTree's 4-byte vectors are vector<unsigned int> (CIndexedGeometry::m_vColors); its copies call the SpeedTree _Xlen.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<unsigned int>;
 #endif
 

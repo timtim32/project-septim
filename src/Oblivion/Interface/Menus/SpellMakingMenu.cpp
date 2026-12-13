@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/SpellMakingMenu.cpp).
 #include <mbstring.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -94,7 +94,7 @@ void SpellMakingMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if (!pFocus)
         return;
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (!PAD_UI())   // DoGamepadEvent played it
 #endif
     InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);
@@ -410,7 +410,7 @@ void SpellMakingMenu::DoClick(SInt32 aiID, Tile* apTarget)
         pPlayer->GetExtra()->GetContainerChanges()->RemoveGold(pPlayer, igold, 0);
         pDataHandler->AddFormToDataHandler(pSpell);
         pSaveLoadGame->AddCreatedBaseObject(pSpell);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::ItemCreated(OBSEHooks::kCreated_Spell, pSpell, true);
 #endif
         InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);

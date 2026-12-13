@@ -15,7 +15,7 @@
 // CLASS Date. Name src: OR PDB
 class Date
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     // GLOBAL PC1.2.1 0x00B06728 XB1.2.1 ? PC1.2 0x00B06728 PC1.1 0x00AC8260 PC1.0 0x00AB2C60 XB1.0 ?. Name src: OR PDB

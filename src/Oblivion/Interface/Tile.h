@@ -20,7 +20,7 @@ class XMLStorage;
 // Type location src: OR PDB.
 class Tile
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class MenuConsole;
@@ -480,7 +480,7 @@ public:
     // Name src: EXE. Args src: OR PDB.
     // FUNCTION PC1.2.1 0x00590420 XB1.2.1 0x822EA110 PC1.2 0x00590380 PC1.1 0x00583410 PC1.0 0x005835C0 XB1.0 ?.
     Tile* ReadFile(const char* apName);
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_PTR64)
+#ifdef VIBLIVION
     // ReadFile for menu XML held in memory, <include>s and all (apName names it in warnings).
     Tile* ReadXMLText(const char* apName, const char* apText);
 #endif
@@ -508,7 +508,7 @@ public:
     // Type location src: OR PDB.
     class Value
     {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     public:

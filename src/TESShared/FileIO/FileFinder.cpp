@@ -48,7 +48,7 @@
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTexture.h"
 #include "TESShared/BSTexturePalette.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include <string>
 #include <unordered_map>
 #include <unordered_set>

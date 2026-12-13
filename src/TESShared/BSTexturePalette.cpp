@@ -15,7 +15,7 @@
 #include "TESShared/BSTexturePalette.h"
 #include "TESShared/MessageHandler.h"
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <stddef.h>
 // Explicit specialization defined below (declared before first use).
 template <>
@@ -140,7 +140,7 @@ void BSTexturePalette::PurgeUnusedEntryTextures()
                 BSFileEntry* pfileEntry = 0;
                 char baseTextureName[512];
                 const char* pname = ((NiSourceTexture*)(NiTexture*)sptexture)->GetPlatformSpecificFilename();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 const char* punderscore = strrchr(pname, '_');   // port fix, see PurgeUnusedTextures
                 SInt32 prefixLength = punderscore ? (SInt32)(punderscore - pname) : -1;
 #else
@@ -265,7 +265,7 @@ void BSTexturePalette::PurgeUnusedTextures()
             if (sptexture->GetRefCount() == 2)
             {
                 NiPointer<NiTexture> ptex = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 // Port fix: with no '_', NULL - pkey is negative on x86 but a large positive SInt32 on x64.
                 const char* punderscore = strrchr(pkey, '_');
                 SInt32 prefixLength = punderscore ? (SInt32)(punderscore - pkey) : -1;

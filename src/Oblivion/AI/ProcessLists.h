@@ -39,7 +39,7 @@ class TESObjectCELL;
 // Type location src: OR PDB.
 class ProcessLists
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 friend class MagicBoltProjectile;

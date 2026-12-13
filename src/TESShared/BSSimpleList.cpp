@@ -88,7 +88,7 @@ void BSSimpleList<T>::Insert(T item, int (*compare)(T, T))
 }
 
 template void BSSimpleList<void*>::Insert(void* item, int (*compare)(void*, void*));
-#if defined(XENON) || defined(TES4_PTR64)
+#if defined(XENON) || defined(VIBLIVION)
 // The Xbox link keeps one copy per element type, so callers need each instance.
 // x64 port: so does the x64 link (pointer-sized items no longer share code with UInt32 ones).
 class ActiveEffect; class EffectSetting; class SaveGameFile; class SpellItem; class TESClass; class TESObjectREFR;

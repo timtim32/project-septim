@@ -1,4 +1,4 @@
-// Window-system and OS services the Vulkan backend needs: VkPlatformWin32.cpp, or VkPlatformSDL.cpp in TES4_SDL
+// Window-system and OS services the Vulkan backend needs: VkPlatformWin32.cpp, or VkPlatformSDL.cpp in VIBLIVION_SDL
 // builds (SDL2; the only one off Windows).
 #pragma once
 

@@ -199,10 +199,10 @@ struct oldhkRagdollConstraintCinfo : public oldhkConstraintCinfo
     float m_maxFrictionTorque;          // 84. Name src: OR PDB
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static const DiskField kOldCinfo64[] = {
-    TES4_OLD_CONSTRAINT_HEAD(oldhkRagdollConstraintCinfo),
-    TES4_DISK_BLOCK(oldhkRagdollConstraintCinfo, m_pivotInA, 0x10, 0x78),
+    VIBLIVION_OLD_CONSTRAINT_HEAD(oldhkRagdollConstraintCinfo),
+    VIBLIVION_DISK_BLOCK(oldhkRagdollConstraintCinfo, m_pivotInA, 0x10, 0x78),
 };
 static_assert(offsetof(oldhkRagdollConstraintCinfo, m_maxFrictionTorque) - offsetof(oldhkRagdollConstraintCinfo, m_pivotInA) == 0x74, "old cinfo tail");
 #endif
@@ -244,8 +244,8 @@ void hkRagdollConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinfo*
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
-#ifdef TES4_PTR64
-        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x90, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#ifdef VIBLIVION
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x90, kOldCinfo64, VIBLIVION_DISK_COUNT(kOldCinfo64));
 #else
         arStream.Istr().BinaryRead(apInfo, 0x90, 0, 0);
 #endif

@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
 #include "BSHavok/bhkBlendController.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "BSHavok/bhkCharacterController.h"
@@ -416,7 +416,7 @@ SettingT<INISettingCollection> fJoystickLookUDMult("fJoystickLookUDMult:Controls
 // DEST PC1.2.1 0x00A25B60 XB1.2.1 ? PC1.2 0x00A25880 PC1.1 0x009F9F80 PC1.0 0x009E88F0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14F08 XB1.2.1 ? PC1.2 0x00B14F08 PC1.1 0x00AFDEF4 PC1.0 0x00AE486C XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> fJoystickLookLRMult("fJoystickLookLRMult:Controls", 0.02f);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 // Stick look's own sensitivity (Controls menu), in place of fMouseSensitivity; the default is that one's.
 SettingT<INISettingCollection> fJoystickLookSensitivity("fJoystickLookSensitivity:Controls", 0.002f);
 // Move along the stick's angle rather than the nearest of 8 directions (HighProcess::Move).
@@ -1757,7 +1757,7 @@ void PlayerCharacter::ReturnToOblivionEntryPoint()
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0065DAF0 XB1.2.1 0x8241C598 PC1.2 0x0065D5A0 PC1.1 0x00649C10 PC1.0 0x00649E80 XB1.0 ?.
 float PlayerCharacter::GetMagicEffectivenessModifier(bool abJustArmor, float afUseThisFatigue)
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 {
     // OBSE's ModPCSpellEffectiveness adds to the game's value
     return OBSEHooks::PlayerSpellEffectiveness(GetMagicEffectivenessModifierBase(abJustArmor, afUseThisFatigue));
@@ -4718,7 +4718,7 @@ float fHorseAlpha = 1.0f;
 
 // GLOBAL PC1.2.1 0x00B14E58 XB1.2.1 ? PC1.2 0x00B14E58 PC1.1 0x00AD5660 PC1.0 0x00AC0070 XB1.0 ?. Name src: OR PDB
 float fPCMoveScale = 1.0f;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 static float g_fStickLookHeld = 0.0f;   // seconds the look stick has been off centre
 #endif
 
@@ -4857,7 +4857,7 @@ extern SettingT<GameSettingCollection> sMiscPlayerDeadLoadOption;
 // GLOBAL PC1.2.1 0x00B38C18 XB1.2.1 ? PC1.2 0x00B38C18 PC1.1 0x00AF8448 PC1.0 0x00ADF4F8 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> sMiscPlayerDeadMenuOption;
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 static void AdvanceSecondSkillTimer(PlayerCharacter* apPlayer, float& afTimer, float afDelta,
                                     ActorValue::Index aeSkill, SKILL_ACTION aeAction)
 {
@@ -4939,7 +4939,7 @@ void PlayerCharacter::Update(float afDelta)
     if (pCurrentProcess->GetSitSleepState() == SIT_SLEEP_IS_SITTING)
         pHorse = GetHorse();
     UInt16 smoveMode = (pHorse ? pHorse->GetCurrentAIProcess() : pCurrentProcess)->GetMoveMode();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Carry sub-frame remainder across 1.0s skill ticks instead of resetting to 0.0f.
     const float fSkillDelta = appTimer.GetSeconds();
     if (IsSneaking() && !pHorse && IsMoving())
@@ -4990,7 +4990,7 @@ void PlayerCharacter::Update(float afDelta)
     SInt32 imouseX = pControls->GetMouseAxis(1);
     SInt32 imouseY = pControls->GetMouseAxis(2);
     SInt32 imouseZ = pControls->GetMouseAxis(3);
-#ifdef TES4_GAMEPAD_UI  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
+#ifdef VIBLIVION_SDL  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
     float fAxisX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u);
     float fAxisY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u);
     // Cardinal snap: within about 8.5 degrees of an axis the look runs straight along it.
@@ -5011,16 +5011,11 @@ void PlayerCharacter::Update(float afDelta)
         fStickRateX *= fScale;
         fStickRateY *= fScale;
     }
-#ifdef TES4_FPS_UNLOCK
     // A turn rate, not a step per frame: as fast at any frame rate as at the 60 fps the sensitivity was set at.
     // Keep fractional precision in float instead of truncating via (SInt32) so turn flags/vanity/look work at high FPS.
     float fStickX = fStickRateX * (afDelta * 60.0f);
     float fStickY = fStickRateY * (afDelta * 60.0f);
-#else
-    float fStickX = fStickRateX;
-    float fStickY = fStickRateY;
-#endif
-#elif defined(TES4_FPS_UNLOCK)
+#elif defined(VIBLIVION)
     float fStickRateX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
     float fStickRateY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
     float fStickX = fStickRateX * (afDelta * 60.0f);
@@ -5034,7 +5029,7 @@ void PlayerCharacter::Update(float afDelta)
         imouseY = 0;
         imouseX = 0;
         imouseZ = 0;
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
         fStickRateX = fStickRateY = 0.0f;
         fStickX = fStickY = 0.0f;
 #endif
@@ -5042,7 +5037,7 @@ void PlayerCharacter::Update(float afDelta)
     if (bInvertYValues.uValue.b)
     {
         imouseY = -imouseY;
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
         fStickRateY = -fStickRateY;
         fStickY = -fStickY;
 #endif
@@ -5092,7 +5087,7 @@ void PlayerCharacter::Update(float afDelta)
     if (bVanityMode && !pCurrentProcess->GetFadeState())
     {
         float rad = (float)0.017453292519943295;
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
         // Vanity camera multiplies its input by afDelta, so add the un-dt-scaled stick rate to avoid double-scaling by dt.
         float fVanityX = (float)imouseX + fStickRateX;
         float fVanityY = (float)imouseY + fStickRateY;
@@ -5105,10 +5100,10 @@ void PlayerCharacter::Update(float afDelta)
     }
     else
     {
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
         if (imouseX || fStickX != 0.0f || pHorse)
         {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             float turn = imouseX * fMouseSensitivity.uValue.f + fStickX * fJoystickLookSensitivity.uValue.f;
 #else
             float turn = ((float)imouseX + fStickX) * fMouseSensitivity.uValue.f;
@@ -5164,16 +5159,21 @@ void PlayerCharacter::Update(float afDelta)
 #else
                     fPCTurnScale = (float)fabs(turn) / (float)(*fMouseSensitivity.GetFloatPtr() * 24.0);
 #endif
+#ifdef VIBLIVION
+                    const float fRefTurnStep = 1.0f / 60.0f;
+                    if (afDelta > 0.0f && fRefTurnStep - afDelta > 1e-3f)
+                        fPCTurnScale *= fRefTurnStep / afDelta;
+#endif
                     if (fPCTurnScale > 1.5f)
                         fPCTurnScale = 1.5f;
                     ModHeading(turn);
                 }
             }
         }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (imouseY || fStickY != 0.0f)
             ModLooking(imouseY * fMouseSensitivity.uValue.f + fStickY * fJoystickLookSensitivity.uValue.f);
-#elif defined(TES4_FPS_UNLOCK)
+#elif defined(VIBLIVION)
         if (imouseY || fStickY != 0.0f)
             ModLooking(((float)imouseY + fStickY) * fMouseSensitivity.uValue.f);
 #else
@@ -5291,13 +5291,13 @@ void PlayerCharacter::Update(float afDelta)
                     pControls->ForceUserAction(UACTN_BACK);
                 fPCMoveScale = (float)(absY * 0.02f);
             }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             else
                 fPCMoveScale = 1.0f;   // stick at rest: keys move at full speed, not the stick's last tilt
 #endif
             if (fPCMoveScale > 1.0f)
                 fPCMoveScale = 1.0f;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             // By raw tilt, before the move multipliers (capped under 0.98), so a full push on a round gate runs.
             SInt32 iRawX = pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u);
             SInt32 iRawY = pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u);
@@ -5306,7 +5306,7 @@ void PlayerCharacter::Update(float afDelta)
             if (absX > 0x62 || absY > 0x62)
 #endif
                 pControls->ForceUserAction(UACTN_RUN);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             // Stick movement runs by tilt alone: Always Run would read a full tilt as Run held and walk.
             if (absX || absY)
             {
@@ -5608,7 +5608,7 @@ void PlayerCharacter::Update(float afDelta)
             DoNothing();
             pCurrentProcess->Move(this, sideVec);
             CheckBorderRegion();
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
             if (imouseX || imouseY || fStickX != 0.0f || fStickY != 0.0f || (icnt & 0xF))
 #else
             if (imouseX || imouseY || (icnt & 0xF))
@@ -7533,7 +7533,7 @@ void PlayerCharacter::DoBowZoom(float afDelta)
     }
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Strongest deflection along one axis across the sources picked by auiSticks (1 left stick, 2 right stick,
 // 4 the d-pad value), with the XInput dead zones applied to the sticks. Index 0 of each pair is the Y axis.
 // Name src: inferred.
@@ -7657,7 +7657,7 @@ SInt32 Controls::CheckMenuButton(Interface::enumGamepadButtons eAction)
 }
 #endif
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Drops the pressed/held bits of a gamepad button so later menus do not see the press again.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211F708 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -8272,7 +8272,7 @@ static inline void PlayerAdvanceSkill_PlaySound(bool abNewInstance, bool abSkipP
 void PlayerCharacter::AdvanceSkill(TESSkill* apSkill, bool abUsedBook, bool abShowMessage)
 {
     IncMiscStat(MSL_SKILL_INCREASES, 1);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::SkillUp(apSkill->GetIndex());  // OBSE's OnSkillUp event
 #endif
     if (!abUsedBook)
@@ -8380,7 +8380,17 @@ void PlayerCharacter::UpdateArmRotation()
         float fchaseTime = fFirstPersonScaleSeconds.uValue.f;
         if (fchaseDelta == 1.0f)
             fchaseTime = 0.1f;
+#ifdef VIBLIVION
+        const float fArmDt = appTimer.GetSeconds();
+        const float fRefArmStep = 1.0f / 60.0f;
+        const float fArmGain60 = (fchaseTime > 0.0f) ? (fRefArmStep / fchaseTime) : 1.0f;
+        if (fArmDt > 0.0f && fRefArmStep - fArmDt > 1e-3f && fArmGain60 > 0.0f && fArmGain60 < 1.0f)
+            fchaseTime = (1.0f - powf(1.0f - fArmGain60, fArmDt / fRefArmStep)) * (fchaseDelta - fpercent);
+        else
+            fchaseTime = (fArmDt / fchaseTime) * (fchaseDelta - fpercent);
+#else
         fchaseTime = (appTimer.GetSeconds() / fchaseTime) * (fchaseDelta - fpercent);
+#endif
         fpercent = fpercent + fchaseTime;
         if (fchaseTime < 0.0f && fpercent < fchaseDelta)
             fpercent = fchaseDelta;
@@ -8701,7 +8711,19 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
             if (bVanityMode)
             {
                 if (bAutoVanityMode)
+                {
+#ifdef VIBLIVION
+                    const float fCamDt = appTimer.GetSeconds();
+                    const float fRefCamStep = 1.0f / 60.0f;
+                    const float fGain60 = fChase3rdPersonVanityXYMult.uValue.f * fRefCamStep;
+                    if (fCamDt > 0.0f && fRefCamStep - fCamDt > 1e-3f && fGain60 > 0.0f && fGain60 < 1.0f)
+                        chaseDelta *= 1.0f - powf(1.0f - fGain60, fCamDt / fRefCamStep);
+                    else
+                        chaseDelta *= fCamDt * fChase3rdPersonVanityXYMult.uValue.f;
+#else
                     chaseDelta *= appTimer.GetSeconds() * fChase3rdPersonVanityXYMult.uValue.f;
+#endif
+                }
                 else
                 {
                     chaseDelta = NiPoint3::ZERO;
@@ -8709,7 +8731,19 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
                 }
             }
             else
+            {
+#ifdef VIBLIVION
+                const float fCamDt = appTimer.GetSeconds();
+                const float fRefCamStep = 1.0f / 60.0f;
+                const float fGain60 = fChase3rdPersonXYMult.uValue.f * fRefCamStep;
+                if (fCamDt > 0.0f && fRefCamStep - fCamDt > 1e-3f && fGain60 > 0.0f && fGain60 < 1.0f)
+                    chaseDelta *= 1.0f - powf(1.0f - fGain60, fCamDt / fRefCamStep);
+                else
+                    chaseDelta *= fChase3rdPersonXYMult.uValue.f * fCamDt;
+#else
                 chaseDelta *= fChase3rdPersonXYMult.uValue.f * appTimer.GetSeconds();
+#endif
+            }
             // Never step past the chased point.
             if (chaseDelta.Length() >= fDeltaLength)
                 chaseCameraPos = cameraLocation;
@@ -8725,7 +8759,7 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
         // Pull the camera in to the first thing between it and the player.
         NiPoint3 from = *apTargetPos;
         // Pick copies the hit with aligned SSE stores, so the buffer must be 16-byte aligned.
-#ifdef TES4_PTR64  // hkRootCdPoint holds two collidable pointers: 0x40 bytes on 64-bit
+#ifdef VIBLIVION  // hkRootCdPoint holds two collidable pointers: 0x40 bytes on 64-bit
         __declspec(align(16)) UInt8 result[0x40];
 #else
         __declspec(align(16)) UInt8 result[0x30];
@@ -9956,7 +9990,7 @@ void PlayerCharacter::UpdateUFOCamera()
     ufopitchRot.MakeXRotation(this->fUFOCameraPitch);
     NiMatrix3 ufocameraRot = ufoheadingRot * ufopitchRot;
     NiPoint3 translation = NiPoint3::ZERO;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     float fstep = OBSEHooks::FlyCamSpeed();    // SetFlyCameraSpeedMult
 #else
     float fstep = 10.0f;
@@ -10238,7 +10272,7 @@ extern SettingT<GameSettingCollection> sContinue;
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Oblivion/Interface/Menus/SleepWaitMenu.h"
 #include "Havok/sdk/include/common/hkmath/linear/hkVector4.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -10818,11 +10852,20 @@ void PlayerCharacter::UpdateCamera(bool abForce)
     fLooking = GetAngleX();
     SceneGraph* pWorldRoot = Main::spWorldRoot;
     if (IsDead(false))
-#if OBLIVION_VERSION < OBLIVION_1_2_0214
+    {
+#ifdef VIBLIVION
+        const float fEyeDt = appTimer.GetSeconds();
+        const float fRefEyeStep = 1.0f / 60.0f;
+        if (fEyeDt > 0.0f && fRefEyeStep - fEyeDt > 1e-3f)
+            fEyeHeight = powf(1.0f - fRefEyeStep * 0.25f, fEyeDt / fRefEyeStep) * fEyeHeight;
+        else
+            fEyeHeight = (1.0 - fEyeDt * 0.25) * fEyeHeight;
+#elif OBLIVION_VERSION < OBLIVION_1_2_0214
         fEyeHeight = (1.0f - appTimer.GetSeconds() * 0.25f) * fEyeHeight;
 #else
         fEyeHeight = (1.0 - appTimer.GetSeconds() * 0.25) * fEyeHeight;
 #endif
+    }
     NiMatrix3 cameraRot;
     NiMatrix3 rotMod;
     NiPoint3 currentPos;

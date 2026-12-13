@@ -6,9 +6,9 @@
 #include "TESShared/Defines.h"
 #include <stddef.h>
 
-// TES4_PTR64: 64-bit pointers. Guards fixes for code that assumed 32-bit ones; never set in the x86 build.
-#if !defined(TES4_PTR64) && (defined(_WIN64) || defined(__LP64__) || defined(__x86_64__) || defined(__aarch64__))
-#define TES4_PTR64 1
+// VIBLIVION: the port (64-bit fixes, timing, raised limits, fixes for the game's own bugs); never set in the x86 build.
+#if !defined(VIBLIVION) && (defined(_WIN64) || defined(__LP64__) || defined(__x86_64__) || defined(__aarch64__))
+#define VIBLIVION 1
 #endif
 
 typedef unsigned char UInt8;

@@ -61,7 +61,7 @@ hkTypedBroadPhaseDispatcher::hkTypedBroadPhaseDispatcher()
 	}
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static HK_FORCE_INLINE hkUint32 hkHashBroadPhasePair(hkBroadPhaseHandle* a, hkBroadPhaseHandle* b)
 {
 	hkUint64 h = (reinterpret_cast<hkUlong>(a) >> 4) * 0x9E3779B97F4A7C15ULL;
@@ -99,7 +99,7 @@ void hkTypedBroadPhaseDispatcher::removeDuplicates(hkArray<hkTypedBroadPhaseHand
 		}
 		return;
 	}
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 	// Key on the full 128-bit sorted (m_a, m_b) pair; the 32-bit reinterpret_cast<uint64*>(&pair) trick reads only m_a on 64-bit.
 	struct PairSlot
 	{

@@ -180,7 +180,7 @@ jobs:
       - name: Build
         run: |
           docker exec build cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -DTES4_STATIC_DEPS="$PWD/build/linux-deps"
+            -DVIBLIVION_STATIC_DEPS="$PWD/build/linux-deps"
           docker exec build ninja -C build/linux Oblivion
       - name: Package
         run: |
@@ -217,7 +217,8 @@ jobs:
       - run: sh toolchain/tools/build_deps.sh macos
       - name: Build
         run: |
-          cmake -G Ninja -B build/macos -DTES4_STATIC_DEPS="$PWD/build/macos-deps" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake -G Ninja -B build/macos -DVIBLIVION_STATIC_DEPS="$PWD/build/macos-deps" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
           ninja -C build/macos Oblivion
       - name: Package
         run: |

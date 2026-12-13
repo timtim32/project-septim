@@ -287,7 +287,7 @@ void hkConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinfo* apInfo
     CreateData();
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 void bhkReadOldConstraintCinfo64(NiStream& arStream, void* apInfo, UInt32 auiSize, const DiskField* apFields, UInt32 auiCount)
 {
     UInt8 aucImage[0xA0];

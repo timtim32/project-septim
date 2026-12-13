@@ -160,7 +160,7 @@
 #include "Oblivion/Interface/PauseMenu.h"
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Oblivion/Interface/TextEditMenu.h"
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/PadKeyboardMenu.h"
 #endif
 #include "Oblivion/Interface/Tile.h"
@@ -426,7 +426,7 @@ Menu* MenuManager::CreateMenuByClass(SInt32 aiMenuClass)
     case 0x41B:
         return new TextEditMenu;
 #endif
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     case PadKeyboardMenu::CLASS:
         return new PadKeyboardMenu;
 #endif

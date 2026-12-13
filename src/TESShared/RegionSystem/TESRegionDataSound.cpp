@@ -343,17 +343,17 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             return true;
         }
         UInt32 uisize = apFile->GetChunkSize();
-#ifdef TES4_PTR64  // file entries are 12 bytes: sound ID, flags, chance
+#ifdef VIBLIVION  // file entries are 12 bytes: sound ID, flags, chance
         UInt32 uicount = uisize / 12;
         if (uisize != 4)
         {
-            static const DiskField kFields[] = { TES4_DISK_FIELD(TESRegionSound, pSound, 0),
-                TES4_DISK_FIELD(TESRegionSound, uiFlags, 4), TES4_DISK_FIELD(TESRegionSound, uiChance, 8) };
+            static const DiskField kFields[] = { VIBLIVION_DISK_FIELD(TESRegionSound, pSound, 0),
+                VIBLIVION_DISK_FIELD(TESRegionSound, uiFlags, 4), VIBLIVION_DISK_FIELD(TESRegionSound, uiChance, 8) };
             TESRegionSound* tmpArray = new TESRegionSound[uicount];
             UInt8* pdisk = new UInt8[uicount * 12 + 1];
             apFile->GetChunkData(pdisk, uicount * 12);
             for (UInt32 j = 0; j < uicount; j++)
-                DiskToMem(&tmpArray[j], pdisk + j * 12, 12, kFields, TES4_DISK_COUNT(kFields));
+                DiskToMem(&tmpArray[j], pdisk + j * 12, 12, kFields, VIBLIVION_DISK_COUNT(kFields));
             delete[] pdisk;
 #else
         UInt32 uicount = uisize / sizeof(TESRegionSound);

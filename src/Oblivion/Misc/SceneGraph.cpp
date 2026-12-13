@@ -293,7 +293,7 @@ SceneGraph::SceneGraph(char* apSceneGraphName, bool abMenuSceneGraph, NiCamera* 
         spCamera->m_fMinNearPlaneDist = 1.0f;
         NiCamera* pCamera = spCamera;
         pCamera->m_fMaxFarNearRatio = GetFarDistance() / SceneGraph::fNearDistance.uValue.f;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         SetCameraFOV(bMenuSceneGraph ? 75.0f : SceneGraph::fDefaultFOV.uValue.f, true);   // the menu canvas is laid out for 75 degrees
 #else
         SetCameraFOV(SceneGraph::fDefaultFOV.uValue.f, true);

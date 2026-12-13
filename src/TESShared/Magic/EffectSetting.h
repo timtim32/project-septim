@@ -20,7 +20,7 @@ class TESSound;
 class EffectSetting : public TESForm, public TESModel, public TESDescription,
       public TESFullName, public TESIcon
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend UInt32 GetBoundItemID(EffectSetting* setting);

@@ -134,7 +134,7 @@ SInt32 bhkMoppBvTreeShape::LoadCInfo(NiStream& arStream)
     if (arStream.m_BSStreamHeader.uiVersion < 6)
     {
         uiSize -= 4;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         bhkReadCinfoImage64(arStream, "bhkMoppBvTreeShape", pi, uiSize);
         PortLog("x64: old bhkMoppBvTreeShape in %s\n", arStream.GetFileName());
 #else

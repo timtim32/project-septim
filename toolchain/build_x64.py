@@ -5,8 +5,8 @@
 #   python -I toolchain\build_x64.py --link             also archive libs and link build\x64\Oblivion.exe
 #   python -I toolchain\build_x64.py --clean            delete build\x64 first
 # Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll and
-# OpenAL32.dll next to the exe. TES4_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
-# SDL builds also define TES4_GAMEPAD_UI (controller-driven menus). Their DLLs go in build\x64\viblivion: the exe
+# OpenAL32.dll next to the exe. VIBLIVION_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
+# SDL builds also get the controller-driven menus. Their DLLs go in build\x64\viblivion: the exe
 # delay-loads them and loads DLLs only from there and System32 (PlatformSDL.cpp), never from the game folder.
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
 # Results: build\x64\report.json and build\x64\<project>\log\*.log.
@@ -17,9 +17,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = os.path.join(ROOT, 'toolchain')
-SDL = os.environ.get('TES4_SDL') != '0'
+SDL = (os.environ.get('VIBLIVION_SDL') or os.environ.get('TES4_SDL')) != '0'   # TES4_SDL: the old name
 OUT = os.path.join(ROOT, 'build', 'x64' if SDL else 'x64-win32')
-EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_MOD_LIMITS', 'TES4_OBSE', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
+EXTRA_DEFINES = ['VIBLIVION', 'VIBLIVION_OBSE', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
 DEPS = os.path.join(TC, 'deps')
 SDL_DIR = os.path.join(DEPS, 'SDL2-2.30.12')
 OAL_DIR = os.path.join(DEPS, 'openal-soft-1.25.2-bin')
@@ -30,8 +30,7 @@ SDL_LIBS = [os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib'), os.path.join(OUT, '
 SDL_DLLS = {'SDL2.dll': os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.dll'),
             'OpenAL32.dll': os.path.join(OAL_DIR, 'bin', 'Win64', 'soft_oal.dll')}
 if SDL:
-    EXTRA_DEFINES.append('TES4_SDL')
-    EXTRA_DEFINES.append('TES4_GAMEPAD_UI')   # the 360 pad UI code, fed by SDL game controllers
+    EXTRA_DEFINES.append('VIBLIVION_SDL')   # also the 360 pad UI code, fed by SDL game controllers
 # NO_STRICT: hkBsdSocket passes void* as HWND (as in build_havok.py).
 FILE_DEFINES = {'hkBsdSocket.cpp': ['NO_STRICT']}
 # Movies play through FFmpeg (minimal LGPL shared build from tools/build_ffmpeg.py); only these files see its headers.
@@ -144,7 +143,6 @@ def collect(selected, file_filter):
             flags = cl_flags(attrs) + ['/D' + d for d in FILE_DEFINES.get(os.path.basename(src), [])]
             finc = inc
             if os.path.basename(src) in FFMPEG_FILES:
-                flags.append('/DTES4_FFMPEG')
                 finc = inc + [os.path.join(FFMPEG, 'include')]
             units.append(Unit(name, pdir, src, flags, finc))
         if rhi:
@@ -216,7 +214,7 @@ def main():
     ap.add_argument('--clean', action='store_true')
     a = ap.parse_args()
     if SDL and not all(os.path.exists(p) for p in SDL_INCLUDES + SDL_LIBS[:1] + [OAL_DEF] + list(SDL_DLLS.values())):
-        sys.exit(r'TES4_SDL deps missing: run python -I toolchain\tools\get_deps.py --force')
+        sys.exit(r'VIBLIVION_SDL deps missing: run python -I toolchain\tools\get_deps.py --force')
     if a.clean and os.path.isdir(OUT):
         shutil.rmtree(OUT)
     env = load_env()

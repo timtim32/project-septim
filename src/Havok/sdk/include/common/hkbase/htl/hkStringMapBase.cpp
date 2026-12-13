@@ -54,7 +54,7 @@ Dummy* hkStringMapBase::getNext(Dummy* it) const
 // FUNCTION PC1.2.1 0x00942BB0 XB1.2.1 ? PC1.2 0x0079AF40 PC1.1 0x00835B50 PC1.0 0x00835A50 XB1.0 ?.
 hkStringMapBase::~hkStringMapBase()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     hkMemory::getInstance().deallocateChunk(m_elem, (m_hashMod + 1) * 3 * sizeof(hkUlong), HK_MEMORY_CLASS_ARRAY);
 #else
     hkMemory::getInstance().deallocateChunk(m_elem, (m_hashMod + 1) * 12, HK_MEMORY_CLASS_ARRAY);

@@ -12,7 +12,7 @@ class TESObjectREFR;
 // CLASS ContainerMenu. Name src: EXE
 class ContainerMenu : public Menu
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

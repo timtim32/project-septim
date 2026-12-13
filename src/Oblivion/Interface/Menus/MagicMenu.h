@@ -17,13 +17,13 @@ class MagicItemForm;
 // CLASS MagicMenu. Name src: EXE
 class MagicMenu : public Menu
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     // GLOBAL PC1.2.1 0x00B3B404 XB1.2.1 ? PC1.2 0x00B3B404 PC1.1 0x00AFC4C8 PC1.0 0x00AE2EC8 XB1.0 ?. Name src: OR PDB
     static MenuSort menuSorter;
 public:
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     friend class Interface;
 #endif
     // Whether every required tile was found. Name src: OR PDB
@@ -165,7 +165,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x005B3990 XB1.2.1 0x823239A0 PC1.2 0x005B3750 PC1.1 0x005A5410 PC1.0 0x005A5730 XB1.0 ?.
     virtual void DoClick(SInt32 aiID, Tile* apTarget);
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Binds the spell or scroll of an item tile to the current quick key.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x823262F0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

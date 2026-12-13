@@ -63,16 +63,18 @@ void TESResponse::Copy(TESResponse* apCopy)
 void TESResponse::Load(TESFile* apFile)
 {
     if (apFile && apFile->GetTESChunk() == 'TDRT')
-#ifdef TES4_PTR64  // file layout: emotion, value, topic ID, response ID (4 bytes each)
+#ifdef VIBLIVION  // file layout: emotion, value, topic ID, response ID (4 bytes each)
     {
-        static const DiskField kFields[] = { TES4_DISK_FIELD(RESPONSE_DATA, eEmotion, 0),
-            TES4_DISK_FIELD(RESPONSE_DATA, iEmotionValue, 4), TES4_DISK_FIELD(RESPONSE_DATA, pConversationTopic, 8),
-            TES4_DISK_FIELD(RESPONSE_DATA, ucResponseID, 12) };
+        static const DiskField kFields[] = { VIBLIVION_DISK_FIELD(RESPONSE_DATA, eEmotion, 0),
+            VIBLIVION_DISK_FIELD(RESPONSE_DATA, iEmotionValue, 4),
+            VIBLIVION_DISK_FIELD(RESPONSE_DATA, pConversationTopic, 8),
+            VIBLIVION_DISK_FIELD(RESPONSE_DATA, ucResponseID, 12) };
         UInt8 aucDisk[16];
         memset(aucDisk, 0, sizeof(aucDisk));
         UInt32 uiSize = apFile->GetChunkSize();
         apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-        DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+        DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields,
+            VIBLIVION_DISK_COUNT(kFields));
     }
 #else
         apFile->GetChunkData(&Data, sizeof(RESPONSE_DATA));

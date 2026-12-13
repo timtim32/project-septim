@@ -61,7 +61,7 @@ void BSTaskManagerThread<T >::ThreadUpdate()
     for (;;)
     {
         WaitSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (bStopRequested)
             return;
 #endif
@@ -74,7 +74,7 @@ void BSTaskManagerThread<T >::ThreadUpdate()
                 WaitPauseSemaphore();
                 iterator.Reset();
             }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             if (bStopRequested)
             {
                 SignalPauseSemaphore();
@@ -325,7 +325,7 @@ bool TaskMap::GetNext(LockFreeMapIterator& arIterator, __int64& arKey, NiPointer
 TaskMapNode::HashListNode(__int64 aKey, const NiPointer<BSTask<__int64 > >& aspValue)
 {
     pNext.Clear();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     pDeletedNext = 0;
 #endif
     Key = aKey;
@@ -455,7 +455,7 @@ bool TaskMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, const NiPointer<B
 void TaskMap::LockFreeMapInterface::DeleteNode(HashListNode* apNode)
 {
     apNode->Data = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     apNode->pDeletedNext = pDeleteHead;
 #else
     *(HashListNode**)&apNode->Data = pDeleteHead;
@@ -478,7 +478,7 @@ void TaskMap::LockFreeMapInterface::ScanForDeletedNodes()
     while (pDeleteHead)
     {
         HashListNode* pNode = pDeleteHead;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         pDeleteHead = pNode->pDeletedNext;
 #else
         pDeleteHead = *(HashListNode**)&pNode->Data;
@@ -488,7 +488,7 @@ void TaskMap::LockFreeMapInterface::ScanForDeletedNodes()
         {
             if (pNode == ppSnapshot[i])
             {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 pNode->pDeletedNext = pKept;
 #else
                 *(HashListNode**)&pNode->Data = pKept;
@@ -502,7 +502,7 @@ void TaskMap::LockFreeMapInterface::ScanForDeletedNodes()
         if (!bKept)
         {
             __int64 Key = pNode->Key;
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
             *(HashListNode**)&pNode->Data = 0;
 #endif
             pOwner->DeleteKey(Key);
@@ -549,7 +549,7 @@ bool TaskMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, __int64 aKey)
         MarkedNext.SetMark(true);
         if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // The thread that unlinks the node releases the task in DeleteNode, as in Remove. Retail also released it
         // here, racing the DeleteNode of another thread's Find: both dropped a reference, and a finished tree
         // billboard was freed while still in the post-process queue (IOManager::UpdateQueue during a save load).
@@ -912,7 +912,7 @@ bool IOManager::RequeueTask(IOTask* apTask, IO_TASK_PRIORITY aeNewPriority)
 // FUNCTION PC1.2.1 0x00431F50 XB1.2.1 ? PC1.2 0x00431C50 PC1.1 - PC1.0 - XB1.0 ?.
 void BSTaskThread::Pause()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (bStopRequested)
         return;
 #endif
@@ -1093,7 +1093,7 @@ void IOManager::LoadQueuedPriority(IO_TASK_PRIORITY aePriority)
                     Interface::LoadingPercent(Interface::eLoadingCellModels, fpercent);
                 UInt32 uiTasks = pManager->GetCount();
                 if (uiTasks > pManager->pPostProcessQueue->GetCount())
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                     Sleep(1);    // was 50 ms per poll while loader tasks run
 #else
                     Sleep(50);

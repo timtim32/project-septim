@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/HUDMainMenu.cpp).
 #include "BSHavok/bhkBlendController.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "BSHavok/bhkCharacterController.h"
@@ -90,7 +90,7 @@
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/LockPickMenu.h"
 #include "Oblivion/Interface/Menu.h"
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/GamepadUI.h"
 #endif
 #include "Oblivion/Interface/Menus/AlchemyMenu.h"
@@ -609,7 +609,7 @@ void HUDMainMenu::DoIdle()
         else
             pPlayerGrab->Set(Tile::eVisible, 1);
     }
-#if defined(XENON) || defined(TES4_GAMEPAD_UI) // the right stick turns the player model shown behind the menu pages
+#if defined(XENON) || defined(VIBLIVION_SDL) // the right stick turns the player model shown behind the menu pages
     if (pPlayerGrab && pPlayerGrab->IsVisible() && !Interface::IsMenuIDVisible(Interface::eMapMenu, 0)
         && Interface::IsTopMenuID(Interface::eMainFour))
     {
@@ -662,7 +662,7 @@ void HUDMainMenu::DoIdle()
             bool bMapMarkerDiscovered = false;
             if (!((MapMarkerData*)pitem->pData)->GetVisible() && distance < (float)iMapMarkerRevealDistance.uValue.i)
             {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                 OBSEHooks::MapMarkerAdd(pitem->pRef);
 #endif
                 ((MapMarkerData*)pitem->pData)->SetVisible(true);

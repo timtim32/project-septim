@@ -49,7 +49,7 @@ void BSTimer::Init(UInt32 aiTime)
     iFirstTime = aiTime;
 }
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 // Update(GetTickCount()) with the frame delta from QueryPerformanceCounter. GetTickCount steps every ~15.6 ms,
 // so above ~64 fps most frames read 0 ms, were forced to 1 ms (game time ran fast) and every 3rd-4th got a full tick.
 void BSTimer::UpdateHiRes()

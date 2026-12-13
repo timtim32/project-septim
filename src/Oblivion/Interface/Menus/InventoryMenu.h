@@ -13,16 +13,16 @@ class ItemChange;
 // CLASS InventoryMenu. Name src: EXE
 class InventoryMenu : public Menu
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     friend class Interface;
 #endif
     // GLOBAL PC1.2.1 0x00B3B3D8 XB1.2.1 ? PC1.2 0x00B3B3D8 PC1.1 0x00AFC298 PC1.0 0x00AE2C98 XB1.0 ?. Name src: OR PDB
     static bool bDrop;
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the Xbox drops a dragged item when LB is released
+#if defined(XENON) || defined(VIBLIVION_SDL)  // the Xbox drops a dragged item when LB is released
     friend class InterfaceManager;
 #endif
 private:

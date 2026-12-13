@@ -133,7 +133,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     ScriptLocals* GetScriptLocals() { return pScriptLocals; }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE's SetScript replaces the quest's locals.
     void SetScriptLocals(ScriptLocals* apLocals) { pScriptLocals = apLocals; }
 #endif

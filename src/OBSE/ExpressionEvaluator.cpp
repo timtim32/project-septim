@@ -21,6 +21,19 @@ void ExpressionEvaluator::ToggleErrorSuppression(bool bSuppress) {
 		m_flags.Clear(kFlag_SuppressErrorMessages);
 }
 
+// Nested commands can start at offset zero in their own argument buffer.
+// Use the script-relative position saved by PushOnStack for diagnostics.
+static const char* CommandNameAt(Script* script, UInt16 offset)
+{
+	UInt16 opcode;
+	if (!script || !script->GetCompiledData() || offset + sizeof(opcode) > script->GetDataLength())
+		return "<unknown>";
+
+	memcpy(&opcode, script->GetCompiledData() + offset, sizeof(opcode));
+	const SCRIPT_FUNCTION* cmd = g_scriptCommands.GetByOpcode(opcode);
+	return cmd && cmd->pFunctionName && *cmd->pFunctionName ? cmd->pFunctionName : "<unknown>";
+}
+
 void ExpressionEvaluator::Error(const char* fmt, ...)
 {
 	m_flags.Set(kFlag_ErrorOccurred);
@@ -33,14 +46,8 @@ void ExpressionEvaluator::Error(const char* fmt, ...)
 
 	char	errorMsg[0x400];
 	vsprintf_s(errorMsg, 0x400, fmt, args);
-	// include script data offset and command name/opcode
-//	UInt16* opcodePtr = (UInt16*)((UInt8*)m_scriptData + m_baseOffset);
-	//	UInt16* opcodePtr = (UInt16*)((UInt8*)script->GetCompiledData() + m_baseOffset);
-	//_MESSAGE("%0X   %0X   %0X %0X ", m_scriptData,script->GetCompiledData(), m_baseOffset, *m_opcodeOffsetPtr);
-	UInt16* opcodePtr = (UInt16*)((UInt8*)script->GetCompiledData() + (*m_opcodeOffsetPtr - 4));
-	SCRIPT_FUNCTION*  cmd = g_scriptCommands.GetByOpcode(*opcodePtr);
-
-	ShowRuntimeError(script, "%s\n    Offset: 0x%04X Command: %s", errorMsg, m_baseOffset , cmd ? cmd->pFunctionName : "<unknown>");
+	va_end(args);
+	ShowRuntimeError(script, "%s\n    Offset: 0x%04X Command: %s", errorMsg, m_baseOffset, CommandNameAt(script, m_baseOffset));
 	//	if (m_flags.IsSet(kFlag_StackTraceOnError))
 	PrintStackTrace();
 }
@@ -122,9 +129,8 @@ void ExpressionEvaluator::PrintStackTrace() {
 
 	ExpressionEvaluator* eval = this;
 	while (eval) {
-		UInt16* opcodePtr = (UInt16*)((UInt8*)eval->script->GetCompiledData() + (*eval->m_opcodeOffsetPtr - 4));
-		SCRIPT_FUNCTION*  cmd = g_scriptCommands.GetByOpcode(*opcodePtr);
-		sprintf_s(output, sizeof(output), "  %s @%04X script %08X", cmd ? cmd->pFunctionName : "<unknown>", eval->m_baseOffset, eval->script->GetFormID());
+		sprintf_s(output, sizeof(output), "  %s @%04X script %08X", CommandNameAt(eval->script, eval->m_baseOffset),
+			eval->m_baseOffset, eval->script ? eval->script->GetFormID() : 0);
 		_MESSAGE(output);
 		Console_Print(output);
 

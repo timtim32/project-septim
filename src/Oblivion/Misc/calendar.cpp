@@ -29,7 +29,7 @@ void Calendar::InitGlobals()
     pGameHour = (TESGlobal*)TESForm::GetFormByNumericID(0x38);
     pGameDaysPassed = (TESGlobal*)TESForm::GetFormByNumericID(0x39);
     pTimeScale = (TESGlobal*)TESForm::GetFormByNumericID(0x3A);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     dGameHour = 0.0;
     fLastGameHour = 0.0f;
     bHasGameHour = false;
@@ -98,7 +98,7 @@ extern Setting* pGSDay[7];
 // FUNCTION PC1.2.1 0x004029E0 XB1.2.1 0x82112D30 PC1.2 0x004029F0 PC1.1 0x00402900 PC1.0 0x00402840 XB1.0 ?.
 void Calendar::Update(float afSeconds)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Accumulate in IEEE-754 double to prevent float32 ULP drift at high frame rates, while resyncing whenever
     // external game logic (load game, wait/sleep, fast travel, scripts, console) updates pGameHour directly.
     float fCurHour = pGameHour->GetValue();

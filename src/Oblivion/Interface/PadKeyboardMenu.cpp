@@ -1,7 +1,7 @@
 // On-screen keyboard for the pad; see PadKeyboardMenu.h.
 #include "Oblivion/Interface/PadKeyboardMenu.h"
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/DebugText.h"
 #include "Oblivion/Interface/GamepadUI.h"

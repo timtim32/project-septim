@@ -120,7 +120,7 @@ NiTMap<char const *, Setting * >::NiTMap(UInt32 hashSize)
 // FUNCTION PC1.2.1 0x00419A70 XB1.2.1 ? PC1.2 0x00419830 PC1.1 0x00412AA0 PC1.0 0x00412CC0 XB1.0 ?.
 template <>
 SettingT<GameSettingCollection>::SettingT(const char* apName, const char* apValue)
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     : Setting(apName, apValue)
 #else
     : Setting(apName, (UInt32)(uintptr_t)apValue)

@@ -18,7 +18,7 @@ class TESFile;
 // CLASS TESDescription. Name src: EXE
 class TESDescription : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     // GLOBAL PC1.2.1 0x00B33C04 XB1.2.1 ? PC1.2 0x00B33C04 PC1.1 0x00AEDD44 PC1.0 0x00AD7A8C XB1.0 ?. Name src: OR PDB

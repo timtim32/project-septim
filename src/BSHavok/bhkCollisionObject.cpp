@@ -6,7 +6,7 @@
 #include "BSHavok/bhkRigidBodyT.h"
 #include "BSHavok/bhkWorldObject.h"
 #include "BSHavok/bhkConvert.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "BSHavok/bhkWorld.h"
 #endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h"
@@ -115,7 +115,7 @@ void bhkCollisionObject::hktoNiTransform()
         return;
 
     NiTransform nit;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Fixed-step physics: draw the body between its last two states (the swept transform's interval, normally one
     // step ending now), at now - (1 - alpha) * step. TOI-shortened intervals clamp; frozen bodies (inverse interval
     // 0) take the plain copy below.

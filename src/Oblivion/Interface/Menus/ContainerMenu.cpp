@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/ContainerMenu.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks_Menu.h"
 #endif
 #include "OblivionVersion.h"
@@ -174,12 +174,12 @@ void ContainerMenu::DoWheelMove(SInt32 aiID, Tile* apTarget)
 void ContainerMenu::DoIdle()
 {
     if ((appMain->GetControls()->GetUserAction(UACTN_ACTIVATE, TF_PRESSED) && appMain->GetControls()->cControlMap[0][5] != 0x1C
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             && !PAD_UI()   // a pad's Activate is the same button that takes the selected item
 #endif
             )
         || (appMain->GetControls()->GetUserAction(UACTN_MENUMODE, TF_PRESSED) && appMain->GetControls()->cControlMap[0][0xF] != 0x1C
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             && !PAD_UI()
 #endif
             ))
@@ -752,7 +752,7 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                             ExtraDataList* pboundExtra = pitem->pExtraObjectList ? pitem->pExtraObjectList->m_item : 0;
                             if (bstolen)
                                 pPlayer->ModAmountStolenSold(iTransactionBaseValue);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                             OBSEHooks::PlayerSold(this, pitem->GetItemChangeObject(), iTransactionBaseValue);  // OBSE's GetLastTransactionInfo
 #endif
                             Script::SetActionFlag(pPlayer, pboundExtra, 0x4000);
@@ -802,7 +802,7 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                             pact->ModifyDispositionTowardActor(pPlayer, GamePlayFormulas::GetBarterDispostionMod(iTransactionBaseValue));
                             if (iTransactionBaseValue > 0)
                                 pPlayer->GetExtra()->GetContainerChanges()->RemoveGold(pPlayer, iTransactionBaseValue, 0);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                             OBSEHooks::PlayerBought(this, pitem->GetItemChangeObject(), pact, iTransactionBaseValue);
 #endif
                             Script::SetActionFlag(pact, pitem->pExtraObjectList ? pitem->pExtraObjectList->m_item : 0, 0x4000);

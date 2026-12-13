@@ -85,7 +85,7 @@ protected:
     bool m_abSamplerValid[SAMPLERARRAYSIZE];            // A4. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiNumUseMapValue;                          // AC. Name src: Gamebryo 2.3.0.1
     bool m_abSamplerUseMapValue[SAMPLERARRAYSIZE];      // B0. Name src: Gamebryo 2.3.0.1
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // renewed on every change to the group's states
     UInt32 m_uiTes4Stamp = 0;
     void Touch();

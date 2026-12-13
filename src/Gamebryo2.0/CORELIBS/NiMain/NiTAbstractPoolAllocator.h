@@ -38,7 +38,7 @@ public:
     {
         AllocNode* m_pkNext;        // 00. Name src: Gamebryo 1.2.2.6
         void* m_pkData;             // 04. Name src: Gamebryo 1.2.2.6
-#ifdef TES4_PTR64  // the node pool also backs pointer lists and maps: the slot must fit a pointer
+#ifdef VIBLIVION  // the node pool also backs pointer lists and maps: the slot must fit a pointer
         uintptr_t m_element;        // 08. Name src: Gamebryo 1.2.2.6
 #else
         unsigned int m_element;     // 08. Name src: Gamebryo 1.2.2.6

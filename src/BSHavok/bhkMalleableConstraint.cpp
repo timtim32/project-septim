@@ -74,12 +74,12 @@ struct oldhkMalleableConstraintCinfo : public oldhkConstraintCinfo
     hkConstraintInstance* m_constraint;                       // 14. Name src: OR PDB
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static const DiskField kOldCinfo64[] = {
-    TES4_OLD_CONSTRAINT_HEAD(oldhkMalleableConstraintCinfo),
-    TES4_DISK_FIELD(oldhkMalleableConstraintCinfo, m_tau, 0xC),
-    TES4_DISK_FIELD(oldhkMalleableConstraintCinfo, m_damping, 0x10),
-    TES4_DISK_FIELD(oldhkMalleableConstraintCinfo, m_constraint, 0x14),
+    VIBLIVION_OLD_CONSTRAINT_HEAD(oldhkMalleableConstraintCinfo),
+    VIBLIVION_DISK_FIELD(oldhkMalleableConstraintCinfo, m_tau, 0xC),
+    VIBLIVION_DISK_FIELD(oldhkMalleableConstraintCinfo, m_damping, 0x10),
+    VIBLIVION_DISK_FIELD(oldhkMalleableConstraintCinfo, m_constraint, 0x14),
 };
 #endif
 
@@ -154,8 +154,8 @@ void hkMalleableConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinf
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
-#ifdef TES4_PTR64
-        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x18, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#ifdef VIBLIVION
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x18, kOldCinfo64, VIBLIVION_DISK_COUNT(kOldCinfo64));
 #else
         arStream.Istr().BinaryRead(apInfo, 0x18, 0, 0);
 #endif

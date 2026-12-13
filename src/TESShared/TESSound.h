@@ -11,7 +11,7 @@
 // CLASS TESSound. Name src: EXE
 class TESSound : public TESBoundAnimObject, public TESSoundFile
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

@@ -120,10 +120,10 @@ struct oldhkBallAndSocketConstraintCinfo : public oldhkConstraintCinfo
     bhkVector4 m_pivotInB;         // 20. Name src: OR PDB
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static const DiskField kOldCinfo64[] = {
-    TES4_OLD_CONSTRAINT_HEAD(oldhkBallAndSocketConstraintCinfo),
-    TES4_DISK_BLOCK(oldhkBallAndSocketConstraintCinfo, m_pivotInA, 0x10, 0x20),
+    VIBLIVION_OLD_CONSTRAINT_HEAD(oldhkBallAndSocketConstraintCinfo),
+    VIBLIVION_DISK_BLOCK(oldhkBallAndSocketConstraintCinfo, m_pivotInA, 0x10, 0x20),
 };
 static_assert(offsetof(oldhkBallAndSocketConstraintCinfo, m_pivotInB) - offsetof(oldhkBallAndSocketConstraintCinfo, m_pivotInA) == 0x10, "old cinfo tail");
 #endif
@@ -153,8 +153,8 @@ void hkBallAndSocketConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraint
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
-#ifdef TES4_PTR64
-        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x30, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#ifdef VIBLIVION
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x30, kOldCinfo64, VIBLIVION_DISK_COUNT(kOldCinfo64));
 #else
         arStream.Istr().BinaryRead(apInfo, 0x30, 0, 0);
 #endif

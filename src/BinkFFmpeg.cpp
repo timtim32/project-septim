@@ -1,5 +1,5 @@
 // Bink API on FFmpeg (binkw32.dll is 32-bit only); sound goes to the BinkSetSoundSystem DirectSound object.
-#if defined(_WIN64) || defined(TES4_PTR64)
+#if defined(_WIN64) || defined(VIBLIVION)
 
 #include <windows.h>
 #include <mmsystem.h>

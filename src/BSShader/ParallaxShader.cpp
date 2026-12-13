@@ -431,7 +431,7 @@ bool ParallaxShader::LoadVertexShaders()
             apkVertexShaders[i] = BSShader::CompileVertexShaderHLSL(szPath, akSrc[i].pMacros, "vs_2_0", szName, 0, 0);
         }
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return true;   // retail falls off the end; callers ignore the result
 #endif
 }
@@ -2592,7 +2592,7 @@ void BSBatchRenderer::RenderShadowLightPassList(BSTPersistentList<NiTPointerAllo
         if (*puiCurrent != 2)
         {
             *puiCurrent = 2;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             NiD3DRenderState::TouchStage(1);
 #endif
             ((rhi::Device*)pRenderState->m_pkD3DDevice)->SetSamplerState(D3DSAMP_ADDRESSU, (D3DSAMPLERSTATETYPE)7, 2);

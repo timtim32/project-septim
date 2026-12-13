@@ -232,7 +232,7 @@ const char* TESRace::ppHeadPartNames[9] = { "FaceGenFace", "FaceGenEars", "FaceG
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 void TESRace::SetVoiceRace(SEX aeSex, TESRace* apRace)   // out of line: OBSE calls it from other units
 #else
 inline void TESRace::SetVoiceRace(SEX aeSex, TESRace* apRace)
@@ -662,7 +662,7 @@ bool TESRace::Load(TESFile* apFile)
         case 'MANX':
             {
                 GROUP_REACTION* pdata = new GROUP_REACTION;
-#ifdef TES4_PTR64  // file layout: form ID, reaction
+#ifdef VIBLIVION  // file layout: form ID, reaction
                 {
                     UInt32 auiDisk[2] = { 0, 0 };
                     apFile->GetChunkData(auiDisk, 8);
@@ -685,7 +685,7 @@ bool TESRace::Load(TESFile* apFile)
                 }
                 else if (ichunksize == 8)
                 {
-#ifdef TES4_PTR64  // two 4-byte form IDs
+#ifdef VIBLIVION  // two 4-byte form IDs
                     UInt32 auiDisk[2] = { 0, 0 };
                     apFile->GetChunkData(auiDisk, 8);
                     SetVoiceRace(SEX_MALE, (TESRace*)(uintptr_t)auiDisk[0]);
@@ -707,7 +707,7 @@ bool TESRace::Load(TESFile* apFile)
             break;
         case 'MAND':
             {
-#ifdef TES4_PTR64  // two 4-byte form IDs
+#ifdef VIBLIVION  // two 4-byte form IDs
                 UInt32 auiDisk[2] = { 0, 0 };
                 apFile->GetChunkData(auiDisk, 8);
                 SetDefaultHair(SEX_MALE, (TESHair*)(uintptr_t)auiDisk[0]);

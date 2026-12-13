@@ -20,12 +20,18 @@ GAME = os.environ.get('OBLIVION_DIR', r'C:\Program Files (x86)\Steam\steamapps\c
 MYGAMES = os.path.join(os.environ['USERPROFILE'], 'Documents', 'My Games', 'Oblivion')
 LOCALAPP = os.path.join(os.environ['LOCALAPPDATA'], 'Oblivion')
 LOCK_ROOT = r'E:\OblivionHarness'
-# Correctness runs may use their own folder without the lock: TES4_HARNESS_ROOT=<dir> TES4_HARNESS_NOLOCK=1.
-HARNESS_ROOT = os.environ.get('TES4_HARNESS_ROOT', LOCK_ROOT)
-NOLOCK = os.environ.get('TES4_HARNESS_NOLOCK') == '1'
-X64_TREE = os.environ.get('TES4_X64_TREE') or os.environ.get('HARNESS_X64_TREE', REPO)   # this checkout, unless overridden
-X64_OUT = os.environ.get('TES4_X64_OUT') or os.path.join(   # exe folder; TES4_X64_OUT for a snapshot
-    X64_TREE, 'build', 'x64-win32' if os.environ.get('TES4_SDL') == '0' else 'x64')
+
+
+def env(name, default=None):   # VIBLIVION_<name>, or its old name TES4_<name>
+    return os.environ.get('VIBLIVION_' + name) or os.environ.get('TES4_' + name, default)
+
+
+# Correctness runs may use their own folder without the lock: VIBLIVION_HARNESS_ROOT=<dir> VIBLIVION_HARNESS_NOLOCK=1.
+HARNESS_ROOT = env('HARNESS_ROOT', LOCK_ROOT)
+NOLOCK = env('HARNESS_NOLOCK') == '1'
+X64_TREE = env('X64_TREE') or os.environ.get('HARNESS_X64_TREE', REPO)   # this checkout, unless overridden
+X64_OUT = env('X64_OUT') or os.path.join(   # exe folder; VIBLIVION_X64_OUT for a snapshot
+    X64_TREE, 'build', 'x64-win32' if env('SDL') == '0' else 'x64')
 
 BUILDS = {
     'x86': {'exe': os.path.join(REPO, 'build', 'vs', 'Release GOG', 'Oblivion.exe'),
@@ -87,7 +93,7 @@ def acquire_lock(timeout=1800):
 
 
 def release_lock():
-    if os.environ.get('TES4_HARNESS_NOLOCK') == '1':
+    if NOLOCK:
         return
     try:
         if int(open(LOCK).read().strip() or 0) == os.getpid():
@@ -520,7 +526,7 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
 
 
 def run_retry(*args, attempts=3, **kw):
-    if os.environ.get('TES4_HARNESS_NOLOCK') != '1':   # private run folders don't share the lock
+    if not NOLOCK:   # private run folders don't share the lock
         acquire_lock()
     try:
         return _run_retry(*args, attempts=attempts, **kw)

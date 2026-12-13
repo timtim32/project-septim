@@ -2175,7 +2175,7 @@ void Sky::UnloadAllTextures()
 
 // Heap size in megabytes, read by MemoryHeap at run time.
 // GLOBAL PC1.2.1 0x00A2FC24 XB1.2.1 ? PC1.2 0x00A2FC24 PC1.1 0x009FC7C0 PC1.0 0x009EB620 XB1.0 ?. Name src: inferred
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 // 768 MB instead of 256 (retail runs out at high settings and with mods; the exe is large-address-aware).
 // MemoryHeap::TryAndDefragment keeps merged blocks under the 28-bit size limit.
 extern const UInt32 g_uiFormHeapSizeMB = 0x300;

@@ -94,7 +94,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82303828 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
     virtual bool DoGamepad(Interface::enumGamepadButtons aeButton, float afValue);
-#elif defined(TES4_GAMEPAD_UI)
+#elif defined(VIBLIVION_SDL)
     // B back, X binding page or clear, Y defaults, d-pad walks the table; a waiting pad cell takes the press.
     virtual bool DoGamepad(Interface::enumGamepadButtons aeButton, float afValue);
     // One table row per action: keyboard and mouse cell (id action + CELL_KEYS), pad cell (action + CELL_PAD).

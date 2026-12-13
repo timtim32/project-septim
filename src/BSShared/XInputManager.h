@@ -4,7 +4,7 @@
 
 #include "Types.h"
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 #ifndef XENON
 // XInput's shapes; XInputManager.cpp fills them from SDL game controllers.
 struct XINPUT_GAMEPAD { UInt16 wButtons; UInt8 bLeftTrigger, bRightTrigger; SInt16 sThumbLX, sThumbLY, sThumbRX, sThumbRY; };
@@ -189,6 +189,6 @@ public:
             kPads[uiActivePad].SetButtonState(auiButton, auiState);
     }
 };
-#endif  // XENON || TES4_GAMEPAD_UI
+#endif  // XENON || VIBLIVION_SDL
 
 #endif

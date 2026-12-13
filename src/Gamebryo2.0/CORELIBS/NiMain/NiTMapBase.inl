@@ -202,7 +202,7 @@ bool NiTMapBase<Allocator, Key, Value>::RemoveAt(Key key)
     return false;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 template <bool Wide>
 struct NiTMapHashWord
 {
@@ -228,7 +228,7 @@ struct NiTMapHashWord<true>
 template <class Allocator, class Key, class Value> inline
 UInt32 NiTMapBase<Allocator, Key, Value>::KeyToHashIndex(Key key) const
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Retail 1.2.0416 (0x006A9060) divides 32-bit keys unsigned (xor edx, edx; div dword ptr [ecx+4]).
     // Casting signed 32-bit int or enum keys through 64-bit uintptr_t sign-extends negative keys
     // (such as negative exterior cell grid coordinates), changing bucket placement and iteration order.

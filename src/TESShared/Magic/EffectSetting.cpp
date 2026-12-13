@@ -253,24 +253,26 @@ bool EffectSetting::Load(TESFile* apFile)
                 bool keepData = IsFlagSet(FIXED_ACTOR_VALUE);
                 memset(&data, 0, sizeof(data));
                 data.fSpeed = 1.0f;
-#ifdef TES4_PTR64  // the record keeps the 32-bit layout (form IDs in the pointer slots)
+#ifdef VIBLIVION  // the record keeps the 32-bit layout (form IDs in the pointer slots)
                 {
                     typedef EffectSettingData D;
                     static const DiskField kFields[] = {
-                        TES4_DISK_FIELD(D, iFlags, 0x00), TES4_DISK_FIELD(D, fBaseCost, 0x04),
-                        TES4_DISK_FIELD(D, iAssociatedItem, 0x08), TES4_DISK_FIELD(D, iMagicSchool, 0x0C),
-                        TES4_DISK_FIELD(D, iResistVariable, 0x10), TES4_DISK_FIELD(D, iNumCounterEffects, 0x14),
-                        TES4_DISK_FIELD(D, pad16, 0x16), TES4_DISK_FIELD(D, pLight, 0x18),
-                        TES4_DISK_FIELD(D, fSpeed, 0x1C), TES4_DISK_FIELD(D, pEffectShader, 0x20),
-                        TES4_DISK_FIELD(D, pEnchantEffect, 0x24), TES4_DISK_FIELD(D, pCastSound, 0x28),
-                        TES4_DISK_FIELD(D, pBoltSound, 0x2C), TES4_DISK_FIELD(D, pHitSound, 0x30),
-                        TES4_DISK_FIELD(D, pAreaSound, 0x34), TES4_DISK_FIELD(D, fCEEnchantFactor, 0x38),
-                        TES4_DISK_FIELD(D, fCEBarterFactor, 0x3C) };
+                        VIBLIVION_DISK_FIELD(D, iFlags, 0x00), VIBLIVION_DISK_FIELD(D, fBaseCost, 0x04),
+                        VIBLIVION_DISK_FIELD(D, iAssociatedItem, 0x08), VIBLIVION_DISK_FIELD(D, iMagicSchool, 0x0C),
+                        VIBLIVION_DISK_FIELD(D, iResistVariable, 0x10),
+                        VIBLIVION_DISK_FIELD(D, iNumCounterEffects, 0x14),
+                        VIBLIVION_DISK_FIELD(D, pad16, 0x16), VIBLIVION_DISK_FIELD(D, pLight, 0x18),
+                        VIBLIVION_DISK_FIELD(D, fSpeed, 0x1C), VIBLIVION_DISK_FIELD(D, pEffectShader, 0x20),
+                        VIBLIVION_DISK_FIELD(D, pEnchantEffect, 0x24), VIBLIVION_DISK_FIELD(D, pCastSound, 0x28),
+                        VIBLIVION_DISK_FIELD(D, pBoltSound, 0x2C), VIBLIVION_DISK_FIELD(D, pHitSound, 0x30),
+                        VIBLIVION_DISK_FIELD(D, pAreaSound, 0x34), VIBLIVION_DISK_FIELD(D, fCEEnchantFactor, 0x38),
+                        VIBLIVION_DISK_FIELD(D, fCEBarterFactor, 0x3C) };
                     UInt8 aucDisk[0x40];
                     memset(aucDisk, 0, sizeof(aucDisk));
                     UInt32 uiSize = apFile->GetChunkSize();
                     apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-                    DiskToMem(&data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+                    DiskToMem(&data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields,
+                        VIBLIVION_DISK_COUNT(kFields));
                 }
 #else
                 apFile->GetChunkData(&data, sizeof(data));

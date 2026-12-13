@@ -355,7 +355,7 @@ bool SkinShader::LoadVertexShaders()
 , 0, 0);
         }
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return true;   // retail falls off the end; callers ignore the result
 #endif
 }

@@ -26,15 +26,12 @@
 #ifndef FPSUNLOCK_H
 #define FPSUNLOCK_H
 
-#if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
 namespace FpsUnlock
 {
     // Main::OnIdle, before the frame timer sample: waits out the iMaxFPS period.
     void LimitFrame();
 }
-#endif
-
-#ifdef TES4_FPS_UNLOCK
 
 #include "Types.h"
 #include <stdarg.h>
@@ -110,7 +107,7 @@ namespace FpsUnlock
     };
     void SubMark(int aiSection);
     void SubCount(int aiCounter);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     // Main::OnIdle after the frame is drawn: a screenshot file the pad script asked for, once; else 0.
     const char* QHarnessShot();
 #endif

@@ -1,5 +1,5 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsdevices/xenon/xcontrols.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks_Input.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
@@ -372,7 +372,7 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiBinaryStream.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
 #include "Port/Platform.h"
-#if !defined(XENON) && !defined(TES4_SDL)
+#if !defined(XENON) && !defined(VIBLIVION_SDL)
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #endif
@@ -382,13 +382,11 @@
 // FUNCTION PC1.2.1 0x004046A0 XB1.2.1 - PC1.2 0x004046B0 PC1.1 0x00403A00 PC1.0 0x00403950 XB1.0 -.
 void Controls::Poll()
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     if (port::InputPadsChanged() && Controls::bUseJoystick.uValue.b == 1)
     {
         EnableJoysticks(true);   // a controller was attached or removed
-#ifdef TES4_GAMEPAD_UI
         BindUnboundXboxJoystick();
-#endif
     }
     for (SInt32 i = 0; i < joystickCount; ++i)
     {
@@ -402,9 +400,7 @@ void Controls::Poll()
     memset(doubleClicked, 0, sizeof(doubleClicked));
     port::InputPollMouse(*(port::MouseState*)&mouseState[0]);
     UpdateDoubleClicks();
-#ifdef TES4_GAMEPAD_UI
     PollPads();
-#endif
 #else
     for (SInt32 i = 0; i < joystickCount; ++i)
     {
@@ -449,16 +445,16 @@ void Controls::Poll()
         UpdateDoubleClicks();
     }
 #endif
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::InputPoll();  // OBSE's input hook: disabled, held and tapped keys, key events
 #endif
 }
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 static_assert(sizeof(port::PadState) == sizeof(port::DIJoyState) && sizeof(port::MouseState) == sizeof(port::DIMouseState2),
     "port input states must match DirectInput's");
 #endif
 #endif
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 ? PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool Controls::SetCurrentController(SInt32 aiPad)
@@ -473,7 +469,7 @@ bool Controls::SetCurrentController(SInt32 aiPad)
     return false;
 }
 #endif
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211F1A0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void Controls::Poll(float afTime, bool abDoSwapsOnDisconnect, bool abClearOnSwap)
@@ -484,7 +480,7 @@ void Controls::Poll(float afTime, bool abDoSwapsOnDisconnect, bool abClearOnSwap
         UpdateMouse(afTime);
 }
 #endif
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Misc/Main.h"
 
 bool Controls::PadUI()
@@ -579,7 +575,7 @@ Controls::~Controls()
 {
     if (controlFlags & 1)
         EnableJoysticks(false);
-#ifndef TES4_SDL // no DirectInput objects
+#ifndef VIBLIVION_SDL // no DirectInput objects
     if (pKeyboardDevice)
     {
         pKeyboardDevice->Unacquire();

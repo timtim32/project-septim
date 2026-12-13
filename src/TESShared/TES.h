@@ -48,7 +48,7 @@ class NiColorA;
 // Type location src: OR PDB.
 class TES
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend UInt32 HandleOutOfMemory(void* apType, void* apSize, UInt32 auiPass, void* apReserved);
@@ -506,7 +506,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00444FB0 XB1.2.1 0x8215C660 PC1.2 0x00445250 PC1.1 0x0043FD70 PC1.0 0x0043FDE0 XB1.0 ?.
     SInt32 UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemovals);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     void PrefetchGridRow(const NiPoint3* apPos, float afLoadDistance, double afHalf);
 #endif
 protected:

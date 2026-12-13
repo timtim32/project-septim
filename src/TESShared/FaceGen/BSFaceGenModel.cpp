@@ -361,7 +361,7 @@ BSFaceGenModel::EGTData::EGTData(const char* apPath)
 // FUNCTION PC1.2.1 0x006F0580 XB1.2.1 0x82598018 PC1.2 0x0094E230 PC1.1 0x00957FB0 PC1.0 0x00957D70 XB1.0 ?.
 // FUNCTION PC1.2.1 0x006F04D0 XB1.2.1 0x82597FC0 PC1.2 0x0094E180 PC1.1 0x00957F00 PC1.0 0x00957CC0 XB1.0 ?.
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<UInt8>::vector(size_type);
 #endif
 // FUNCTION PC1.2.1 0x006F3010 XB1.2.1 ? PC1.2 0x00950C60 PC1.1 0x0095AE50 PC1.0 0x0095ACC0 XB1.0 ?.
@@ -700,13 +700,13 @@ const char* BSFaceGenModel::GetEGTFilename()
 // FUNCTION PC1.2.1 0x00557430 XB1.2.1 0x822AE918 PC1.2 0x00557960 PC1.1 - PC1.0 - XB1.0 ?.
 // FUNCTION PC1.2.1 0x005585B0 XB1.2.1 ? PC1.2 0x00558AE0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 // FUNCTION PC1.2.1 0x00559300 XB1.2.1 ? PC1.2 0x00559830 PC1.1 0x0054C340 PC1.0 0x0054C900 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FffModeGS,FaceGenAlloc<FffModeGS> >;
 #endif
 #if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557880 XB1.2.1 0x822AF3F8 PC1.2 0x00557DB0 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template FffModeGS* std::_Uninit_copy<FffModeGS*, FffModeGS*, FaceGenAlloc<FffModeGS> >(
     FffModeGS*, FffModeGS*, FffModeGS*, FaceGenAlloc<FffModeGS>&,
     std::_Nonscalar_ptr_iterator_tag, std::_Range_checked_iterator_tag);
@@ -720,7 +720,7 @@ template FffModeGS* std::_Uninit_copy<FffModeGS*, FffModeGS*, FaceGenAlloc<FffMo
 // FUNCTION PC1.2.1 0x00558680 XB1.2.1 0x822AF1F8 PC1.2 0x00558BB0 PC1.1 0x0054C140 PC1.0 0x0054C700 XB1.0 ?.
 // FUNCTION PC1.2.1 0x005592A0 XB1.2.1 0x822AE4C8 PC1.2 0x005597D0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 // FUNCTION PC1.2.1 0x00556350 XB1.2.1 0x822AE820 PC1.2 0x005567C0 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FffModeTexS,std::allocator<FffModeTexS> >;
 #endif
 // Name src: EXE.
@@ -731,13 +731,13 @@ template class std::vector<FffModeTexS,std::allocator<FffModeTexS> >;
 // FUNCTION PC1.2.1 0x00557200 XB1.2.1 0x8259B810 PC1.2 0x00557730 PC1.1 0x0054BBE0 PC1.0 0x0054C1B0 XB1.0 ?.
 // FUNCTION PC1.2.1 F0x00790B90 XB1.2.1 ? PC1.2 F0x005573C0 PC1.1 F0x00949AF0 PC1.0 F0x009498B0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00557340 XB1.2.1 0x822AF4B8 PC1.2 0x00557870 PC1.1 0x0054BCF0 PC1.0 0x0054C2C0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<UInt8,FaceGenAlloc<UInt8> >;
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557800 XB1.2.1 ? PC1.2 0x00557D30 PC1.1 0x0054C1B0 PC1.0 0x0054C770 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Construct<FffModeTexS, FffModeTexS>(FffModeTexS*, const FffModeTexS&);
 #endif
 
@@ -755,7 +755,7 @@ template void std::_Construct<FffModeTexS, FffModeTexS>(FffModeTexS*, const FffM
 // FUNCTION PC1.2.1 0x005567D0 XB1.2.1 ? PC1.2 0x00556820 PC1.1 0x0054B5A0 PC1.0 0x0054BB40 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00557770 XB1.2.1 0x822AE9D0 PC1.2 0x00557CA0 PC1.1 0x0054C0B0 PC1.0 0x0054C670 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00557250 XB1.2.1 0x822AF330 PC1.2 0x00557780 PC1.1 0x0054BC30 PC1.0 0x0054C200 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FR2Vect3TC<short>,FaceGenAlloc<FR2Vect3TC<short> > >;
 #endif
 
@@ -782,13 +782,13 @@ BSFaceGenMorphData* BSFaceGenModel::GetMorph() const
 // FUNCTION PC1.2.1 0x00556E10 XB1.2.1 0x822AEA38 PC1.2 0x005572C0 PC1.1 0x0054BA80 PC1.0 0x0054C080 XB1.0 ?.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556FC0 XB1.2.1 ? PC1.2 0x005574F0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FffModeTexS>::destroy(FffModeTexS*);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557950 XB1.2.1 ? PC1.2 0x00557E80 PC1.1 0x0054C470 PC1.0 0x0054CA30 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FffModeGS, FaceGenAlloc<FffModeGS> >::_Destroy(FffModeGS*, FffModeGS*);
 #endif
 
@@ -826,7 +826,7 @@ void ReportFileError(int error, std::string fileName);
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006F29D0 XB1.2.1 ? PC1.2 0x009506E0 PC1.1 0x0095A9E0 PC1.0 0x0095A850 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FR2Vect3TC<float>, FaceGenAlloc<FR2Vect3TC<float> > >::resize(size_t, FR2Vect3TC<float>);
 #endif
 
@@ -1421,37 +1421,37 @@ FffTriFileDataS::FffTriFileDataS()
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557030 XB1.2.1 0x822AE558 PC1.2 0x00557560 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Destroy_range<FffTriVtxLabelS, std::allocator<FffTriVtxLabelS> >(FffTriVtxLabelS*, FffTriVtxLabelS*, std::allocator<FffTriVtxLabelS>&, std::_Nonscalar_ptr_iterator_tag);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557080 XB1.2.1 0x822AE5D0 PC1.2 0x005575B0 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Destroy_range<FffTriSurfLabelS, std::allocator<FffTriSurfLabelS> >(FffTriSurfLabelS*, FffTriSurfLabelS*, std::allocator<FffTriSurfLabelS>&, std::_Nonscalar_ptr_iterator_tag);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x005573D0 XB1.2.1 0x822AE648 PC1.2 0x00557900 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Destroy_range<FffTriDiffMorphS, std::allocator<FffTriDiffMorphS> >(FffTriDiffMorphS*, FffTriDiffMorphS*, std::allocator<FffTriDiffMorphS>&, std::_Nonscalar_ptr_iterator_tag);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x005570D0 XB1.2.1 0x822AE6E0 PC1.2 0x00557600 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Destroy_range<FffTriStatMorphS, std::allocator<FffTriStatMorphS> >(FffTriStatMorphS*, FffTriStatMorphS*, std::allocator<FffTriStatMorphS>&, std::_Nonscalar_ptr_iterator_tag);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557AB0 XB1.2.1 0x822B1C78 PC1.2 0x00557FE0 PC1.1 0x0054C220 PC1.0 0x0054C7E0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FffTriVtxLabelS>;
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557AF0 XB1.2.1 0x822B1C08 PC1.2 0x00558020 PC1.1 0x0054C270 PC1.0 0x0054C830 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FffTriSurfLabelS>;
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557B70 XB1.2.1 0x822B1B98 PC1.2 0x005580A0 PC1.1 0x0054C560 PC1.0 0x0054CB20 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FffTriDiffMorphS>;
 #endif
 // FUNCTION PC1.2.1 0x00557CF0 XB1.2.1 ? PC1.2 0x00558220 PC1.1 0x0054CAA0 PC1.0 0x0054D060 XB1.0 ?.
@@ -1543,36 +1543,36 @@ extern SettingT<GameSettingCollection> fWeatherTransAccel;
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x005563E0 XB1.2.1 0x822B1E58 PC1.2 0x005568A0 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template FffTriVtxLabelS* std::_Allocate<FffTriVtxLabelS>(size_t, FffTriVtxLabelS*);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556440 XB1.2.1 0x822B1ED8 PC1.2 0x00556900 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template FffTriSurfLabelS* std::_Allocate<FffTriSurfLabelS>(size_t, FffTriSurfLabelS*);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 F0x00790B90 XB1.2.1 ? PC1.2 F0x005573C0 PC1.1 F0x00949AF0 PC1.0 F0x009498B0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00556FE0 XB1.2.1 ? PC1.2 0x00557510 PC1.1 0x0054BB40 PC1.0 0x0054C110 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template bool std::vector<FR2Vect3TC<float>, FaceGenAlloc<FR2Vect3TC<float> > >::_Buy(size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0054F720 XB1.2.1 0x822AF2B8 PC1.2 0x0054F860 PC1.1 0x00542E00 PC1.0 0x005434D0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template size_t std::vector<FffModeGS, FaceGenAlloc<FffModeGS> >::size() const;
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EEEE0 XB1.2.1 0x825974D0 PC1.2 0x0094CDC0 PC1.1 0x009577E0 PC1.0 0x009575A0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FanLinCtlS>::resize(size_t, FanLinCtlS);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EEA10 XB1.2.1 0x82596F90 PC1.2 0x0094C8F0 PC1.1 0x00956A90 PC1.0 0x00956850 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<FanLinCtlS>::iterator std::vector<FanLinCtlS>::erase(std::vector<FanLinCtlS>::iterator, std::vector<FanLinCtlS>::iterator);
 #endif
 
@@ -1585,12 +1585,12 @@ template FanLinCtlS* stdext::_Unchecked_move_backward<FanLinCtlS*, FanLinCtlS*>(
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EEBC0 XB1.2.1 0x82597170 PC1.2 0x0094CAA0 PC1.1 0x009574B0 PC1.0 0x00957270 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FanLinCtlS>::_Insert_n(std::vector<FanLinCtlS>::iterator, size_t, const FanLinCtlS&);
 #endif
 
 // FUNCTION PC1.2.1 0x006EF4A0 XB1.2.1 ? PC1.2 0x00552540 PC1.1 0x0054BDA0 PC1.0 0x009587C0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<FanLinCtlS>::vector();
 #endif
 
@@ -1601,13 +1601,13 @@ template std::vector<FanLinCtlS>::vector();
 // FUNCTION PC1.2.1 0x006EDC90 XB1.2.1 0x82596290 PC1.2 0x0094BB70 PC1.1 0x00956680 PC1.0 0x00956440 XB1.0 ?.
 // FUNCTION PC1.2.1 0x0054F740 XB1.2.1 0x822AAE90 PC1.2 0x0054FA00 PC1.1 - PC1.0 - XB1.0 ?.
 // FUNCTION PC1.2.1 0x006EDBD0 XB1.2.1 0x82596230 PC1.2 0x0094BAB0 PC1.1 0x009565A0 PC1.0 0x00956360 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template class std::vector<FanLinCtlS>;
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EF2F0 XB1.2.1 0x82598D78 PC1.2 0x0092C330 PC1.1 0x0054B570 PC1.0 0x00958590 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<UInt8, FaceGenAlloc<UInt8> >::_Insert_n(std::vector<UInt8, FaceGenAlloc<UInt8> >::iterator, size_t, const UInt8&);
 #endif
 
@@ -1628,12 +1628,12 @@ template void std::vector<UInt8, FaceGenAlloc<UInt8> >::_Insert_n(std::vector<UI
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556300 XB1.2.1 ? PC1.2 0x00556770 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template size_t std::vector<FffModeTexS>::size() const;
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556320 XB1.2.1 ? PC1.2 0x00556790 PC1.1 0x00401080 PC1.0 F0x006D1500 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template FffModeTexS& std::vector<FffModeTexS>::operator[](size_t);
 #endif
 
@@ -1648,58 +1648,58 @@ template FffModeTexS& std::vector<FffModeTexS>::operator[](size_t);
 // FUNCTION PC1.2.1 0x00556D60 XB1.2.1 ? PC1.2 0x00557210 PC1.1 0x0054B960 PC1.0 0x0054BF30 XB1.0 ?.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556F10 XB1.2.1 ? PC1.2 0x00557440 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FffTriVtxLabelS>::destroy(FffTriVtxLabelS*);
 #endif
 // FUNCTION PC1.2.1 0x00556D90 XB1.2.1 ? PC1.2 0x00557240 PC1.1 0x0054B990 PC1.0 0x0054BF60 XB1.0 ?.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556F40 XB1.2.1 ? PC1.2 0x00557470 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FffTriSurfLabelS>::destroy(FffTriSurfLabelS*);
 #endif
 // FUNCTION PC1.2.1 0x00556DC0 XB1.2.1 ? PC1.2 0x00557270 PC1.1 0x0054BA30 PC1.0 0x0054C030 XB1.0 ?.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00556F70 XB1.2.1 ? PC1.2 0x005574A0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FffTriStatMorphS>::destroy(FffTriStatMorphS*);
 #endif
 // FUNCTION PC1.2.1 0x00556EC0 XB1.2.1 ? PC1.2 0x00557370 PC1.1 0x0054B9E0 PC1.0 0x0054BFE0 XB1.0 ?.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557130 XB1.2.1 ? PC1.2 0x00557660 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FffTriDiffMorphS>::destroy(FffTriDiffMorphS*);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557180 XB1.2.1 ? PC1.2 0x005576B0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::allocator<FffModeGS>::destroy(FffModeGS*);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x005576E0 XB1.2.1 ? PC1.2 0x00557C10 PC1.1 0x0054C050 PC1.0 0x0054C610 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FffTriVtxLabelS>::_Destroy(FffTriVtxLabelS*, FffTriVtxLabelS*);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557700 XB1.2.1 ? PC1.2 0x00557C30 PC1.1 0x0054C080 PC1.0 0x0054C640 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FffTriSurfLabelS>::_Destroy(FffTriSurfLabelS*, FffTriSurfLabelS*);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557720 XB1.2.1 0x822B1B28 PC1.2 0x00557C50 PC1.1 0x0054C440 PC1.0 0x0054CA00 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FffTriStatMorphS>::_Destroy(FffTriStatMorphS*, FffTriStatMorphS*);
 #endif
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00557930 XB1.2.1 ? PC1.2 0x00557E60 PC1.1 0x0054C410 PC1.0 0x0054C9D0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<FffTriDiffMorphS>::_Destroy(FffTriDiffMorphS*, FffTriDiffMorphS*);
 #endif
 
 #if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EF2D0 XB1.2.1 ? PC1.2 0x00929E30 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::_Fill<UInt8*, UInt8>(UInt8*, UInt8*, const UInt8&);
 #endif
 #endif
@@ -1707,7 +1707,7 @@ template void std::_Fill<UInt8*, UInt8>(UInt8*, UInt8*, const UInt8&);
 #if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EEB90 XB1.2.1 ? PC1.2 0x0094CA70 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template FanLinCtlS* std::vector<FanLinCtlS>::_Umove<FanLinCtlS*>(FanLinCtlS*, FanLinCtlS*, FanLinCtlS*);
 #endif
 #endif

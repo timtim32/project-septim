@@ -75,10 +75,10 @@ struct oldhkHingeConstraintCinfo : public oldhkConstraintCinfo
     bhkVector4 m_perpToAxleInA2;                // 50. Name src: OR PDB
 };
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 static const DiskField kOldCinfo64[] = {
-    TES4_OLD_CONSTRAINT_HEAD(oldhkHingeConstraintCinfo),
-    TES4_DISK_BLOCK(oldhkHingeConstraintCinfo, m_pivotInA, 0x10, 0x50),
+    VIBLIVION_OLD_CONSTRAINT_HEAD(oldhkHingeConstraintCinfo),
+    VIBLIVION_DISK_BLOCK(oldhkHingeConstraintCinfo, m_pivotInA, 0x10, 0x50),
 };
 static_assert(offsetof(oldhkHingeConstraintCinfo, m_perpToAxleInA2) - offsetof(oldhkHingeConstraintCinfo, m_pivotInA) == 0x40, "old cinfo tail");
 #endif
@@ -113,8 +113,8 @@ void hkHingeConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinfo* a
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
-#ifdef TES4_PTR64
-        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x60, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#ifdef VIBLIVION
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x60, kOldCinfo64, VIBLIVION_DISK_COUNT(kOldCinfo64));
 #else
         arStream.Istr().BinaryRead(apInfo, 0x60, 0, 0);
 #endif

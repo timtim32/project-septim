@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/BSTaskManager.cpp).
 #include "TESShared/BSTaskManager.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <mutex>
 #include <vector>
 #include <algorithm>
@@ -26,7 +26,7 @@ BSTaskThread::BSTaskThread(UInt32 aiProcessor, const char* apThreadName)
     : Semaphore(0), PauseSemaphore(1)
 {
     hThreadHandle = CreateThread(0, 0, BSTaskThreadProc, this, CREATE_SUSPENDED, &iThreadID);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     bStopRequested = false;
     std::lock_guard<std::mutex> kLock(s_kTaskThreadsLock);
     s_kTaskThreads.push_back(this);
@@ -36,7 +36,7 @@ BSTaskThread::BSTaskThread(UInt32 aiProcessor, const char* apThreadName)
 // FUNCTION PC1.2.1 0x00430E70 XB1.2.1 INLINEE PC1.2 0x00430BB0 PC1.1 - PC1.0 - XB1.0 ?.
 BSTaskThread::~BSTaskThread()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     {
         std::lock_guard<std::mutex> kLock(s_kTaskThreadsLock);
         s_kTaskThreads.erase(std::remove(s_kTaskThreads.begin(), s_kTaskThreads.end(), this), s_kTaskThreads.end());
@@ -53,7 +53,7 @@ void BSTaskThread::StartThread()
     ResumeThread(hThreadHandle);
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 void BSTaskThread::StopAll()
 {
     std::vector<BSTaskThread*> kThreads;

@@ -158,7 +158,7 @@ public:
         __int64 Key;                                // 00. Name src: OR PDB
         NiPointer<BSTask<__int64 > > Data;       // 08 Links the node into the deleted list once unlinked. Name src: inferred
         MarkedPointer<HashListNode> pNext;          // 0C. Name src: OR PDB
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // Link in the parking thread's deleted list. Retail stored it in Data, which other threads may still read.
         HashListNode* pDeletedNext;
 #endif

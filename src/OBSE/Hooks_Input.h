@@ -1,6 +1,6 @@
 // OBSE's input layer over the game's Controls state. The top half is what game code includes (Types.h only).
 #pragma once
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 
 #include "Types.h"
 

@@ -1005,7 +1005,7 @@ LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWO
         return 0;
     if (lpAddress && !(flAllocationType & MEM_RESERVE))
         return lpAddress;
-    if (lpAddress)   // fixed addresses: only the 32-bit pools ask, and PTR64 builds turn them off
+    if (lpAddress)   // fixed addresses: only the 32-bit pools ask, and VIBLIVION builds turn them off
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
@@ -1404,7 +1404,8 @@ int MessageBoxA(HWND, LPCSTR lpText, LPCSTR lpCaption, UINT uType)
     kData.numbuttons = iCount;
     kData.buttons = akButtons;
     int iPressed = 0;
-    if (getenv("TES4_NO_MESSAGEBOX") || SDL_ShowMessageBox(&kData, &iPressed) || iPressed <= 0)
+    bool bNoBox = getenv("VIBLIVION_NO_MESSAGEBOX") || getenv("TES4_NO_MESSAGEBOX");   // TES4_: the old name
+    if (bNoBox || SDL_ShowMessageBox(&kData, &iPressed) || iPressed <= 0)
         return akButtons[iCount - 1].buttonid;   // the escape choice
     return iPressed;
 }

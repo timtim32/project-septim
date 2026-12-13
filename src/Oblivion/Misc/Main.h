@@ -2,7 +2,7 @@
 #ifndef OBLIVION_MISC_MAIN_H
 #define OBLIVION_MISC_MAIN_H
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #include <control.h>
 #include <dinput.h>
 #include <dsound.h>
@@ -17,7 +17,7 @@
 #include "Oblivion/AI/Character.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/controls.h"
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #include <strmif.h>
 #endif
 #include "TESShared/ActorValue.h"
@@ -41,12 +41,12 @@ class NiScreenElements;
 // CLASS Main. Name src: OR PDB
 class Main
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend LRESULT CALLBACK WinProc(HWND ahWnd, UINT auiMsg, WPARAM awParam, LPARAM alParam);
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     friend struct PortMainEvents;   // WinProc's work for SDL window events
 #endif
     friend void ResetGameCallback();
@@ -122,11 +122,9 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00405440 XB1.2.1 ? PC1.2 0x00405400 PC1.1 0x00406940 PC1.0 0x00406A70 XB1.0 ?.
     static bool ResetDeviceCallback(bool abBeforeReset, void* apData);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // With HDR and bloom both on: bloom's glow parameters over the HDR ones.
     static void ApplyBloomOverHDR();
-#endif
-#ifdef TES4_PTR64
     // Applies the video settings between frames; abFromIni also pushes what the video menu normally hands over.
     static void ApplyVideoSettings(bool abFromIni);
     // Records, once, the state the running game was set up with (the video menu calls it before changing anything).
@@ -341,7 +339,7 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 0x004073D0 XB1.2.1 0x82118DB0 PC1.2 0x004073A0 PC1.1 0x00406220 PC1.0 0x00406350 XB1.0 ?.
     static void __fastcall DrawWorld_UpdateOffscreenBuffers(void* pass);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Renders the sun shadow cascades before the world (Main.cpp, sun shadows).
     static void RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera);
 #endif

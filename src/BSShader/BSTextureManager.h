@@ -123,7 +123,7 @@ public:
     // Name src: OR PDB. Args src: FNV PDB.
     // FUNCTION PC1.2.1 0x007C2710 XB1.2.1 ? PC1.2 0x007D1110 PC1.1 0x0086D690 PC1.0 0x0086D480 XB1.0 ?.
     void SetFrustumShadowTextureCount(NiRenderer* apRenderer, UInt32 auiMaxShadows);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Frees the spare pooled targets of one size (optionally filtered by D3D format when auiFormat != 0).
     void FreeUnusedSized(UInt32 auiWidth, UInt32 auiHeight, UInt32 auiFormat = 0);
 #endif

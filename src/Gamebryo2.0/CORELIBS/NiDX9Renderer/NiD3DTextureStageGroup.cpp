@@ -14,7 +14,7 @@
 NiD3DRenderState* NiD3DTextureStageGroup::ms_pkD3DRenderState;
 // GLOBAL PC1.2.1 0x00B42838 XB1.2.1 ? PC1.2 0x00BA3C70 PC1.1 0x00B00E58 PC1.0 0x00AE71D8 XB1.0 ?. Name src: Gamebryo 1.2.2.6
 NiTObjectPool<NiD3DTextureStageGroup>* NiD3DTextureStageGroup::ms_pkTextureStageGroupPool;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 // Per stage: the group last applied, its stamp then, and the stage's stamp after.
 static const NiD3DTextureStageGroup* s_apkLastStageGroup[16];
 static UInt32 s_auiLastGroupStamp[16];
@@ -63,7 +63,7 @@ void NiD3DTextureStageGroup::ShutdownPools()
 // FUNCTION PC1.2.1 0x00772FF0 XB1.2.1 ? PC1.2 0x008B3880 PC1.1 0x006D7DD0 PC1.0 0x006D7E20 XB1.0 ?.
 void NiD3DTextureStageGroup::SetStageState(UInt32 state, UInt32 value, bool bSave)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     Touch();
 #endif
     UInt16 index = g_auiTextureStageStateMap[state];
@@ -141,7 +141,7 @@ bool NiD3DTextureStageGroup::GetStageState(UInt32 state, UInt32& value, bool& bS
 void NiD3DTextureStageGroup::SetSamplerState(UInt32 state, UInt32 value, bool bSave,
     bool bUseMapValue)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     Touch();
 #endif
     UInt16 index = NiD3DTextureStageGroup::ms_ausSamplerStateToArrayIndex[state];
@@ -209,7 +209,7 @@ void NiD3DTextureStageGroup::SetSamplerState(UInt32 state, UInt32 value, bool bS
 // FUNCTION PC1.2.1 0x00773240 XB1.2.1 ? PC1.2 0x008B3AD0 PC1.1 0x006D8040 PC1.0 0x006D8090 XB1.0 ?.
 void NiD3DTextureStageGroup::RemoveAllStageStates()
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     Touch();
 #endif
     for (unsigned int i = 0; i < STAGEARRAYSIZE; i++)
@@ -225,7 +225,7 @@ void NiD3DTextureStageGroup::RemoveAllStageStates()
 // FUNCTION PC1.2.1 0x00773270 XB1.2.1 ? PC1.2 0x008B3B00 PC1.1 0x006D8070 PC1.0 0x006D80C0 XB1.0 ?.
 void NiD3DTextureStageGroup::RemoveAllSamplerStates()
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     Touch();
 #endif
     for (unsigned int i = 0; i < SAMPLERARRAYSIZE; i++)
@@ -243,7 +243,7 @@ void NiD3DTextureStageGroup::RemoveAllSamplerStates()
 // FUNCTION PC1.2.1 0x00773440 XB1.2.1 ? PC1.2 0x008B3CD0 PC1.1 0x006D81D0 PC1.0 0x006D8220 XB1.0 ?.
 UInt32 NiD3DTextureStageGroup::SetTextureStage(UInt32 uiStage)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Skip the replay when this unchanged group was the last applied here and the stage hasn't changed since.
     if (uiStage < 16 && s_apkLastStageGroup[uiStage] == this && s_auiLastGroupStamp[uiStage] == m_uiTes4Stamp &&
         s_auiLastStageStamp[uiStage] == NiD3DRenderState::ms_auiStageStamp[uiStage])
@@ -253,7 +253,7 @@ UInt32 NiD3DTextureStageGroup::SetTextureStage(UInt32 uiStage)
     if (uiStage < NiD3DPass::ms_uiMaxTextureBlendStages)
         eStage = SetAllStageStates(uiStage);
     NiD3DError eSampler = SetAllStageSamplers(uiStage);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (uiStage < 16)
     {
         s_apkLastStageGroup[uiStage] = this;
@@ -274,7 +274,7 @@ UInt32 NiD3DTextureStageGroup::SetTextureStage(UInt32 uiStage)
 // FUNCTION PC1.2.1 0x007732B0 XB1.2.1 ? PC1.2 0x008B3B40 PC1.1 0x006D80A0 PC1.0 0x006D80F0 XB1.0 ?.
 UInt32 NiD3DTextureStageGroup::SetAllStageStates(UInt32 stage)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Nearly every field already holds its value (98.6% at Bravil): compare against the render state here and make the
     // virtual setter call only for a change. The setter would do the same compare and nothing else.
     for (unsigned int i = 0; i < STAGEARRAYSIZE; i++)
@@ -314,7 +314,7 @@ UInt32 NiD3DTextureStageGroup::SetAllStageStates(UInt32 stage)
 // FUNCTION PC1.2.1 0x00773330 XB1.2.1 ? PC1.2 0x008B3BC0 PC1.1 0x006D8100 PC1.0 0x006D8150 XB1.0 ?.
 UInt32 NiD3DTextureStageGroup::SetAllStageSamplers(UInt32 stage)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // As SetAllStageStates.
     for (unsigned int i = 0; i < SAMPLERARRAYSIZE; i++)
     {

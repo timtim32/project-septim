@@ -12,7 +12,7 @@ class TESForm;
 // CLASS TESFullName. Name src: EXE
 class TESFullName : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class EffectSetting;

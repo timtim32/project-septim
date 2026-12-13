@@ -16,7 +16,7 @@ class bhkRigidBody;
 // CLASS ArrowProjectile. Name src: EXE
 class ArrowProjectile : public MobileObject
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend void ClearArrowsStuckTo(void* apOwner, bool abDelete);

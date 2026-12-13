@@ -365,7 +365,7 @@
 #include "Oblivion/Pathfinding/PathLow.h"
 #include "TESShared/TempEffects/BSTempEffect.h"
 #include "TESShared/BipedAnim.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -2283,7 +2283,7 @@ TESObjectREFR* TESObjectREFR::RemoveItem(TESBoundObject* apObject, ExtraDataList
         Script::SetActionFlag(this, apExtra, 4);
         InventoryChanges* pinventory = InventoryChanges::GetInventoryChanges(this, pCont);
         pdroppedref = pinventory->RemoveItem(this, apObject, abStealing, aiNumber, apExtra, abDropWorld, apContainerObj, apPoint, apRotate, abDelete, abPreferStolen);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::ItemDropped(this, pdroppedref);
 #endif
     }
@@ -4914,7 +4914,7 @@ bool TESObjectREFR::Load(TESFile* apFile)
                 apFile->GetChunkData(iRefID);
                 TESForm::AddCompileIndex(iRefID, apFile);
                 TESForm* pBaseObj = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 {
                     TESForm::ScopedAllFormsLock kAllFormsLock;
                     TESForm::allForms.GetAt(iRefID, pBaseObj);
@@ -7733,7 +7733,7 @@ bool TESObjectREFR::Activate(TESObjectREFR* apActionRef, bool abIdFlag, TESBound
 {
     bool bskipFadeOutActionCheck = false;
     g_bActivateResult = false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::Activate(this, apActionRef);  // OBSE's OnActivate event
 #endif
     if (apActionRef && apActionRef->IsActor() && ((Actor*)apActionRef)->GetCurrentAIProcess()

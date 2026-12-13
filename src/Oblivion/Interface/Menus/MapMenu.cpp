@@ -15,7 +15,7 @@
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Misc/calendar.h"
 #include "Oblivion/Interface/InterfaceManager.h"
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/GamepadUI.h"
 #endif
 #include "Oblivion/Interface/Menus/HUDMainMenu.h"
@@ -76,7 +76,7 @@ SettingT<INISettingCollection> fXenonMenuStickMapCursorMaxSpeed("fXenonMenuStick
 // GLOBAL PC1.2.1 0x00B14390 XB1.2.1 0x82A74E3C PC1.2 0x00B14390 PC1.1 0x00AFC624 PC1.0 0x00AE3024 XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> fXenonMenuStickMapCursorMinSpeed("fXenonMenuStickMapCursorMinSpeed:Controls", 1.0f);
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 extern SettingT<INISettingCollection> iXenonMenuStickDeadZone;
 #endif
 
@@ -393,7 +393,7 @@ void MapMenu::DoIdle()
         this->pFocus->Set(Tile::eVisible, 1.0f);
     if (--this->cDelayFocusHide < -1)
         cDelayFocusHide = -1;
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the right stick moves the map cursor, scrolling the map once the cursor reaches the edge
+#if defined(XENON) || defined(VIBLIVION_SDL)  // the right stick moves the map cursor, scrolling the map once the cursor reaches the edge
     if (!PAD_UI())
         return;
     if (!Interface::GetMenuMode() || !pMenu->IsVisible() || !Interface::IsTopMenuID(Interface::eMapMenu))
@@ -469,7 +469,7 @@ void MapMenu::DoIdle()
 #endif
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82331210 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool MapMenu::IsMapCursorActive()

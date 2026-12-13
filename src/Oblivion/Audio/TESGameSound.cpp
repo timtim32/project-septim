@@ -1279,7 +1279,7 @@ TESGameSound::TESGameSound(char* apFileName, SInt32 aiID, UInt32 aiSoundType)
     TESGameSound::iGlobalSoundCount++;
     frealVolume = 1.0f;
 }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 namespace VoiceDecoder { void Cancel(IDirectSoundBuffer* apBuffer); }
 #endif
 
@@ -1293,7 +1293,7 @@ TESGameSound::~TESGameSound()
         delete this->pName;
     if (pDSBuffer)
     {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         VoiceDecoder::Cancel((IDirectSoundBuffer*)pDSBuffer);   // the loop below drops the decode worker's reference too
 #endif
         while (pDSBuffer->Release())
@@ -1533,7 +1533,7 @@ void TESGameSound::SetSilent(bool abSilent)
     }
 }
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 // Counts each start for Harness.log: played if the buffer reports playing afterwards.
 struct PlayCount
@@ -1552,7 +1552,7 @@ struct PlayCount
 // FUNCTION PC1.2.1 0x006B6A50 XB1.2.1 - PC1.2 0x006B6430 PC1.1 0x0069D970 PC1.0 0x0069D8F0 XB1.0 -.
 HRESULT TESGameSound::Play(SInt32 aiPlayFlags)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     PlayCount kCount = { this };
 #endif
     if (pDSBuffer)
@@ -1644,7 +1644,7 @@ bool TESGameSound::IsPlaying()
 // FUNCTION PC1.2.1 0x006B6E60 XB1.2.1 - PC1.2 0x006B6840 PC1.1 0x0069D8B0 PC1.0 0x0069D830 XB1.0 -.
 HRESULT TESGameSound::Play(bool abLoopPlayback)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     PlayCount kCount = { this };
 #endif
     bool bSoftware = (uiSoundType >> 2) & 1;

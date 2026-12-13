@@ -9,7 +9,7 @@
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/util/hkWorldAgentUtil.h>
 #include <hkdynamics/world/util/hkWorldOperationUtil.h>
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include <stdio.h>
 #endif
 #include <hkinternal/collide/agent3/machine/nn/hkAgentNnMachine.h>
@@ -118,7 +118,7 @@ void HK_CALL hkWorldAgentUtil::removeAgent(hkAgentNnEntry* agent)
 	hkSimulationIsland* islandA = entityA->getSimulationIsland();
 	hkSimulationIsland* islandB = entityB->getSimulationIsland();
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 	// A partner already out of its island (actor unloading mid motion-type change) holds no track: use the other.
 	if (!islandA || !islandB)
 	{

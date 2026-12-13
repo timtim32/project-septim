@@ -1377,7 +1377,7 @@ static inline BOOL InitOnceExecuteOnce(PINIT_ONCE o, PINIT_ONCE_FN f, PVOID p, P
     return r;
 }
 #ifdef __cplusplus
-struct IMediaEvent;   // DirectShow music: declared, never used in TES4_SDL builds
+struct IMediaEvent;   // DirectShow music: declared, never used in VIBLIVION_SDL builds
 #endif
 #endif // !_WIN32
 #endif

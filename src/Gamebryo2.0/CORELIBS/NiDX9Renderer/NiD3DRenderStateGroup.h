@@ -128,7 +128,7 @@ protected:
     NiD3DRSEntry* m_pkRenderStates; // 08. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiSavedStateCount;     // 0C. Name src: Gamebryo 1.2.2.6
     NiD3DRSEntry* m_pkSavedRenderStates; // 10. Name src: Gamebryo 1.2.2.6
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     UInt32 m_uiTes4Stamp = 0;   // renewed on every change to the group
 #endif
 

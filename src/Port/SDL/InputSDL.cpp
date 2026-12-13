@@ -1,5 +1,5 @@
 // SDL2 keyboard, mouse and game controllers in DirectInput shapes (see Port/Platform.h).
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #include "Port/Platform.h"
 #include "Port/SDL/PortSDL.h"

@@ -3322,7 +3322,7 @@ void HighProcess::ProcessAim(Actor* apActor)
 // GLOBAL PC1.2.1 0x00B36B28 XB1.2.1 0x82A71AF4 PC1.2 0x00B36B28 PC1.1 0x00AF5A7C PC1.0 0x00ADD0B0 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> iAIDistanceRadiusMinLocation;
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 // The buy entry's extra list, if it still belongs to the seller: the stack it came from can be sold, eaten or merged
 // while the buyer walks over, and a freed list crashed the script action flag.
 static ExtraDataList* Tes4LiveBuyExtra(ObjectstoAquire* apEntry)
@@ -3392,7 +3392,7 @@ void HighProcess::ProcessBuyObject(Actor* apActor)
                     pact = g_processManager.GetActorRefInHigh(npc);
                 ExtraDataList* pExtraList = ((ObjectstoAquire*)pAquireObject)->pRef->GetExtra();
                 pExtraList->SetOwnership(apActor->GetObjectReference());
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                 Script::SetActionFlag(pact, Tes4LiveBuyExtra((ObjectstoAquire*)pAquireObject), 0x4000);
 #else
                 Script::SetActionFlag(pact, ((ObjectstoAquire*)pAquireObject)->pExtra, 0x4000);
@@ -3402,7 +3402,7 @@ void HighProcess::ProcessBuyObject(Actor* apActor)
             else
             {
                 pact = (Actor*)pTarget;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                 Script::SetActionFlag(pact, Tes4LiveBuyExtra((ObjectstoAquire*)pAquireObject), 0x4000);
 #else
                 Script::SetActionFlag(pact, ((ObjectstoAquire*)pAquireObject)->pExtra, 0x4000);
@@ -4810,7 +4810,7 @@ void HighProcess::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags, MobileObject* 
     }
 }
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 extern SettingT<INISettingCollection> iJoystickMoveFrontBack;
 extern SettingT<INISettingCollection> iJoystickMoveLeftRight;
 extern SettingT<INISettingCollection> fJoystickMoveFBMult;
@@ -4941,7 +4941,7 @@ void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
         apRef->SetPosition(newPos);
         return;
     }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (apRef == pPlayer && !apRef->IsKnockedOut() && !apRef->IsDead(false) && !bCurrentlyReanimating)
         SteerPlayerByStick(anim, velocity);
 #endif

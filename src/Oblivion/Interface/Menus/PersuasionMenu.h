@@ -184,7 +184,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BEC70 XB1.2.1 0x823370D0 PC1.2 0x005BEBB0 PC1.1 0x005B0020 PC1.0 0x005B0340 XB1.0 ?.
     virtual void DoIdle();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // The d-pad and left stick pick a wedge; A, B, X and Y select, close, rotate and bribe.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x823393C0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

@@ -116,7 +116,7 @@ struct OBJ_REFR
 // CLASS TESObjectREFR. Name src: EXE
 class TESObjectREFR : public TESForm, public TESChildCell
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend void PrintActorInfo(Actor* apActor, SInt32 aiLineHeight, SInt32* apY, SInt32* apY2);

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Static SDL2, OpenAL Soft and glslang for a release build (cmake -DTES4_STATIC_DEPS=<dest>), with their licence texts
-# in <dest>/licenses. Linux: SDL2 and OpenAL Soft dlopen their X11, Wayland and audio backends, so the binary links
-# only the base system. macOS: built for macOS 13.3 (std::format in OBSE). Usage: build_deps.sh <linux|macos> [dest]
+# Static SDL2, OpenAL Soft and glslang for a release build (cmake -DVIBLIVION_STATIC_DEPS=<dest>), with their licence
+# texts in <dest>/licenses. Linux: SDL2 and OpenAL Soft dlopen their X11, Wayland and audio backends, so the binary
+# links only the base system. macOS: built for macOS 13.3 (std::format in OBSE).
+# Usage: build_deps.sh <linux|macos> [dest]
 set -e
 
 SDL_VER=2.30.12

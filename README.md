@@ -28,69 +28,9 @@ included.
 
 ## Building
 
-### Windows
-
-Visual Studio 2022 with the "Desktop development with C++" workload, and Python 3.
-
-```
-python -I toolchain/tools/get_deps.py
-python -I toolchain/tools/build_ffmpeg.py
-python -I toolchain/build_x64.py --link
-```
-
-Output: build/x64/Oblivion.exe, with SDL2.dll and OpenAL32.dll in build/x64/viblivion. The exe loads DLLs only from
-that folder and System32, so FFmpeg's DLLs (toolchain/ffmpeg/bin) and the Vulkan SDK's shaderc_shared.dll go there too.
-For a Visual Studio edition other than Community, edit the path in toolchain/vcvars64-dump.cmd.
-
-### Linux
-
-clang, lld, CMake, Ninja, pkg-config, and the SDL2, OpenAL Soft (1.23 or later) and FFmpeg (libavformat, libavcodec,
-libavutil, libswscale) development packages.
-
-```
-python3 -I toolchain/tools/get_deps.py
-cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build build/linux --target Oblivion
-```
-
-Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
-run toolchain/linux/install-deps.sh, toolchain/tools/build_deps.sh linux and
-toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)", then add
--DTES4_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
-
-### macOS (Apple silicon)
-
-Xcode command line tools, and from Homebrew: cmake, ninja, sdl2, openal-soft, molten-vk, vulkan-loader and shaderc.
-
-```
-toolchain/tools/build_ffmpeg.sh macos-arm64 "$PWD/toolchain/ffmpeg-macos-arm64"
-python3 -I toolchain/tools/get_deps.py
-cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
-ninja -C build/macos Oblivion
-```
-
-Release builds link SDL2, OpenAL Soft and glslang statically and run on macOS 13.3 and later: run
-toolchain/tools/build_deps.sh macos, then configure with -DTES4_STATIC_DEPS=$PWD/build/macos-deps
--DCMAKE_OSX_DEPLOYMENT_TARGET=13.3.
-
-On Linux and macOS, set OBLIVION_DIR to the game folder when configuring to precompile the shaders.
-
-### Nintendo Switch
-
-devkitPro (devkitA64, libnx, switch portlibs), clang, CMake, Ninja, and Docker on an arm64 host for the NVK driver
-(about an hour the first time).
-
-```
-sh toolchain/switch/build-nvk.sh
-sh toolchain/switch/build-glslang.sh
-sh toolchain/switch/build-openal.sh
-bash toolchain/tools/build_ffmpeg.sh switch "$PWD/build/ffmpeg-switch"
-python3 -I toolchain/tools/get_deps.py
-cmake --preset switch && ninja -C build/switch nro
-sh toolchain/switch/package.sh
-```
-
-Output: dist/oblivion-switch.zip, laid out for the SD card root.
+Build steps for every platform, plus debugging and lint, are in the wiki's
+[Building the project](https://github.com/new-coke/viblivion/wiki/Building-the-project). Code conventions are in the
+[Developer Style Guide](https://github.com/new-coke/viblivion/wiki/Developer-Style-Guide).
 
 ## Running
 
@@ -105,10 +45,10 @@ VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 - Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew
   Menu, opened by holding R while starting a game.
 
-Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam
-Proton prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
-(~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and TES4_USER_DIR overrides
-all of these.
+Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam Proton
+prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
+(~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and VIBLIVION_USER_DIR
+overrides all of these.
 
 ## Settings
 

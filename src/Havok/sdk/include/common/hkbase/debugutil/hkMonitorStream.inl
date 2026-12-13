@@ -17,7 +17,7 @@ HK_FORCE_INLINE void hkMonitorStream::TimerCommand::setTime()
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 - PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 -.
 HK_FORCE_INLINE void hkMonitorStream::TimerCommand::setTime()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 	m_time0 = (hkUint32)__rdtsc();
 #else
 	hkUint32 stamp;

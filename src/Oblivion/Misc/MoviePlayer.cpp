@@ -652,7 +652,7 @@ void MoviePlayer::WaitForSequenceToEnd()
     if (MoviePlayer::hSequenceThreadHandle)
     {
         MoviePlayer::bWaitingForSequenceToEnd = true;
-#if defined(_WIN32) && defined(TES4_SDL)
+#if defined(_WIN32) && defined(VIBLIVION_SDL)
         // The movie thread consumes skip input while the window thread waits here.
         while (WaitForSingleObject(MoviePlayer::hSequenceThreadHandle, 16) == WAIT_TIMEOUT)
             port::PumpLoadWindowEvents();
@@ -679,7 +679,7 @@ BinkTextures* Create_Bink_textures(rhi::Device* apDevice, UInt32 auiWidth, UInt3
     UInt32 remHeight = auiHeight % auiTileSize;
     UInt32 lastHeight = RoundUpTileSize(remHeight);
     UInt32 count = (auiWidth + auiTileSize - 1) / auiTileSize * ((auiHeight + auiTileSize - 1) / auiTileSize);
-#ifdef TES4_PTR64  // pointer array: 8 bytes per texture
+#ifdef VIBLIVION  // pointer array: 8 bytes per texture
     BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * sizeof(rhi::Texture*) + sizeof(BinkTextures), 1);
 #else
     BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * 4 + sizeof(BinkTextures), 1);
@@ -770,7 +770,7 @@ bool Movie::OpenBink(const char* apFileName, bool abSkipWarning, bool abPreloadB
     if ((abPreloadBink || abForcePreload) && _stat(path, &st) != -1 && (st.st_size <= MoviePlayer::iPreloadSizeLimit.uValue.i || abForcePreload))
         flags = BINKPRELOADALL;
     bool suspended = false;
-#ifdef TES4_PTR64 // BinkOpen allocates and starts a thread: a main thread suspended mid-allocation could deadlock it
+#ifdef VIBLIVION // BinkOpen allocates and starts a thread: a main thread suspended mid-allocation could deadlock it
     if (false)
 #else
     if (appMain)
@@ -977,7 +977,7 @@ bool Movie::LoadBink(const char* apFileName, bool abSkipWarning, bool abPreloadB
     return true;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 void Movie::FitToScreen()
 {
     if (!pBink || !pBink->Width || !pBink->Height)
@@ -1032,7 +1032,7 @@ void InitBinkSound()
     if (appMain->GetAudioManager() && AudioManager::bSoundEnabled.uValue.b)
 #ifdef XENON
         BinkSetSoundSystem(BinkOpenXAudio, 0);
-#elif defined(TES4_PTR64) // the FFmpeg Bink stand-in plays through the game's DirectSound object
+#elif defined(VIBLIVION) // the FFmpeg Bink stand-in plays through the game's DirectSound object
         BinkSetSoundSystem(BinkOpenDirectSound, (UINTa)appMain->GetAudioManager()->pDirectSound);
 #else
         BinkSetSoundSystem(BinkOpenDirectSound, 0);
@@ -1066,7 +1066,7 @@ void MoviePlayer::Pause()
 bool MoviePlayer::CheckContinuePlaying(bool abAllowInterruption)
 {
 #ifndef XENON  // the Xbox has no window message pump or lost device
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     port::PumpEvents();
 #else
     MSG msg;
@@ -1128,7 +1128,7 @@ bool Movie::Pass(bool abSkippable, bool abLoop)
     device->Clear(0, 0, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
     if (renderer->m_eFrameState != 1)
         ((rhi::Device*)this->dxDevice)->BeginScene();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     FitToScreen();
 #endif
     Draw_Bink_textures(this->pTextureSet, fXCoordOffset, fYCoordOffset, fScale, fScale);
@@ -1316,7 +1316,7 @@ bool Movie::Pass(bool abSkippable, bool abLoop)
         } while (!bFlag);
     }
     dxDevice->Clear(0, 0, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     FitToScreen();
 #endif
     Draw_Bink_textures(dxDevice, pTextureSet, pBink->Width, pBink->Height, fXCoordOffset, fYCoordOffset, fScale, fScale, 1.0f);
@@ -1560,7 +1560,7 @@ UInt32 __stdcall MoviePlayer::PlaySequenceThread(void* apString)
 {
     MoviePlayer::PlaySequence((char*)apString);
     DWORD dwResult = 0;
-#if !defined(_WIN32) || !defined(TES4_SDL)
+#if !defined(_WIN32) || !defined(VIBLIVION_SDL)
     if (MoviePlayer::bWaitingForSequenceToEnd == (UInt8)dwResult)
         MoviePlayer::hSequenceThreadHandle = (HANDLE)(uintptr_t)dwResult;
 #endif

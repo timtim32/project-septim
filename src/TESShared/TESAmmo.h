@@ -39,7 +39,7 @@ class TESAmmo : public TESBoundObject,
       public TESWeightForm,
       public TESAttackDamageForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class Actor;

@@ -2,7 +2,7 @@
 #include "TESShared/MessageHandler.h"
 #include <deque>
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRenderer.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAlphaProperty.h"
@@ -234,7 +234,7 @@ NiNode* DebugText::CreateDebugText(const char* apText, float afX, float afY, SIn
     MenuConsole* pmc = MenuConsole::Instance(true);
     if (!bPrintingFrameCounter && (!pmc || !pmc->IsVisible()))
     {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         if (!(UInt8)InterfaceManager::Instance(false, true)->IsDebugTextVisible() && !FpsUnlock::bStatsPrinting)
 #else
         if (!(UInt8)InterfaceManager::Instance(false, true)->IsDebugTextVisible())

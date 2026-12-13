@@ -185,7 +185,7 @@ void NiDX9RenderState::SetSamplerState(UInt32 sampler, UInt32 state, UInt32 valu
             entry.m_uiCurrValue = value;
             static_cast<rhi::Device*>(m_pkD3DDevice)->SetSamplerState(
                 sampler, (D3DSAMPLERSTATETYPE)state, value);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             TouchStage(sampler);
 #endif
         }

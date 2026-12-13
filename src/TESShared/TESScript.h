@@ -151,7 +151,7 @@ struct SCRIPT_HEADER
 // Type location src: OR PDB.
 class Script : public TESForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend void ClearLastRefSearch();
@@ -2484,7 +2484,7 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     char* GetCompiledData() { return m_data; }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE runtime helpers (src/OBSE/Script.cpp), named as in OBSE.
     enum { eVarType_Float = 0, eVarType_Integer, eVarType_String, eVarType_Array, eVarType_Ref, eVarType_Invalid };
     enum { eType_Object = 0, eType_Quest = 1, eType_Magic = 0x100 };
@@ -2680,7 +2680,7 @@ struct SCRIPT_REFERENCED_OBJECT
     BSStringT<char> cEditorID;            // 00. Name src: OR PDB
     TESForm* pForm;                   // 08 form ID until resolved. Name src: OR PDB
     UInt32 uiVariableID;            // 0C. Name src: OR PDB
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE: a ref variable takes the form whose ID its local holds (src/OBSE/Script.cpp).
     void Resolve(class ScriptLocals* apLocals);
 #endif
@@ -2802,7 +2802,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004F9DD0 XB1.2.1 ? PC1.2 F0x004F9E60 PC1.1 0x004EF970 PC1.0 0x004EFE50 XB1.0 ?.
     static void ClearOptimizations();
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE's ScriptEventList::GetVariable and ResetAllVariables (src/OBSE/Script.cpp).
     SCRIPT_LOCAL* GetVariable(UInt32 auiID);
     UInt32 ResetAllVariables();

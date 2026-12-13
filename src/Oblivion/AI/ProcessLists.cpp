@@ -257,7 +257,7 @@ extern SettingT<GameSettingCollection> fHostileActorExteriorDistance;
 // Current game time.
 // GLOBAL PC1.2.1 0x00B3BCF0 XB1.2.1 0x82AF1658 PC1.2 0x00B3BCF0 PC1.1 0x00AFE400 PC1.0 0x00AE4C28 XB1.0 ?. Name src: OR PDB
 float fSystemTimeClock;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 static double dSystemTimeClock = 0.0;
 static float fLastSystemTimeClock = 0.0f;
 static bool bHasSystemTimeClock = false;
@@ -561,7 +561,7 @@ void ProcessLists::SetSystemTimeClock(float afvalue)
         fSystemTimeClock = 0.0f;
     if (_isnan(fSystemTimeClock) || !_finite(fSystemTimeClock))
         fSystemTimeClock = 0.0f;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     dSystemTimeClock = (double)fSystemTimeClock;
     fLastSystemTimeClock = fSystemTimeClock;
     bHasSystemTimeClock = true;
@@ -580,7 +580,7 @@ void ProcessLists::UpdateProcessLists()
 #endif
     BSDoorHavokController::ReenableDoors();
     float fSecondspassed = appTimer.GetSeconds();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (!bHasSystemTimeClock || fSystemTimeClock != fLastSystemTimeClock)
         dSystemTimeClock = (double)fSystemTimeClock;
     dSystemTimeClock += (double)fSecondspassed;
@@ -4106,7 +4106,7 @@ struct SCRIPT_REFERENCED_OBJECT;
 struct ScriptVariable;
 template void BSSimpleList<DialogueItem*>::Append(DialogueItem* item);
 template void BSSimpleList<DialogueResponse*>::Append(DialogueResponse* item);
-#ifdef TES4_PTR64  // x64 port: char* lists no longer fold into void* ones at link time
+#ifdef VIBLIVION  // x64 port: char* lists no longer fold into void* ones at link time
 template void BSSimpleList<char*>::Append(char* item);
 template void BSSimpleList<const char*>::Append(const char* item);
 #endif

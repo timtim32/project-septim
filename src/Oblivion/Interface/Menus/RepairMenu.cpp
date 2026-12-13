@@ -379,7 +379,7 @@ void RepairMenu::DoEnter(SInt32 aiID, Tile* apTarget)
         if (!apTarget || !pFocus)
             return;
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (!PAD_UI())   // DoGamepadEvent played it
 #endif
         InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);
@@ -1454,7 +1454,7 @@ Tile* RepairMenu::Create(CURRENT_MENU aeMenu, SInt32 aiNumberHammers, ItemChange
 // Implicit destructor (jmp to base dtor); referenced from EH unwind funclets.
 // FUNCTION PC1.2.1 0x005D0DC0 XB1.2.1 ? PC1.2 0x005D0C20 PC1.1 F0x005C16E0 PC1.0 F0x005C1B30 XB1.0 ? RepairMenu::RepairMenuList::~RepairMenuList.
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x823523F0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool RepairMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)

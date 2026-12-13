@@ -5,7 +5,7 @@
 #include <hkmath/hkMath.h>
 struct hkInternalClassMember;
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // x64 port: getConstraintInfo uses 32-bit schema sizes (header 0x18, 2d friction 0x14), but schemas hold pointers,
 // so every caller adds this slack (symmetric for add/sub). See hkSimpleContactConstraintData.cpp.
 #define HK_CONSTRAINT_INFO_PTR64_SLACK 0x30

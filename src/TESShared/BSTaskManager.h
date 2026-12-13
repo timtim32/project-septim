@@ -2,7 +2,7 @@
 #ifndef GAMEBRYO_SUPPORT_BSTASKTHREAD_H
 #define GAMEBRYO_SUPPORT_BSTASKTHREAD_H
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #define _WIN32_WINNT 0x0400
 #endif
 #include "Types.h"
@@ -151,7 +151,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     void SignalSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Ends every ThreadUpdate at its next wake and waits for the threads; TES teardown runs it before freeing owners.
     static void StopAll();
     volatile bool bStopRequested;

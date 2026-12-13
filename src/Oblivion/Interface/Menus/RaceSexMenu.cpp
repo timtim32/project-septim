@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/RaceSexMenu.cpp).
 #include "BSHavok/bhkCharacterController.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "BSShader/BSShaderManager.h"
@@ -19,7 +19,7 @@
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Oblivion/Interface/InterfaceManager.h"
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/GamepadUI.h"
 #endif
 #include "Oblivion/Interface/Menus/MagicMenu.h"
@@ -232,7 +232,7 @@ void RaceSexMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
     }
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82340808 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool RaceSexMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)
@@ -1477,7 +1477,7 @@ void RaceSexMenu::Close()
     DoNothing();
     pPlayer->SetSelectedSpell(0);
     pPlayer->ComputeSkillAdvancesInChargen();
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::RaceSelectionComplete();
 #endif
     pPlayer->SetFirstPerson(!pMenu->bIsIn3rdPerson);

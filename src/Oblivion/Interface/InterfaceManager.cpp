@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/InterfaceManager.cpp).
 #include "BSShared/BSAssert.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks_Input.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
@@ -903,7 +903,7 @@ bool InterfaceManager::IsMenuInStack(UInt32 aiMenuID)
 
 InterfaceManager* InterfaceManager::pInstance;
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 Tile* InterfaceManager::spPickedTile = 0;
 SettingT<INISettingCollection> iUIScale("iUIScale:Display", 100);
 
@@ -984,7 +984,7 @@ void InterfaceManager::ApplyUIScale()
 // FUNCTION PC1.2.1 0x0057D7F0 XB1.2.1 0x822DF688 PC1.2 0x0057D720 PC1.1 0x00570950 PC1.0 0x00570B60 XB1.0 ?.
 float InterfaceManager::GetScreenHeight()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     float fW, fH;
     BaseCanvas(fW, fH);
     return fH / QUIScale();
@@ -1013,7 +1013,7 @@ void InterfaceManager::SetCursorTexture(char* acFilename, bool abTextureOnly)
 // FUNCTION PC1.2.1 0x0057D7A0 XB1.2.1 0x822DF628 PC1.2 0x0057D6D0 PC1.1 0x00570910 PC1.0 0x00570B20 XB1.0 ?.
 float InterfaceManager::GetScreenWidth()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     float fW, fH;
     BaseCanvas(fW, fH);
     return fW / QUIScale();
@@ -1065,7 +1065,7 @@ void InterfaceManager::UpdateCursor()
     pCursor->Set(Tile::eVisible, 2.0f);
     SInt32 imouseX = pcontrols->GetMouseAxis(1);
     SInt32 imouseY = pcontrols->GetMouseAxis(2);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     {
         // Mouse counts cross the screen as at 1080p: retail moved one pixel a count, slow at higher resolutions.
         static float s_fRestX, s_fRestY;
@@ -1385,7 +1385,7 @@ void InterfaceManager::UpdateScreenShape(SInt32 isizex, SInt32 isizey)
     }
     pMenusRoot->Set(Tile::eCropx, GetScreenSafeX());
     pMenusRoot->Set(Tile::eCropy, GetScreenSafeY());
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // The canvas follows the screen's aspect and the UI scale; the menu camera and roots follow it.
     pMenusRoot->Set(Tile::eWidth, GetScreenWidth());
     pMenusRoot->Set(Tile::eHeight, GetScreenHeight());
@@ -1498,7 +1498,7 @@ InterfaceManager::InterfaceManager()
     this->pTimers->pPrev = this->pTimers;
     this->pJailSpeaker = 0;
     pPayFineSpeaker = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     ApplyUIScale();
 #endif
 }
@@ -1512,7 +1512,7 @@ void InterfaceManager::GetDefaultFocus()
     if (ptarget)
     {
         SetCurrentFocusTarget(ptarget, 0xFDD, 0);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (!PAD_UI() || !MapMenu::IsMapCursorActive() || !Interface::IsTopMenuID((Interface::enumMenus)1))   // the stick cursor stays up
         {
             pCursor->GetModel()->SetAppCulled(true);
@@ -2282,7 +2282,7 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
             if (pFocus)
                 return;
             Tile* ptarget = pmenutile->GetFirstRefCopy(uiId, itype);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             if (!ptarget && (pFocus = GamepadUI::SpatialNext(0, pmenutile, aiButton)) != 0)
             {
                 SetCurrentFocusTarget(pFocus, 0xFDD, 0);   // a menu without focus traits: its first tile
@@ -2305,7 +2305,7 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
             return;
         }
         Tile* pnext = pTargetTile->GetFirstRefCopy(uiId, itype);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (!pnext)   // no trait that way: the nearest tile that way
         {
             Menu* pFocusMenu = pTargetTile->GetMenu();
@@ -2358,7 +2358,7 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
         if (bFound && pnext && xlast.IsInList(pnext) && !(pnext->GetFloat(Tile::eVisible) != 1.0f && pnext->GetFloat(Tile::eTarget) == 2.0f && pnext->GetFloat(Tile::eXDefault) != kfNoFocus))
             pnext = 0;
         xlast.RemoveAll();
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (!pnext && itype == 0xFDD)   // the traits led to nothing focusable (a hidden &next): the nearest tile
         {
             Menu* pFocusMenu = pTargetTile->GetMenu();
@@ -2505,7 +2505,7 @@ EditableTextField::EditableTextField()
 // FUNCTION PC1.2.1 0x0057FEB0 XB1.2.1 0x822F5F18 PC1.2 0x0057FE00 PC1.1 0x00574E90 PC1.0 0x00575050 XB1.0 ?.
 EditableTextField::~EditableTextField()
 {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     PadKeyboardMenu::FieldEditing(this, false);
 #endif
 }
@@ -2532,7 +2532,7 @@ void EditableTextField::SetEditing(bool bEditingText)
     if (!bEditing && bEditingText)
         iCurPos = sText.Length();
     bEditing = bEditingText;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     PadKeyboardMenu::FieldEditing(this, bEditingText);   // the pad's on-screen keyboard types into it
 #endif
 }
@@ -2866,7 +2866,7 @@ void InterfaceManager::Init(bool abInitialLoad)
     GetMenusRoot()->Set(Tile::eLocus, 2.0f);
     GetMenusRoot()->Set(0x1771, 1003.0f);
     pMenusRoot->Set(Tile::eAlpha, 0.0f);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     pMenusRoot->Set(Tile::eWidth, GetScreenWidth());   // the UI scale's canvas
     pMenusRoot->Set(Tile::eHeight, GetScreenHeight());
 #else
@@ -2889,7 +2889,7 @@ void InterfaceManager::Init(bool abInitialLoad)
 #endif
     pMenusRoot->Set(Tile::eCropx, GetScreenSafeX());
     pMenusRoot->Set(Tile::eCropy, GetScreenSafeY());
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     GamepadUI::UpdateHints(pMenusRoot, true);   // before any menu file reads them
 #endif
     Tile::UpdateAll();
@@ -2950,7 +2950,7 @@ void InterfaceManager::PreIdleStuff()
     if (cMenuMode == 3 && !bLockMenuModeForFade)
     {
         pcontrols->ClearKeystrokes();
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         // Clear newly-pressed gamepad edge bits so activating from gameplay (e.g. vampire Feed/Pickpocket)
         // does not immediately click the default button on the opened menu's first frame.
         for (SInt32 i = 0; i < Controls::NUM_BUTTONS; i++)
@@ -2980,7 +2980,7 @@ void InterfaceManager::PreIdleStuff()
         cMenuMode = 2;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // Nulls Idle()'s local picked-tile pointers if Tile::Release() / Tile::~Tile() freed spPickedTile mid-callback.
 static inline void ClearInvalidPickedTile(Tile*& arpPicked, Menu*& arpMenu)
 {
@@ -3003,14 +3003,14 @@ void InterfaceManager::Idle()
     // GLOBAL PC1.2.1 0x00B3A6F8 XB1.2.1 ? PC1.2 0x00B3A6F8 PC1.1 0x00AFAB50 PC1.0 0x00AE1600 XB1.0 ?. Name src: inferred
     static SInt32 g_iDebugTextBottom;
     Controls* pcontrols = appMain->GetControls();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // releasing LB drops an item dragged out of the inventory
+#if defined(XENON) || defined(VIBLIVION_SDL)  // releasing LB drops an item dragged out of the inventory
     if (InventoryMenu::bDragging && pcontrols->CheckMenuButton(Interface::eButtonLB) == Interface::eButtonIdleEvent)
     {
         InventoryMenu::bDragging = false;
         pPlayer->DestroyMouseSpring();
     }
 #endif
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     GamepadUI::UpdateHints(pMenusRoot, false);   // the hints follow the device used last
 #endif
     HUDMainMenu::SetMenuMode(IsInMenuMode(), false);
@@ -3048,7 +3048,7 @@ void InterfaceManager::Idle()
     if (this->cMenuMode == 2 || this->cMenuMode == 5)
     {
         BSStringT<char> xMessage;
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
         if (PAD_UI())
         {
 #ifndef XENON
@@ -3072,13 +3072,13 @@ void InterfaceManager::Idle()
         pCursor->GetModel()->m_uFlags &= 0xFFFE;
         pCursor->Set(Tile::eVisible, 2.0f);
 #endif
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (!PAD_UI())   // it shows the cursor
 #endif
         UpdateCursor();
         if (!bMouseInMotion && (!pMouseOverTarget || !pMouseOverTarget->IsVisible() || pMouseOverTarget->GetFloat(Tile::eTarget) != 2.0f))
             GetDefaultFocus();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the activate button clicks while the console is open; the triggers scroll
+#if defined(XENON) || defined(VIBLIVION_SDL)  // the activate button clicks while the console is open; the triggers scroll
         SInt32 imouse_up = 0;
         SInt32 imouse_held = 0;
 #ifndef XENON
@@ -3125,14 +3125,14 @@ void InterfaceManager::Idle()
         Menu*& rDownMenu = (Menu*&)pDragOverTileMenu;
 #ifdef XENON  // the pad picks only with the console or the map cursor up
         if (Interface::IsConsoleVisible() || (MapMenu::IsMapCursorActive() && Interface::IsTopMenuID((Interface::enumMenus)1)))
-#elif defined(TES4_GAMEPAD_UI)  // the mouse picks while it moves; the pad with the map cursor up
+#elif defined(VIBLIVION_SDL)  // the mouse picks while it moves; the pad with the map cursor up
         if (this->bMouseInMotion || (PAD_UI() && MapMenu::IsMapCursorActive() && Interface::IsTopMenuID((Interface::enumMenus)1)))
 #else
         if (this->bMouseInMotion)
 #endif
         {
             Tile* pover_target = PickMenus(false);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             spPickedTile = pover_target;
 #endif
             Menu* pmenu = 0;
@@ -3140,7 +3140,7 @@ void InterfaceManager::Idle()
             {
                 pmenu = pover_target->GetMenu();
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
                 if (this->pMouseOverTarget && !PAD_UI())   // as on the 360 the map's stick cursor keeps its hover, else it drops every other frame
 #else
                 if (this->pMouseOverTarget)
@@ -3149,7 +3149,7 @@ void InterfaceManager::Idle()
                     this->pMouseOverTarget->Set(Tile::eMouseOver, 0.0f);
                     this->pMouseOverTarget->GetMenu()->DoLeave((SInt32)this->pMouseOverTarget->GetFloat(Tile::eID), rOverTile);
                     this->pMouseOverTarget = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     ClearInvalidPickedTile(pover_target, pmenu);
 #endif
                 }
@@ -3164,7 +3164,7 @@ void InterfaceManager::Idle()
                 if (rDownMenu && rDownMenu->xFadeState == Menu::FADE_SHOWN)
                 {
                     rDownMenu->DoDragLeave((SInt32)rDownTile->GetFloat(Tile::eID), rDownTile, rOverTile);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     ClearInvalidPickedTile(pover_target, pmenu);
 #endif
                 }
@@ -3173,7 +3173,7 @@ void InterfaceManager::Idle()
                 if (pmenu && pmenu->xFadeState == Menu::FADE_SHOWN)
                 {
                     rDownMenu->DoDragEnter((SInt32)rDownTile->GetFloat(Tile::eID), rDownTile, rOverTile);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     ClearInvalidPickedTile(pover_target, pmenu);
 #endif
                 }
@@ -3194,7 +3194,7 @@ void InterfaceManager::Idle()
                     rOverTile->Set(Tile::eClicked, 1.0f);
                     rOverTile->Set(Tile::eClicked, 0.0f);
                     rOverMenu->DoClick((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     if (!rOverTile || !spPickedTile)
 #else
                     if (!rOverTile)
@@ -3213,7 +3213,7 @@ void InterfaceManager::Idle()
                 {
                     rOverTile->Set(Tile::eMouseOver, 0.0f);
                     rOverMenu->DoLeave((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     ClearInvalidPickedTile(pover_target, pmenu);
 #endif
                 }
@@ -3443,7 +3443,7 @@ void InterfaceManager::Idle()
                 }
             }
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             spPickedTile = 0;
 #endif
         }
@@ -3460,7 +3460,7 @@ void InterfaceManager::Idle()
         DoGamepadEvent((Interface::enumGamepadButtons)0);
         if (Interface::IsConsoleVisible())
         {
-#elif defined(TES4_GAMEPAD_UI)
+#elif defined(VIBLIVION_SDL)
         GamepadUI::Dispatch(this);   // the pad's presses; the keys still work alongside
         PadKeyboardMenu::Update();   // the on-screen keyboard over an edited field or the console
 #endif
@@ -3507,7 +3507,7 @@ void InterfaceManager::Idle()
             if (!bNoKey)
             {
                 Menu* pover_menu = ((Tile*)Tile::GetMenuByClass(GetEnterStackTop()))->GetMenu();
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                 // OBSE text input: the menu under the input box takes no shortcut keys
                 if (!pover_menu || !(OBSEHooks::MenuKeysDisabled(pover_menu) || pover_menu->DoKey(uiCode)))
 #else
@@ -3693,7 +3693,7 @@ void InterfaceManager::Idle()
         Interface::ShowMenus();
     }
     else if ((
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             (pcontrols->cControlMap[0][UACTN_MENUMODE] != 0xFF
                 && pcontrols->GetMappedActionPerformed(DEVICE_KEYBOARD, pcontrols->cControlMap[0][UACTN_MENUMODE], TF_PRESSED))
             || (pcontrols->cControlMap[1][UACTN_MENUMODE] != 0xFF
@@ -3706,7 +3706,7 @@ void InterfaceManager::Idle()
             || (idiscrete && idiscrete == ilastmenu)) && !pPlayer->GetControlsDisabled()
         && TileIsAcceptingEvents(0) && cMenuMode == 2 && PopFromEnterStack(1, false) >= 0)
     {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (pcontrols->IsPadInUse())
             pcontrols->ClearMenuButton(Interface::eButtonB);
 #endif

@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/AlchemyMenu.cpp).
 #include "Oblivion/AI/PlayerCharacter.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "Oblivion/Interface/InterfaceManager.h"
@@ -877,7 +877,7 @@ void AlchemyMenu::CreatePotion()
     pPlayer->UseSkill(ActorValue::ALCHEMY, SA_POTION_CREATION, 0.0f);
     pPlayer->IncMiscStat(PlayerCharacter::MSL_POTIONS_MADE, 1);
     AlchemyItem* pExistingPotion = pDataHandler->DoesPotionMatch((AlchemyItem*)pNewPotion);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::ItemCreated(OBSEHooks::kCreated_Potion, pExistingPotion ? (TESForm*)pExistingPotion : (TESForm*)(AlchemyItem*)pNewPotion, !pExistingPotion);
 #endif
     if (pExistingPotion)

@@ -483,7 +483,7 @@ void bhkBlendCollisionObject::hktoNiTransform()
         HK2NI(&nit.m_Translate, &hkt.getTranslation());
         if (bhkNiCollisionObject::eSyncMode == bhkNiCollisionObject::SYNC_BOTH)
             SetTransform(nit);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // No step this frame: retail used 1/1 s, leaving the keyframed body nearly still; aim at the next step.
         float finvDelta = (fdelta != 0.0f) ? 1.0f / fdelta
             : (bhkWorld::bFixedStepInterp ? 1.0f / bhkWorld::QFixedStep() : 1.0f);

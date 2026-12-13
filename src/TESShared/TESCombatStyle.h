@@ -260,7 +260,7 @@ struct AdvancedCombatStyleData
 // CLASS TESCombatStyle. Name src: EXE
 class TESCombatStyle : public TESForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

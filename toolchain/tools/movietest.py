@@ -17,7 +17,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(dest, exist_ok=True)
     exe = os.path.join(OUT, 'movietest.exe')
-    cmd = [cl, '/nologo', '/O2', '/MT', '/EHsc', '/std:c++17', '/DTES4_FFMPEG', '/I' + os.path.join(ROOT, 'src'),
+    cmd = [cl, '/nologo', '/O2', '/MT', '/EHsc', '/std:c++17', '/I' + os.path.join(ROOT, 'src'),
            '/I' + os.path.join(FFMPEG, 'include'), '/Fo' + OUT + os.sep, '/Fe' + exe,
            os.path.join(HERE, 'movietest.cpp'), os.path.join(ROOT, 'src', 'Port', 'MovieDecoder.cpp'),
            '/link'] + [os.path.join(FFMPEG, 'lib', l + '.lib') for l in ('avformat', 'avcodec', 'avutil', 'swscale')]

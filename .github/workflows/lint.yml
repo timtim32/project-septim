@@ -1,0 +1,51 @@
+# Runs toolchain/tools/lint.py on the lines a pull request changes.
+# Pushes to main only fill the package cache: a pull request's cache is private to it, main's is shared with all.
+name: Lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      # The .debs apt fetched on this runner image; a new image or package list starts a new cache.
+      - id: debs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/debs
+          key: lint-debs-${{ steps.image.outputs.version }}-${{ hashFiles('.github/workflows/lint.yml') }}
+      # Cached .debs go in apt's own archive, so apt still orders the install and only skips the download.
+      - name: Install clang 18 and the Linux build's packages
+        run: |
+          mkdir -p ~/debs
+          find ~/debs -maxdepth 1 -name '*.deb' -exec sudo cp -t /var/cache/apt/archives {} +
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true \
+            clang-18 clang-format-18 clang-tidy-18 ninja-build pkg-config \
+            libsdl2-dev libopenal-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/debs {} +
+      - if: github.event_name == 'pull_request'
+        run: python3 -I toolchain/tools/get_deps.py
+      - name: Compile commands
+        if: github.event_name == 'pull_request'
+        run: |
+          cmake -G Ninja -B "$RUNNER_TEMP/lint" -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Lint
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          python3 -I toolchain/tools/lint.py --base "origin/$BASE" --compdb "$RUNNER_TEMP/lint" \
+            --clang-format clang-format-18 --clang-tidy clang-tidy-18

@@ -77,7 +77,7 @@ D3DBaseTexturePtr NiDX9TextureManager::PrepareTextureForRendering(NiTexture* pkN
 
     NiDX9Renderer* renderer = static_cast<NiDX9Renderer*>(
         NiRenderer::GetRenderer());
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Lock-free fast path: loaders hold this lock while building textures, stalling the render thread. The
     // renderer data is published last (NiDX9SourceTextureData::Create), so non-null means finished.
     NiDX9TextureData* data = reinterpret_cast<NiDX9TextureData*>(
@@ -111,7 +111,7 @@ D3DBaseTexturePtr NiDX9TextureManager::PrepareTextureForRendering(NiTexture* pkN
     {
         renderer->m_kSourceDataCriticalSection.Unlock();
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 have_data:
 #endif
     *pbNonPow2 = (IsPowerOfTwo(data->GetWidth()) &&

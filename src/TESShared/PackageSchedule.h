@@ -11,7 +11,7 @@
 // CLASS PackageSchedule. Name src: OR PDB
 class PackageSchedule
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

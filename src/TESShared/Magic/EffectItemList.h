@@ -35,7 +35,7 @@ bool HasAnyEffectID(EffectItemList* apList, SInt32 aiCount, ...);
 // CLASS EffectItemList. Name src: EXE
 class EffectItemList : public BSSimpleList<EffectItem*>
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

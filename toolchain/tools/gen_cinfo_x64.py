@@ -62,7 +62,7 @@ def build_probe(classes):
     env = B.load_env()
     unit = next(u for u in B.collect({'BSHavok'}, '') if u.project == 'BSHavok')
     pdbs = {}
-    for arch, defines in (('x86', [d for d in B.EXTRA_DEFINES if d not in ('TES4_X64', 'TES4_PTR64')]),
+    for arch, defines in (('x86', [d for d in B.EXTRA_DEFINES if d != 'VIBLIVION']),
                           ('x64', B.EXTRA_DEFINES)):
         bindir = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', arch)
         obj = os.path.join(OUTDIR, 'probe_%s.obj' % arch)
@@ -202,7 +202,7 @@ def main():
         lines.append('static const DiskField kCinfo_%s[] = {' % name)
         lines += ['    { 0x%X, 0x%X, %d, %s },' % (a, b, s, 'true' if p else 'false') for a, b, s, p in fields]
         lines.append('};')
-        table.append('    { "%s", 0x%X, kCinfo_%s, TES4_DISK_COUNT(kCinfo_%s) },' % (name, c['size'], name, name))
+        table.append('    { "%s", 0x%X, kCinfo_%s, VIBLIVION_DISK_COUNT(kCinfo_%s) },' % (name, c['size'], name, name))
     lines += ['', 'static const bhkCinfoLayout64 kCinfoLayouts64[] = {'] + table + ['};', '']
     open(OUT_INL, 'w', newline='\r\n').write('\n'.join(lines))
     print('wrote %s (%d classes)' % (OUT_INL, len(table)))

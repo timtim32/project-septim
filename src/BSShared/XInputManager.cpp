@@ -1,7 +1,7 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsdevices/xenon/xinputmanager.cpp).
 #include "BSShared/XInputManager.h"
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 #ifndef XENON
 #include "Port/Platform.h"
 #include <stdlib.h>
@@ -386,4 +386,4 @@ void XGamePad::SetButtonState(SInt32 aiButton, UInt32 auiState)
         auiButtonMask[3] &= !(1 << aiButton);
     }
 }
-#endif  // XENON || TES4_GAMEPAD_UI
+#endif  // XENON || VIBLIVION_SDL

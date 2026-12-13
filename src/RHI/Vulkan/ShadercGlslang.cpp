@@ -1,6 +1,6 @@
-// The part of shaderc's C API that ShaderCompiler.cpp calls, on glslang linked statically (TES4_GLSLANG: Switch, which
-// cannot load libraries). No SPIR-V optimiser: the driver's compiler optimises anyway.
-#ifdef TES4_GLSLANG
+// The part of shaderc's C API that ShaderCompiler.cpp calls, on glslang linked statically (VIBLIVION_GLSLANG: Switch,
+// which cannot load libraries). No SPIR-V optimiser: the driver's compiler optimises anyway.
+#ifdef VIBLIVION_GLSLANG
 
 #include "RHI/Vulkan/ShadercGlslang.h"
 

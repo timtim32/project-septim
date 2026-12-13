@@ -111,7 +111,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005DCEF0 XB1.2.1 0x822D5BC8 PC1.2 0x005DCCE0 PC1.1 0x005CE4C0 PC1.0 0x005CE640 XB1.0 ?.
     void UpdateAll();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Fades out the popup of the open stats menu.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82362E50 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

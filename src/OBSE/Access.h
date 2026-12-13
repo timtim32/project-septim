@@ -1,6 +1,6 @@
 #pragma once
 // Members the decomp keeps private that OBSE read by offset. Classes that need it declare
-// `friend struct OBSEAccess;` under TES4_OBSE.
+// `friend struct OBSEAccess;` under VIBLIVION_OBSE.
 
 // Templates, so users need only the classes they touch to be complete.
 #define OBSE_FIELD(Name, Class, Member) template <class C> static auto& Name(C* o) { return o->Member; }

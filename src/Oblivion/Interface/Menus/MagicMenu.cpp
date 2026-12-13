@@ -96,7 +96,7 @@ void MagicMenu::DoDownClick(SInt32 aiID, Tile* apTarget)
     InterfaceManager* pim = InterfaceManager::Instance(false, true);
     SInt32 offset = pim->GetCursorY();
     fScrollOffset = pScrollMarker->GetRealY() - offset;
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     if (PAD_UI() && aiID >= 1001)
         AssignQuickKey(apTarget);
 #endif
@@ -416,7 +416,7 @@ void MagicMenu::DoClick(SInt32 aiID, Tile* apTarget)
 }
 
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x823262F0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void MagicMenu::AssignQuickKey(Tile* apTarget)
@@ -491,7 +491,7 @@ void MagicMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if (!pFocus)
         return;
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (!PAD_UI())   // DoGamepadEvent played it
 #endif
     InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);

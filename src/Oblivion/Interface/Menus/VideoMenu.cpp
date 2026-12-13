@@ -253,7 +253,7 @@
 #include <windows.h>
 #include <xmmintrin.h>
 #include "Oblivion/Misc/Main.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "Port/Platform.h"
 #include "RHI/RHI.h"
 #include "FpsUnlock.h"
@@ -354,7 +354,7 @@ VideoMenu::VideoMenu()
 
 // GLOBAL PC1.2.1 0x00B147F8 XB1.2.1 ? PC1.2 0x00B147F8 PC1.1 0x00AD5228 PC1.0 0x00ABFC38 XB1.0 ?. Name src: OR PDB
 SInt32 VideoMenu::iMsgNum = -1;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 extern SettingT<INISettingCollection> bNativeResolution;   // Renderer.cpp
 // The port's own value words (the game has no string for them).
 static const char* const kacWindowed = "Windowed";
@@ -411,7 +411,7 @@ void VideoMenu::Show()
     }
 }
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 void VideoMenu::HarnessScroll(SInt32 aiRows)
 {
     Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eVideoMenu);
@@ -651,7 +651,7 @@ extern SettingT<GameSettingCollection> sOk;
 // FUNCTION PC1.2.1 0x005DE960 XB1.2.1 ? PC1.2 0x005DE750 PC1.1 0x005D00E0 PC1.0 0x005D0260 XB1.0 ?.
 void VideoMenu::ShowRestartMessage()
 {
-#ifndef TES4_PTR64 // nothing in the port's video menu waits for a restart
+#ifndef VIBLIVION // nothing in the port's video menu waits for a restart
     if (VideoMenu::iMsgNum >= 0 && !(VideoMenu::ucMessageFlags & (1 << VideoMenu::iMsgNum)))
     {
         Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -688,7 +688,7 @@ void VideoMenu::SetResolutionText()
 {
     BSStringT<char> text;
     UInt32* size = &xResolutions.Get(pCurrentRes).uiWidth;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Short enough for the field between the arrows; 0 x 0 is native, the window's own pixels.
     if (size[0])
         text.SPrintF("%dx%d", size[0], size[1]);
@@ -863,7 +863,7 @@ VideoMenu::~VideoMenu()
 {
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 extern SettingT<INISettingCollection> bShowFPS;
 extern SettingT<INISettingCollection> iMaxFPS;
 extern SettingT<INISettingCollection> iSceneScale;
@@ -972,10 +972,6 @@ static SInt32 s_iWindowMode;
 
 static bool PortRowShown(SInt32 aiRow)
 {
-#ifndef TES4_FPS_UNLOCK
-    if (aiRow == ROW_SCALE || aiRow == ROW_ADAPTIVE)
-        return false;
-#endif
 #ifdef __SWITCH__
     return !kaPortRows[aiRow].bDesktopOnly;   // the console's output is the whole screen, synced to it
 #else
@@ -1298,14 +1294,12 @@ void VideoMenu::SetPortRowText()
             if (!iMaxFPS.uValue.u)
                 pText = sOff.uValue.str;
             break;
-#ifdef TES4_FPS_UNLOCK
         case ROW_SCALE:
             snprintf(ac, sizeof(ac), "%d%%", FpsUnlock::ClampSceneScale(iSceneScale.uValue.i));
             break;
         case ROW_ADAPTIVE:
             pText = bAdaptiveResolution.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
             break;
-#endif
         case ROW_FOV:
             snprintf(ac, sizeof(ac), "%.0f", SceneGraph::fDefaultFOV.uValue.f);
             break;
@@ -1434,7 +1428,6 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
     case ROW_FPS:
         iMaxFPS.uValue.u = STEP(kauiFpsSteps, iMaxFPS.uValue.u, bUp);
         break;
-#ifdef TES4_FPS_UNLOCK
     case ROW_SCALE:
     {
         // Live from the next frame; adaptive resolution stays at or below it.
@@ -1447,7 +1440,6 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
     case ROW_ADAPTIVE:
         bAdaptiveResolution.uValue.b = !bAdaptiveResolution.uValue.b;
         break;
-#endif
     case ROW_FOV:
         SceneGraph::fDefaultFOV.uValue.f = (float)STEP(kauiFovSteps, (UInt32)(SceneGraph::fDefaultFOV.uValue.f + 0.5f), bUp);
         break;
@@ -1575,7 +1567,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         break;
     }
 #else
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (aiID > NUM_TILES && DoPortClick(aiID))
         return;
 #endif
@@ -1585,7 +1577,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     case 1:
     {
         UInt32* size = &xResolutions.Get(pCurrentRes).uiWidth;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // Applied live after this frame (Renderer::ApplyDisplaySettings): no restart message.
         Renderer::bFullScreen.uValue.b = s_iWindowMode != 0;
         Renderer::bApplyDisplay = true;
@@ -1593,9 +1585,9 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         if (size[0] != Renderer::iScreenWidth || size[1] != Renderer::iScreenHeight)
             Interface::CreateMessageMenu(sVideoChange.uValue.str, 0, 1, sOk.uValue.str, 0);
 #endif
-#if defined(TES4_PTR64) && defined(__SWITCH__)
+#if defined(VIBLIVION) && defined(__SWITCH__)
         (void)size;   // the size follows the dock state
-#elif defined(TES4_PTR64)
+#elif defined(VIBLIVION)
         // Native follows the window; a size keeps iSize (the window's size when windowed).
         bNativeResolution.uValue.b = !size[0];
         if (size[0])
@@ -1603,7 +1595,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
 #else
         Renderer::SetNewResolution(size[0], size[1]);
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         Renderer::iTexMipMapSkip.uValue.i = eCurrentTextureSize;   // Main::ApplyVideoSettings reloads the textures
 #else
         Renderer::iTexMipMapSkip.uValue.i = g_iTexMipMapSkip = eCurrentTextureSize;
@@ -1692,7 +1684,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
     case 45:
     case 46:
-#ifndef TES4_FPS_UNLOCK // HDR and anti-aliasing together (Renderer::Init)
+#ifndef VIBLIVION // HDR and anti-aliasing together (Renderer::Init)
         if (!this->eCurrentAntiAliasingLevel && Renderer::GetHighDynamicRange())
         {
             bValidate = 0;
@@ -1741,7 +1733,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
             } while (!IsMultiSampleTypeSupported(this->eCurrentAntiAliasingLevel));
         }
         SetAntiAliasingText();
-#ifndef TES4_PTR64 // the port resets the device on Return
+#ifndef VIBLIVION // the port resets the device on Return
         if (VideoMenu::iMsgNum == -1 && !(VideoMenu::ucMessageFlags & 0x10))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -1767,7 +1759,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         Renderer::SetDoCanopyShadowPass(on);
         break;
     case 38:
-#ifndef TES4_FPS_UNLOCK // HDR, bloom and anti-aliasing combine freely
+#ifndef VIBLIVION // HDR, bloom and anti-aliasing combine freely
         if (this->bValidate && !Renderer::GetHighDynamicRange())
         {
             if (this->eCurrentAntiAliasingLevel)
@@ -1801,7 +1793,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
 #endif
         on = !Renderer::GetHighDynamicRange();
         Renderer::bHighDynamicRange.uValue.b = on;
-#ifndef TES4_PTR64 // the port swaps the shaders on Return
+#ifndef VIBLIVION // the port swaps the shaders on Return
         if (VideoMenu::iMsgNum == -1 && this->bValidate && !(VideoMenu::ucMessageFlags & MF_DIST_BUILD))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -1824,7 +1816,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
             }
         } while (this->eCurrentTextureSize >= VideoMenu::TS_NUM_SIZES);
         SetTextureSize();
-#ifndef TES4_PTR64 // the port reloads the textures on Return
+#ifndef VIBLIVION // the port reloads the textures on Return
         if (!(VideoMenu::ucMessageFlags & MF_ONOFF4))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -1874,7 +1866,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     case 30:
         bDisplayLODBuildings.uValue.b = !bDisplayLODBuildings.uValue.b;
         on = bDisplayLODBuildings;
-#ifndef TES4_PTR64 // the port reloads the distant LOD on Return
+#ifndef VIBLIVION // the port reloads the distant LOD on Return
         if (!(VideoMenu::ucMessageFlags & MF_DIST_TREE))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -1885,7 +1877,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     case 31:
         bDisplayLODTrees.uValue.b = !bDisplayLODTrees.uValue.b;
         on = bDisplayLODTrees;
-#ifndef TES4_PTR64 // the port reloads the distant LOD on Return
+#ifndef VIBLIVION // the port reloads the distant LOD on Return
         if (!(VideoMenu::ucMessageFlags & MF_ANTIALIASING))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -1902,7 +1894,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         BSShaderManager::bDynamicWindowReflections = on;
         break;
     case 47:
-#ifndef TES4_FPS_UNLOCK // bloom runs after the HDR tone map
+#ifndef VIBLIVION // bloom runs after the HDR tone map
         if (!Renderer::GetUseBlurShader() && Renderer::GetHighDynamicRange())
         {
             this->bValidate = 0;
@@ -1920,7 +1912,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
 #endif
         on = !Renderer::GetUseBlurShader();
         Renderer::bUseBlurShader.uValue.b = on;
-#ifndef TES4_PTR64 // live on Return
+#ifndef VIBLIVION // live on Return
         if (VideoMenu::iMsgNum == -1 && !(VideoMenu::ucMessageFlags & 0x200))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
@@ -1973,7 +1965,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
             pTiles[0x29]->Set(Tile::eString, sOnButtonText.uValue.str);
         SetOnOffText(pTiles[0x2E], Renderer::GetUseBlurShader());
         VideoRes kRes;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // Native size, vsync on, no frame limit.
         kRes.uiWidth = 0;   // native
         kRes.uiHeight = 0;
@@ -1985,9 +1977,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         iMaxAnisotropy.uValue.i = 0;
         rhi::SetAnisotropy(0);
 #ifndef __SWITCH__ // the Switch keeps its preset's scale and LOD
-#ifdef TES4_FPS_UNLOCK
         iSceneScale.uValue.i = 100;
-#endif
         uGridDistantCount.uValue.u = 25;
         uGridDistantTreeRange.uValue.u = 15;
         iMinGrassSize.uValue.i = 80;
@@ -2190,7 +2180,7 @@ bool VideoMenu::Create()
         delete pOld;
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
     float fDepth = Tile::GetMaximumDepth();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Port rows; a menu of another shape (a mod's) loads as it is, without them.
     Tile* pTile = ReadWithPortRows(pManager->GetMenusRoot());
     if (!pTile)
@@ -2249,7 +2239,7 @@ bool VideoMenu::Create()
         if (!IsMultiSampleTypeSupported(pMenu->eCurrentAntiAliasingLevel))
             pMenu->eCurrentAntiAliasingLevel = (_D3DMULTISAMPLE_TYPE)0;
         pMenu->SetAntiAliasingText();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         s_iWindowMode = Renderer::QFullScreen() ? 1 : 0;
         pMenu->SetPortRowText();
         Main::SnapshotVideoSettings();
@@ -2270,7 +2260,7 @@ bool VideoMenu::Create()
         VideoRes kScreen;
         kScreen.uiWidth = Renderer::iScreenWidth;
         kScreen.uiHeight = Renderer::iScreenHeight;
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
         // Native first in the list, and the choice while it is on.
         VideoRes kNative;
         kNative.uiWidth = 0;
@@ -2285,7 +2275,7 @@ bool VideoMenu::Create()
         }
 #endif
         pMenu->pCurrentRes = pMenu->xResolutions.FindPos(kScreen);
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
         // A size no mode has (a resized window) is listed as it is.
         if (!pMenu->pCurrentRes && kScreen.uiWidth >= 640 && kScreen.uiHeight >= 480)
         {

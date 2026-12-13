@@ -247,7 +247,7 @@ NiD3DPixelShader* NiD3DShaderProgramCreatorAsm::CreatePixelShaderFromBuffer(cons
 // FUNCTION PC1.2.1 0x00782080 XB1.2.1 0x825E6BC0 PC1.2 0x008C3130 PC1.1 0x006E68D0 PC1.0 0x006E6A30 XB1.0 ?.
 bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromFile(const char* pcFileName, void*& pvCode, unsigned int& uiCodeSize, void*& pvConstantData, unsigned int& uiConstantSize)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     pvCode = pvConstantData = 0;
     uiCodeSize = uiConstantSize = 0;
     return false;  // no run-time assembler: shaders come precompiled
@@ -337,7 +337,7 @@ bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromFile(const char* pcFileName
 // FUNCTION PC1.2.1 0x00782250 XB1.2.1 0x825E6DF0 PC1.2 0x008C3300 PC1.1 0x006E6AA0 PC1.0 0x006E6C00 XB1.0 ?.
 bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromBuffer(const void* pvBuffer, unsigned int uiBufferSize, void*& pvCode, unsigned int& uiCodeSize, void*& pvConstantData, unsigned int& uiConstantSize)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     pvCode = pvConstantData = 0;
     uiCodeSize = uiConstantSize = 0;
     return false;  // no run-time assembler: shaders come precompiled

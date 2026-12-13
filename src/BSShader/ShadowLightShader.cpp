@@ -1068,7 +1068,7 @@ bool ShadowLightShader::LoadVertexShaders()
             }
         }
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return true;   // retail falls off the end; callers ignore the result
 #endif
 }

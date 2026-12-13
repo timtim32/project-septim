@@ -27,8 +27,8 @@ $env:PATH = "$VS\Common7\IDE;$VS\VC\bin;$PSDK\Bin;$env:PATH"
 $env:INCLUDE = "$VS\VC\include;$PSDK\Include"
 $env:LIB = "$VS\VC\lib;$PSDK\Lib"
 
-# -FpsUnlock defines TES4_FPS_UNLOCK via the CL env var, which vcbuild can't see: a mode switch forces a rebuild.
-$env:CL = $(if ($FpsUnlock) { "/DTES4_FPS_UNLOCK" } else { "" })
+# -FpsUnlock defines VIBLIVION via the CL env var, which vcbuild can't see: a mode switch forces a rebuild.
+$env:CL = $(if ($FpsUnlock) { "/DVIBLIVION_FPS_UNLOCK" } else { "" })
 $modeFile = Join-Path $Root "build\vs\$Config\.buildmode"
 $mode = $(if ($FpsUnlock) { "fpsunlock" } else { "retail" })
 $lastMode = $(if (Test-Path $modeFile) { (Get-Content $modeFile -Raw).Trim() } else { "retail" })

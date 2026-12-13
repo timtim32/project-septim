@@ -29,7 +29,7 @@ class ScriptLocals;
 // Type location src: OR PDB.
 class ItemChange
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend void PrintActorInfo(Actor* apActor, SInt32 aiLineHeight, SInt32* apY, SInt32* apY2);
@@ -290,7 +290,7 @@ public:
 // CLASS InventoryChanges. Name src: OR PDB
 class InventoryChanges
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

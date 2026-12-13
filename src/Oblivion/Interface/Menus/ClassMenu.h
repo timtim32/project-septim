@@ -16,7 +16,7 @@ class TESClass;
 // CLASS ClassMenu. Name src: EXE
 class ClassMenu : public Menu
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class SkillsMenu;

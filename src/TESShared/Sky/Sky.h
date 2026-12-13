@@ -73,7 +73,7 @@ public:
 // CLASS Sky. Name src: EXE
 class Sky
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class Main;

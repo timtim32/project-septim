@@ -396,7 +396,7 @@ bool TESWaterForm::Load(TESFile* apFile)
             apFile->GetChunkData(&cFlags, 1);
             break;
         case 'MANG':
-#ifdef TES4_PTR64  // three 32-bit form IDs on file
+#ifdef VIBLIVION  // three 32-bit form IDs on file
             {
                 UInt32 auiIDs[3] = { 0, 0, 0 };
                 apFile->GetChunkData(auiIDs, sizeof(auiIDs));

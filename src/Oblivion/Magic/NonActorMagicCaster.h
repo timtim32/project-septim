@@ -14,7 +14,7 @@ class TESObjectREFR;
 // CLASS NonActorMagicCaster. Name src: EXE
 class NonActorMagicCaster : public BSExtraData, public MagicCaster
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class ExtraDataList;

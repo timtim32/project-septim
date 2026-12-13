@@ -26,7 +26,7 @@ struct BIPED_MODEL
 // CLASS TESBipedModelForm. Name src: EXE
 class TESBipedModelForm : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

@@ -1,7 +1,7 @@
 // Pad-driven menus on the PC: the dispatcher from pad buttons to InterfaceManager::DoGamepadEvent.
 #include "Oblivion/Interface/GamepadUI.h"
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"

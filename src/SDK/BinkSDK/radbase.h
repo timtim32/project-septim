@@ -28,7 +28,7 @@
   #define S32 signed int
   #define INTADDR int
   #define UINTADDR unsigned int
-  #ifdef TES4_PTR64 // pointer-sized, as in the 64-bit SDK
+  #ifdef VIBLIVION // pointer-sized, as in the 64-bit SDK
   #define SINTa signed __int64
   #define UINTa unsigned __int64
   #else

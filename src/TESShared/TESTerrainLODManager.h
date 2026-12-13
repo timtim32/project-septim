@@ -24,7 +24,7 @@ class TESTerrainLODManager
     friend class TESTerrainLODQuadRoot;
     friend class TESWaterSystem;
     friend class TESWorldSpace;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     friend class Main;   // grass density resizes the position buffers live
 #endif
 protected:

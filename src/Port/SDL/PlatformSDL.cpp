@@ -1,5 +1,5 @@
 // SDL2 window and event pump (see Port/Platform.h).
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #include <mutex>
 #include "Port/Platform.h"
@@ -485,6 +485,30 @@ namespace port
         SDL_zero(e);
         e.type = SDL_QUIT;
         SDL_PushEvent(&e);
+    }
+
+    char* GetClipboardText()
+    {
+        if (!SDL_HasClipboardText())
+            return 0;
+        char* pText = SDL_GetClipboardText();
+        if (!pText || !*pText)
+        {
+            SDL_free(pText);
+            return 0;
+        }
+        return pText;
+    }
+
+    void FreeClipboardText(char* apText)
+    {
+        if (apText)
+            SDL_free(apText);
+    }
+
+    bool SetClipboardText(const char* apText)
+    {
+        return apText && SDL_SetClipboardText(apText) == 0;
     }
 
     bool HasDisplayMode(UInt32 auiWidth, UInt32 auiHeight, UInt32 auiRefreshRate)

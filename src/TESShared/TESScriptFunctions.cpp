@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESScriptFunctions.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #ifdef XENON
@@ -1235,7 +1235,7 @@ bool Script::DropMeFunction(SCRIPT_FUNCTION_ARGS)
 {
     if (apRefObject && apContainer)
     {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::InvalidateInventoryRefs(apContainer, apRefObject->GetObjectReference());
 #endif
         apContainer->RemoveItem(apRefObject->GetObjectReference(), 0, 1, 0, 1, 0, 0, 0, 1, 0);
@@ -1254,7 +1254,7 @@ bool Script::DropItemFunction(SCRIPT_FUNCTION_ARGS)
     if (!ParseParameters(apParameters, apCompiledParams, auiOffset, apRefObject,
             apContainer, apScript, apScriptLocals, &pItem, &iCount))
         return false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (apRefObject)
         OBSEHooks::InvalidateInventoryRefs(apRefObject, pItem);
 #endif
@@ -2870,7 +2870,7 @@ bool Script::ShowMap(SCRIPT_FUNCTION_ARGS)
     {
         if (!pmarker->GetMapMarkerData()->GetVisible())
             bmarker_added = true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         if (bmarker_added)
             OBSEHooks::MapMarkerAdd(pmarker);
 #endif
@@ -7325,7 +7325,7 @@ bool Script::RemoveMeFunction(SCRIPT_FUNCTION_ARGS)
     {
         if (!apRefObject || !apContainer)
             return true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::InvalidateInventoryRefs(apContainer, apRefObject->GetObjectReference());
 #endif
         Actor* pactor = dynamic_cast<Actor*>(apContainer);
@@ -9304,7 +9304,7 @@ bool Script::RemoveItemFunction(SCRIPT_FUNCTION_ARGS)
     if (!ParseParameters(apParameters, apCompiledParams, auiOffset, apRefObject,
             apContainer, apScript, apScriptLocals, &pItem, &iCount))
         return false;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (apRefObject)
         OBSEHooks::InvalidateInventoryRefs(apRefObject, pItem);
 #endif
@@ -9433,7 +9433,7 @@ bool Script::ModPCSkillFunction(SCRIPT_FUNCTION_ARGS)
     TESSkill* apSkill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, (ActorValue::Index)iActorValueIndex));
     if (!apSkill)
         return true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (iValue)
         OBSEHooks::ScriptedSkillUp(apSkill->GetIndex(), iValue);  // OBSE's OnScriptedSkillUp event
 #endif

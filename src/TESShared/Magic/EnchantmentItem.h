@@ -29,7 +29,7 @@ struct EnchantmentItemData
 // CLASS EnchantmentItem. Name src: EXE
 class EnchantmentItem : public MagicItemForm
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class MagicItemForm; // the Xbox Save byte-swaps the data block in place (PDBs record no friends)

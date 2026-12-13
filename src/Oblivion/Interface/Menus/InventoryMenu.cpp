@@ -220,7 +220,7 @@ void InventoryMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if (apTarget && pFocus)
     {
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (!PAD_UI())   // DoGamepadEvent played it
 #endif
         InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);
@@ -244,7 +244,7 @@ void InventoryMenu::DoEnter(SInt32 aiID, Tile* apTarget)
         this->pFocus->Set(Tile::eY, apTarget->GetRealY() + fOffset);
         this->pFocus->Set(Tile::eVisible, 2.0f);
         this->pLastFocus = (Tile*)apTarget;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         GetMenuTile()->Set(Tile::eUser18, 1.0f);   // the A hint (inv_hint_equip) shows for items only
 #endif
         if (aiID < 0x3E9)
@@ -252,7 +252,7 @@ void InventoryMenu::DoEnter(SInt32 aiID, Tile* apTarget)
         this->iPlayerListPos = (SInt32)apTarget->GetFloat(Tile::eListIndex);
         SInt32 iindex = (SInt32)apTarget->GetFloat(Tile::eUser11);
         ItemChange* pitem = pPlayer->GetInventoryItem(iindex, 0);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (pitem)   // its label: Equip or Unequip, as the Xbox build set it
         {
             InterfaceManager* pim = InterfaceManager::Instance(false, true);

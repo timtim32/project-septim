@@ -171,19 +171,20 @@ void TESWeatherList::LoadWeatherListChunk(TESWeatherList* apWeatherList, TESFile
 {
     if (!apFile || !apWeatherList || !pForm)
         return;
-#ifdef TES4_PTR64  // file entries are 8 bytes: weather ID, chance
+#ifdef VIBLIVION  // file entries are 8 bytes: weather ID, chance
     UInt32 uiCount = apFile->GetChunkSize() / 8;
     if (uiCount <= 0)
         return;
     apWeatherList->FlushList();
     WeatherEntry* tmpArray = new WeatherEntry[uiCount];
     {
-        static const DiskField kFields[] = { TES4_DISK_FIELD(WeatherEntry, pWeather, 0), TES4_DISK_FIELD(WeatherEntry, uiChance, 4) };
+        static const DiskField kFields[] = { VIBLIVION_DISK_FIELD(WeatherEntry, pWeather, 0),
+            VIBLIVION_DISK_FIELD(WeatherEntry, uiChance, 4) };
         UInt8* pdisk = new UInt8[uiCount * 8];
         if (!apFile->GetChunkData(pdisk, uiCount * 8))
             Warning("Error getting TESWeatherList chunk for form ID: %d", pForm->GetFormID());
         for (UInt32 j = 0; j < uiCount; j++)
-            DiskToMem(&tmpArray[j], pdisk + j * 8, 8, kFields, TES4_DISK_COUNT(kFields));
+            DiskToMem(&tmpArray[j], pdisk + j * 8, 8, kFields, VIBLIVION_DISK_COUNT(kFields));
         delete[] pdisk;
     }
 #else

@@ -8,7 +8,7 @@
 // CLASS TESAttackDamageForm. Name src: EXE
 class TESAttackDamageForm : public BaseFormComponent
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
 public:

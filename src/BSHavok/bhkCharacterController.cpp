@@ -1258,7 +1258,7 @@ void bhkCharacterController::SetBSReference(UInt32 aiKey, void* apObject)
     if (pObject && !pObject->HasProperty(aiKey))
     {
         hkWorldObject* pHavok = (hkWorldObject*)pObject->GethkObject();
-#ifdef TES4_PTR64  // the value is read back with getPtr
+#ifdef VIBLIVION  // the value is read back with getPtr
         hkPropertyValue kValue(apObject);
 #else
         hkPropertyValue kValue((int)(uintptr_t)apObject);
@@ -2874,7 +2874,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 HK_TIMER_BEGIN("update character state", HK_NULL);
                 GetCurrentState()->Update(*this);
                 HK_TIMER_END();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                 // Match 60 Hz semi-implicit Euler jump parabola (v0*t + 0.5*g*t^2 + 0.5*g*t*(1/60)) at higher FPS:
                 // pre-shift Integrate(dt) vertical velocity by 0.5*g*(1/60 - dt) and undo after Integrate if unblocked.
                 bool bAirEulerAdjust = false;
@@ -2896,7 +2896,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                 if (phkObject)
                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
                 brunIntegrate = true;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                 if (bStill && GetState() != 2 && bsupported && pp->getManifold().getSize() <= LastManifold.getSize())
 #else
                 if (bStill && GetState() != 2 && pp->getManifold().getSize() <= LastManifold.getSize())
@@ -2918,7 +2918,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
                     hkCharacterProxy_maxCastIterations = bSlowSolve ? 1 : 4;
                     Integrate(rStep);
                     hkCharacterProxy_maxCastIterations = 4;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                     if (bAirEulerAdjust && pp)
                     {
                         hkVector4 vPost = pp->getLinearVelocity();

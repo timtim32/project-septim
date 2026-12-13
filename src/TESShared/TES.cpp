@@ -2675,7 +2675,7 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
     char pmessage[0x104];
     if (GetWorldSpace())
     {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LOADCELL);
 #endif
         TESObjectCELL* pcell = GetWorldSpace()->LoadCell(aiCellX, aiCellY);
@@ -2684,7 +2684,7 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
             pcell = pDataHandler->GetCellFromCellCoord(aiCellX, aiCellY, GetWorldSpace(), 1);
             pcell->SetHasTempData(true);
         }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_CELLDATA);
 #endif
         if (pGridCellA->GetAttached(aiGridX, aiGridY))
@@ -2696,7 +2696,7 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
             sprintf(pmessage, "Loading cell...%s (%i, %i) (%08X)", "", pcell->GetDataX(), pcell->GetDataY(), pcell->GetFormID());
             pGridCellA->Set(aiGridX, aiGridY, pcell);
             pGridCellA->AttachToWorld(pObjRoot, aiGridX, aiGridY);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LOADCELL);
 #endif
             TESObjectLAND* pLand = pcell->GetLand();
@@ -2707,13 +2707,13 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
             if (!pcell->HasWater())
                 pGridCellA->Get(aiGridX, aiGridY)->pWater->Hide();
             pLand->DrawLandBorder(bShowLANDborders);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LAND);
 #endif
             TESPathGrid* pGrid = pcell->GetPathGrid();
             if (pGrid)
                 pGrid->LoadGrid();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             FpsUnlock::SubMark(FpsUnlock::SUB_GRID_PATHGRID);
 #endif
         }
@@ -3372,7 +3372,7 @@ void TES::GridArrayLoad()
     bool bshowLoadingBar = Interface::GetLoadingMenuVisible();
     if (TESTerrainLODManager::IsLandLODEnabled())
         pGridDistantA->UpdateDistant3DForWorld(GetWorldSpace());
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_DISTANT);
 #endif
     pSaveLoadGame->SetDeferInitForms(true);
@@ -3382,7 +3382,7 @@ void TES::GridArrayLoad()
     {
         for (SInt32 y = 0; y < uGridsToLoad.UInt(); y++)
         {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             if (!pGridCellA->GetAttached(x, y))
             {
                 TESObjectCELL* pold = GetWorldSpace() ? pDataHandler->GetCellFromCellCoord(icellX + x, icellY + y, GetWorldSpace(), 0) : 0;
@@ -3406,13 +3406,13 @@ void TES::GridArrayLoad()
             }
         }
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LOADCELL);
 #endif
     if (TESObjectCELL::ExteriorWorld())
         ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingAdds(false);
     pSaveLoadGame->SetDeferInitForms(false);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_HAVOK);
 #endif
     if (pSaveLoadGame->GetInitArrayExists())
@@ -3454,7 +3454,7 @@ void TES::GridArrayLoad()
     }
     if (TESObjectCELL::ExteriorWorld())
         ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingAdds(false);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_ATTACH);
 #endif
     g_spCanopyShadowMaskTexture = 0;
@@ -3464,11 +3464,9 @@ void TES::GridArrayLoad()
 extern SettingT<INISettingCollection> uGridsToLoad;
 extern SettingT<INISettingCollection> bBackgroundCellLoads;
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 static bool s_bQuestUpdateNextFrame;  // a grid step left the quest target update to the next frame
-#endif
 
-#ifdef TES4_FPS_UNLOCK
 // [General] fGridPrefetchSeconds: queue the next grid row this long ahead along the player's motion (0 = off).
 SettingT<INISettingCollection> fGridPrefetchSeconds("fGridPrefetchSeconds:General", 2.0f);
 static NiPoint3 s_kPrefetchLastPos;
@@ -3533,7 +3531,7 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
     listLastLoadedExteriors.RemoveAll();
     if (!pDataHandler)
         return false;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (s_bQuestUpdateNextFrame)
     {
         s_bQuestUpdateNextFrame = false;
@@ -3609,7 +3607,7 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
                 if (ideltax && ideltay)
                     pExteriorCellLoader->QueueCellLoad(pWorldSpace, iqueuex, iRow);
             }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             PrefetchGridRow(apPos, floadDistance, fHalf);
 #endif
         }
@@ -3621,12 +3619,12 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
         ShowLoadingMenu();
         bmenudisplayed = true;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_START);
 #endif
     pIOManager->Pause();
     pExteriorCellLoader->PostProcessFinishedTasks();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_POSTPROCESS);
 #endif
     SInt32 icellx = ix >> 12;
@@ -3691,11 +3689,11 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
             else
                 ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingRemovals(abAllowPartialRemovals);
         }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_DETACH);
 #endif
         ((GridArray*)pGridDistantA)->SetCenter(icellx, icelly);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_DISTANT);
 #endif
         if (!bmenudisplayed && !AllCellsInGridLoaded())
@@ -3713,11 +3711,11 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
             else
                 ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingAdds(abAllowPartialRemovals);
         }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_HAVOK);
 #endif
         CheckForExteriorWater();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_EXTWATER);
         // A normal grid step leaves the quest target paths (A* to the map markers) to the next frame.
         if (!pSaveLoadGame->GetLoading())
@@ -3731,12 +3729,12 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
         if (!pSaveLoadGame->GetLoading())
             pPlayer->CheckForQuestTargetUpdate(pPlayer);
 #endif
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::SubMark(FpsUnlock::SUB_GRID_QUEST);
 #endif
     }
     CleanUpUnusedTextures(false);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_TEXTURES);
 #endif
     MoveWater();
@@ -3745,11 +3743,11 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
     if (!pSaveLoadGame->GetLoading())
         pWaterSystem->UpdateWaterDepth();
     TESWaterListener::RefreshExteriorWaterHeights();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_WATER);
 #endif
     TESTerrainLODManager::UpdateLODTerrain(pPlayer->GetLocationOnReference(), false);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LODTERRAIN);
 #endif
     pIOManager->Resume();
@@ -4141,7 +4139,7 @@ TES::TES(char* apPathname, NiNode* apRoot, NiNode* apLandRoot, Sky* apSky)
 	bhkWorld::fDebrisMaxVelocity = fDebrisMaxVelocity.uValue.f;
 	bhkWorld::fDebrisMinExtent = fDebrisMinExtent.uValue.f;
 	bhkWorld::iUpdateType = iHavokUpdateType.uValue.i;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 	FpsUnlock::ApplyPhysicsSettings();
 #endif
 	bhkWorld::fChaseDeltaMultPerFrame = fChaseDeltaMult.uValue.f;
@@ -4389,7 +4387,7 @@ void TES::CleanupTemporaryParticleCache()
 TES::~TES()
 {
 	pDataHandler->SetClearingData(true);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 	BSTaskThread::StopAll();   // stop IO and clone workers before releasing loaders, bound objects, or forms
 	BackgroundLoaderThread::StopAll();
 #endif
@@ -4408,7 +4406,7 @@ TES::~TES()
 	{
 		pRunScriptOnceRefList->RemoveAll();
 		delete pRunScriptOnceRefList;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 		pRunScriptOnceRefList = 0;   // port fix: the cell unloads below still call RemoveRunScriptOnceRef
 #endif
 	}

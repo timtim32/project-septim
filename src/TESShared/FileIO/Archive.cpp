@@ -283,7 +283,7 @@ ArchiveFile* Archive::GetFileByFileEntry(BSFileEntry* apFileEntry, UInt32 aiBuff
     return result;
 }
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 int LooseFileExists(const char* apPath);  // FileFinder.cpp
 #endif
 
@@ -307,7 +307,7 @@ bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
 #else
             LARGE_INTEGER archiveTime;
             archiveTime.QuadPart = ArchiveFileTime;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             if (LooseFileExists(pfilename) && _stat(pfilename, &stats) != -1 &&
                 stats.st_mtime > archiveTime.QuadPart)
 #else
@@ -646,7 +646,7 @@ bool ArchiveManager::OpenMasterArchives()
     char* pfilename = strtok(pstring, ",");
 #else
     SendInitFlowMessage("Loading master archives");
-#ifdef TES4_MOD_LIMITS
+#ifdef VIBLIVION
     // a list past 255 characters keeps retail's room for plugin archives after it
     char* pstring = static_cast<char*>(
         g_formHeap.AllocateMemory(0x8000 + strlen(ArchiveManager::sMasterArchiveList.uValue.str), 1));
@@ -1566,7 +1566,7 @@ Archive::Archive(char* apArchiveName, UInt32 aiBufferSize, bool abSecondaryArchi
         itime = GetTickCount();
         SendInitFlowMessage("Loading archive %s", apArchiveName);
         pDirectories = new BSDirectoryEntry[Directories()];
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // On disk a directory entry is 16 bytes (hash, file count, 32-bit offset); in memory the offset is a pointer.
         {
             struct DiskDirectoryEntry { BSHash hash; UInt32 iFiles; UInt32 uiOffset; };

@@ -497,7 +497,7 @@ void NiD3DPass::ShutdownPools()
 template <>
 NiTArray<NiPointer<NiD3DTextureStage> >::~NiTArray()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Port fix: the #else body hand-codes the 4-byte new[] cookie; x64 uses 8, so freeing base - 4 corrupts the heap.
     delete[] m_pBase;
 #else

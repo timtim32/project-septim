@@ -248,7 +248,7 @@ template <class Key, class Value> class NiTPointerMap;
 // Type location src: OR PDB.
 class Animation
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class Actor;

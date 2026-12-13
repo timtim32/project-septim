@@ -812,7 +812,7 @@ void CIndexedGeometry::ChangeTexCoord(unsigned char chChangedMapIndex, float* pN
 
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 0x00795630 XB1.2.1 ? PC1.2 0x00936FB0 PC1.1 - PC1.0 - XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::vector<unsigned short, FaceGenAlloc<unsigned short> >::swap(std::vector<unsigned short, FaceGenAlloc<unsigned short> >&);
 #endif
 
@@ -846,7 +846,7 @@ template void std::vector<unsigned short, FaceGenAlloc<unsigned short> >::swap(s
 // FUNCTION PC1.2.1 F0x00790B90 XB1.2.1 ? PC1.2 F0x005573C0 PC1.1 F0x00949AF0 PC1.0 F0x009498B0 XB1.0 ?.
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 0x007A8E20 XB1.2.1 0x826C15D0 PC1.2 0x0094AD10 PC1.1 0x00955C00 PC1.0 0x009559C0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<int>::vector(size_type);
 #endif
 

@@ -1901,13 +1901,13 @@ void ExtraDataList::Load(TESFile* apFile, TESForm* apOwner)
                 pLock = pExtra->pLock;
             UInt32 isize = apFile->GetChunkSize();
             if (isize == 0xC)
-#ifdef TES4_PTR64  // file layout: level, key ID, flags (4 bytes each)
+#ifdef VIBLIVION  // file layout: level, key ID, flags (4 bytes each)
             {
-                static const DiskField kFields[] = { TES4_DISK_FIELD(REFR_LOCK, cBaseLevel, 0),
-                    TES4_DISK_FIELD(REFR_LOCK, pKey, 4), TES4_DISK_FIELD(REFR_LOCK, cFlags, 8) };
+                static const DiskField kFields[] = { VIBLIVION_DISK_FIELD(REFR_LOCK, cBaseLevel, 0),
+                    VIBLIVION_DISK_FIELD(REFR_LOCK, pKey, 4), VIBLIVION_DISK_FIELD(REFR_LOCK, cFlags, 8) };
                 UInt8 aucDisk[0xC];
                 apFile->GetChunkData(aucDisk, isize);
-                DiskToMem(pLock, aucDisk, isize, kFields, TES4_DISK_COUNT(kFields));
+                DiskToMem(pLock, aucDisk, isize, kFields, VIBLIVION_DISK_COUNT(kFields));
             }
 #else
                 apFile->GetChunkData(pLock, isize);
@@ -2120,7 +2120,7 @@ void ExtraDataList::Load(TESFile* apFile, TESForm* apOwner)
                 TESObjectREFR* ref;
                 UInt32 flags;
             } olddata = { 0 };
-#ifdef TES4_PTR64  // file layout: reference ID, flags
+#ifdef VIBLIVION  // file layout: reference ID, flags
             UInt32 auiDisk[2] = { 0, 0 };
             apFile->GetChunkData(auiDisk, 8);
             olddata.ref = (TESObjectREFR*)(uintptr_t)auiDisk[0];
@@ -4205,7 +4205,7 @@ void ExtraDataList::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags, TESObjectREF
                 }
                 if (pSaveLoadGame->GetCurrentVersion() < 0x15)
                 {
-#ifdef TES4_PTR64  // the save holds the 32-bit image, with form IDs
+#ifdef VIBLIVION  // the save holds the 32-bit image, with form IDs
                     OLD_REFR_LOCK::ReadWriteData tempLock;
 #else
                     OLD_REFR_LOCK tempLock;

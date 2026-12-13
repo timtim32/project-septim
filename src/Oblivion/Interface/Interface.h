@@ -415,7 +415,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x0057BD80 XB1.2.1 0x822D8280 PC1.2 0x0057BC80 PC1.1 0x0056F140 PC1.0 0x0056F340 XB1.0 ?.
     static void HideMagicPopupMenu();
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
     // Closes the popups of the open menu pages while the menus are up.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x822D3880 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

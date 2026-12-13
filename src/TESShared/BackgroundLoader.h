@@ -17,7 +17,7 @@ public:
     BackgroundLoaderThread(BackgroundLoader* owner, UInt32 producerInitial,
         UInt32 producerMaximum, UInt32 consumerInitial, UInt32 consumerMaximum);
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 0x0042E220 PC1.0 0x0042E2D0 XB1.0 ?.
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     virtual ~BackgroundLoaderThread();
     // Ends every loader thread between loads and detaches it, so later loads run inline; TES teardown runs it.
     static void StopAll();

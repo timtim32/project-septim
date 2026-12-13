@@ -2,7 +2,7 @@
 #ifndef UNSORTED_CRITICALSECTION_H
 #define UNSORTED_CRITICALSECTION_H
 
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 #define _WIN32_WINNT 0x0400
 #endif
 #include "SDK/BSMemory/MemoryHeap.h"
@@ -25,7 +25,7 @@ public:
     bool TryEnter(const char* apDescription);
     void Leave();
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 public:   // MemoryHeap reads the recursion count; clang does not apply the friend declaration here
 #else
 private:

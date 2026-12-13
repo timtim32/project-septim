@@ -14,7 +14,7 @@ struct hkActionCinfo : public hkSerializableCinfo  // Name src: OR PDB
 {
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     hkActionCinfo() : m_userData(0) {}
-#ifdef TES4_PTR64  // copies hkAction::m_userData, which holds the bhkAction pointer
+#ifdef VIBLIVION  // copies hkAction::m_userData, which holds the bhkAction pointer
     hkUlong m_userData;                 // 00. Name src: OR PDB
 #else
     unsigned int m_userData;            // 00. Name src: OR PDB

@@ -4,7 +4,7 @@
 
 class AudioManager;
 class BSCriticalSection;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "Port/AudioTypes.h"
 #endif
 #ifdef XENON
@@ -84,7 +84,7 @@ class TESGameSoundHandle;
 // CLASS TESGameSound. Name src: OR PDB
 class TESGameSound
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class AudioManager;

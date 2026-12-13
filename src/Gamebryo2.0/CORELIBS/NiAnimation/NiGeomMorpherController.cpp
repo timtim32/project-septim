@@ -37,7 +37,7 @@ NiGeomMorpherController::NiGeomMorpherController(NiMorphData* data)
     m_bIgnoreBaseTarget = false;
     m_bAlwaysUpdate = false;
     m_bBoundCalculated = false;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     m_bMorphCurrent = false;
 #endif
     if (data)
@@ -210,7 +210,7 @@ void NiGeomMorpherController::Update(float fTime)
     if (m_pTarget && m_bNeedPreDisplay)
     {
         GenMorphInterp(m_fScaledTime);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // A controller manager updates its morphs every frame, so a still morph (Bravil's Night Mother statue and its
         // three children) is rebuilt and, as VOLATILE data, repacked into the dynamic buffer every frame. When the
         // weights haven't changed, keep last frame's vertices; and before the renderer first places the data, make it
@@ -297,7 +297,7 @@ void NiGeomMorpherController::GenMorphInterp(float fTime)
         else if (!pkInterp ||
             !pkInterp->Update(m_fScaledTime, m_pTarget, fFrac))
             continue;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         if (GetWeight(i) != fFrac)
             m_bMorphCurrent = false;
 #endif
@@ -368,7 +368,7 @@ void NiGeomMorpherController::OnPreDisplay()
             pkData->CalculateNormals();
             
     m_bNeedPreDisplay = false;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     m_bMorphCurrent = !m_bIgnoreBaseTarget;   // Update: until the weights change
 #endif
 }

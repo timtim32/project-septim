@@ -232,7 +232,7 @@ bool L3Stream::LoadBuffer(char* apPath)
         delete pFile;
         return false;
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Port fix: the bit reader looks up to a few bytes past the last frame; pad with zeros (retail over-reads).
     buffer = (UInt8*)operator new(bufferSize + 64);
     memset(buffer + bufferSize, 0, 64);

@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/InventoryChanges.cpp).
 #include "BSHavok/bhkBlendController.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "BSHavok/bhkCharacterController.h"
@@ -3921,7 +3921,7 @@ bool ItemChange::ShouldDisplayItem(Actor* apActor, bool abBarter, SInt32 aiRandN
         }
         if (apActor->GetActorBase(false)->SellBuysItem(pContainerObj))
             bResult = true;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         if (pPlayer->GetSkillLevel(ActorValue::MERCANTILE) >= 2 && OBSEHooks::SkillPerkEnabled(ActorValue::MERCANTILE, 2))
 #else
         if (pPlayer->GetSkillLevel(ActorValue::MERCANTILE) >= 2)
@@ -4040,7 +4040,7 @@ void ItemChange::SetSoul(SOUL_LEVEL aeSoul)
         ExtraDataList* pExtra = pkFirst->m_item;
         if (!pExtra->GetSoul())
         {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
             OBSEHooks::SoulGemFilled(this, pExtra);
 #endif
             pExtra->SetSoul(aeSoul);
@@ -4051,7 +4051,7 @@ void ItemChange::SetSoul(SOUL_LEVEL aeSoul)
     ExtraDataList* pextra = new ExtraDataList;
     pextra->SetSoul(aeSoul);
     pExtraObjectList->AddHead(pextra);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::SoulGemFilled(this, pextra);
 #endif
 }
@@ -4979,7 +4979,7 @@ float ItemChange::GetValueforMenuCol1(bool abBarter, Actor* apActor, bool abBuy)
                 float fpercent = fRate - pPlayer->ibuypercent * 0.01;
                 fvalue = fpercent * foriginalvalue;
                 fvalue = CeilF(fvalue);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                 if (fvalue < foriginalvalue || (pPlayer->GetSkillLevel((ActorValue::Index)((UInt32)0x1D)) >= 4 && OBSEHooks::SkillPerkEnabled(0x1D, 4)))
 #else
                 if (fvalue < foriginalvalue || pPlayer->GetSkillLevel((ActorValue::Index)((UInt32)0x1D)) >= 4)

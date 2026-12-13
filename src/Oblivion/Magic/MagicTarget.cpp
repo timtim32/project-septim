@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicTarget.cpp).
 #include <float.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include <mbstring.h>
@@ -651,7 +651,7 @@ bool MagicTarget::CheckAddEffect(MagicCaster* apCaster, MagicItem* apSpell, Acti
                 ptargetRefr ? ptargetRefr->GetFullName() : "{NULL}", (double)pactiveEffect->GetMagnitude(), pactiveEffect->GetEffectItem()->GetMagnitude(), (double)pactiveEffect->GetDuration(),
                 pactiveEffect->GetEffectItem()->GetDuration());
         }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::MagicApply(this, apCaster, apSpell);
 #endif
         return true;

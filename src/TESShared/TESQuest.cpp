@@ -45,7 +45,7 @@
 #include "TESShared/TESWorldSpace.h"
 #include <time.h>
 #include "Types.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -222,7 +222,7 @@ void TESQuest::SetCompleted(bool abCompleted)
     if (abCompleted)
     {
         data.ucFlags |= 2;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::QuestComplete(this);  // OBSE's OnQuestComplete event
 #endif
     }

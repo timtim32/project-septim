@@ -120,7 +120,7 @@ private:
     SInt32 m_whileOffset[10];       // 78. Name src: OR PDB
     bool m_bScriptErrorFound;  // A0. Name src: OR PDB
     bool m_bStopObjectScriptExecution;  // A1. Name src: OR PDB
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 public:
     // OBSE flow control (loops, SaveIP/RestoreIP): the runner executing the current line, its if stack, and a
     // delta added to the offset of the next line (OBSE patched the runner's local for this).

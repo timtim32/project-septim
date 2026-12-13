@@ -881,7 +881,7 @@ extern SettingT<GameSettingCollection> sAnimationCanNotEquipWeapon;
 // GLOBAL PC1.2.1 0x00B3B4C0 XB1.2.1 ? PC1.2 0x00B3B4C0 PC1.1 0x00AFC980 PC1.0 0x00AE3380 XB1.0 ?. Name src: OR PDB
 bool QuickKeysMenu::bIsEquippingItem;
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8233B4A0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void QuickKeysMenu::CheckDPad()
@@ -1018,7 +1018,7 @@ bool QuickKeysMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVa
 // refreshes the quick key display.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005C1F70 XB1.2.1 0x8233BB80 PC1.2 0x005C1DF0 PC1.1 0x005B3030 PC1.0 0x005B33F0 XB1.0 ?.
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 #ifdef XENON
 void QuickKeysMenu::CheckQuickKeys()
 #else
@@ -1168,7 +1168,7 @@ void QuickKeysMenu::CheckPadQuickKeys()
 // FUNCTION PC1.2.1 0x005C1F70 XB1.2.1 0x8233BB80 PC1.2 0x005C1DF0 PC1.1 0x005B3030 PC1.0 0x005B33F0 XB1.0 ?.
 void QuickKeysMenu::CheckQuickKeys()
 {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (PAD_UI())
     {
         CheckPadQuickKeys();

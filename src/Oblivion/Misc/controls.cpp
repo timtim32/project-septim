@@ -1,13 +1,13 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/controls.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks_Input.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
 #include "Port/Platform.h"
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/GamepadUI.h"
 #endif
-#if !defined(XENON) && !defined(TES4_SDL)
+#if !defined(XENON) && !defined(VIBLIVION_SDL)
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #endif
@@ -416,7 +416,7 @@ SettingT<INISettingCollection> Controls::bBackgroundKeyboard("bBackground Keyboa
 // DEST PC1.2.1 0x00A16490 XB1.2.1 ? PC1.2 0x00A161B0 PC1.1 0x009EF010 PC1.0 0x009DD9C0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B02C3C XB1.2.1 ? PC1.2 0x00B02C3C PC1.1 0x00AEA9D0 PC1.0 0x00AD50C0 XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> Controls::bBackgroundMouse("bBackground Mouse:Controls", false);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // The console's key as a DirectInput code (41, the key left of 1); for layouts where that key is awkward.
 SettingT<INISettingCollection> iConsoleKey("iConsoleKey:Controls", 0x29);
 #endif
@@ -434,7 +434,7 @@ SettingT<INISettingCollection> Controls::fControlVersion("fVersion:Controls", CO
 
 #include "TESShared/BSTimer.h"
 
-#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(VIBLIVION_SDL)  // DirectInput; the Xbox reads pads through XInput
 // Declarations of code that stayed in its original file.
 BOOL __stdcall InitializeJoystickProperties(LPCDIDEVICEINSTANCEA apInstance, LPVOID apControls);
 #endif
@@ -579,13 +579,13 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[1][6] = 1;
         cControlMap[1][14] = 2;
     }
-#ifdef TES4_GAMEPAD_UI  // controlFlags no longer leads the object (the XInputManager base does)
+#ifdef VIBLIVION_SDL  // controlFlags no longer leads the object (the XInputManager base does)
     if ((scheme == 2 || scheme == 3) && (controlFlags & 1))
 #else
     if ((scheme == 2 || scheme == 3) && (*(UInt8*)this & 1))
 #endif
     {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (port::InputPadIsController(0))
         {
             SetXboxJoystickDefaults();
@@ -628,7 +628,7 @@ void Controls::ClearControlButton(UInt32 scheme, UInt32 button)
     }
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 UInt8 Controls::cPadControlMap[40][2] = {
     {0x13, 0x1E}, {0x14, 0x1E}, {0x17, 0x1E}, {0x16, 0x1E}, {0x11, 0x1E}, {0x0A, 0x1E}, {0x10, 0x1E}, {0x0E, 0x1E},
     {0x0C, 0x1E}, {0x08, 0x1E}, {0x1E, 0x1E}, {0x1E, 0x1E}, {0x1E, 0x1E}, {0x0D, 0x1E}, {0x09, 0x1E}, {0x0B, 0x1E},
@@ -678,7 +678,7 @@ bool Controls::SetControl(USERACTIONS aeAction, SInt32 aiButton)
 }
 #endif
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // GLOBAL PC1.2.1 - XB1.2.1 0x82A6FD74 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
 SettingT<INISettingCollection> fAnalogMaxRunZonePercent("fAnalogMaxRunZonePercent:Controls", 0.95f);
 // GLOBAL PC1.2.1 - XB1.2.1 0x82A6FD7C PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
@@ -695,7 +695,7 @@ SettingT<INISettingCollection> fMaxAnalogRunSpeed("fMaxAnalogRunSpeed:Controls",
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00403520 XB1.2.1 0x8211FA58 PC1.2 0x00403530 PC1.1 0x00403570 PC1.0 0x004034D0 XB1.0 ?.
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 #ifdef XENON
 SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
 #else
@@ -834,18 +834,18 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
     switch (aeAction)
     {
     case UACTN_OPTIONSMENU:
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         if (aeToggleFlags == TF_PRESSED && (GetPadButtonState(6) & 0x10) && !GamepadUI::KeyboardOpen())   // Start, the 360 pause button
             return 1;
 #endif
         return GetKeyboardButton(0x01, 1);
     case UACTN_SYSTEMWINDOW:
-#ifdef TES4_GAMEPAD_UI  // both sticks clicked in: the console
+#ifdef VIBLIVION_SDL  // both sticks clicked in: the console
         if (aeToggleFlags == TF_PRESSED && (GetPadButtonState(8) & 1) && (GetPadButtonState(9) & 1)
             && ((GetPadButtonState(8) | GetPadButtonState(9)) & 0x10))
             return 1;
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         return GetKeyboardButton((UInt8)iConsoleKey.uValue.u, 1);
 #else
         return GetKeyboardButton(0x29, 1);
@@ -858,7 +858,7 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
 }
 #endif
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI) // pad buttons through the fixed map; a held trigger counts as released once it eases off
+#if defined(XENON) || defined(VIBLIVION_SDL) // pad buttons through the fixed map; a held trigger counts as released once it eases off
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211FE50 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 SInt32 Controls::GetPadAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
@@ -949,7 +949,7 @@ SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 // FUNCTION PC1.2.1 0x00403C90 XB1.2.1 - PC1.2 0x00403CA0 PC1.1 0x004030B0 PC1.0 0x00403010 XB1.0 -.
 SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     bool bDown;
     if (!port::InputNextKey(*pKey, bDown))
         return 0;
@@ -957,7 +957,7 @@ SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 #else
     if (!pKeyboardDevice)
         return 0;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (SInt32 iFake = OBSEHooks::InputFakeBufferedKey(pKey))  // MenuTapKey and friends
         return iFake;
 #endif
@@ -1033,7 +1033,7 @@ SInt32 Controls::GetMouseButton(SInt32 buttonNumber, SInt32 toggleFlags)
 // FUNCTION PC1.2.1 0x00403490 XB1.2.1 ? PC1.2 0x004034A0 PC1.1 0x004034F0 PC1.0 0x00403450 XB1.0 ?.
 SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLAGS aeToggleFlags)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (key == 0xFF)
         return 0;
 #endif
@@ -1085,7 +1085,7 @@ SInt32 Controls::GetKeyboardButton(SInt32 buttonNumber, SInt32 toggleFlags)
     return returnFlag;
 }
 
-#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(VIBLIVION_SDL)  // DirectInput; the Xbox reads pads through XInput
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x004035D0 XB1.2.1 - PC1.2 0x004035E0 PC1.1 0x00403620 PC1.0 0x00403580 XB1.0 -.
 BOOL __stdcall EnumJoystickObjectsCallback(LPCDIDEVICEOBJECTINSTANCEA apObject, LPVOID apFlags)
@@ -1182,7 +1182,7 @@ SInt32 Controls::TranslateKeystroke(SInt32 keystrokeValue, SInt32 shiftToggle)
 // FUNCTION PC1.2.1 0x00404010 XB1.2.1 - PC1.2 0x00404020 PC1.1 0x00403D10 PC1.0 0x00403C60 XB1.0 -.
 void Controls::EnableJoysticks(bool abEnable)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     if (abEnable)
     {
         controlFlags |= 1;
@@ -1250,7 +1250,7 @@ bool Controls::SetControl(USERACTIONS aeAction, DEVICE aeDevice, UInt8 ucControl
     return true;
 }
 
-#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(VIBLIVION_SDL)  // DirectInput; the Xbox reads pads through XInput
 // DirectInput EnumDevices callback: opens each joystick or gamepad, up to eight.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00403DD0 XB1.2.1 - PC1.2 0x00403DE0 PC1.1 0x00403B80 PC1.0 0x00403AD0 XB1.0 -.
@@ -1444,7 +1444,7 @@ SInt32 Controls::GetMouseButtonCount()
 // FUNCTION PC1.2.1 0x00403160 XB1.2.1 - PC1.2 0x00403170 PC1.1 0x00403080 PC1.0 0x00402FE0 XB1.0 -.
 void Controls::ClearKeystrokes()
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     port::InputClearKeys();
 #else
     if (pKeyboardDevice)
@@ -1505,13 +1505,13 @@ void Controls::LoadControls()
         }
         pCollection->Close();
     }
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     BindUnboundXboxJoystick();
 #endif
 }
 #endif
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 // The Xbox 360 game's pad layout (its default cPadControlMap) on this joystick's buttons (Port/SDL/InputSDL.cpp):
 // Pad: A activate, B menus, X ready, Y jump, triggers attack/block, bumpers cast/grab. Switch as Skyrim's port: A and B
 // by label, X and Y by position (Y ready, X jump).
@@ -1598,7 +1598,7 @@ void Controls::SaveControls()
     {
         Controls::fControlVersion.uValue.f = CONTROLS_INI_VERSION;
         pCollection->WriteSetting(Controls::fControlVersion);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         pCollection->WriteSetting(fJoystickLookSensitivity);   // the Controls menu's stick look slider
 #endif
         for (SInt32 i = 0; i < 0x1D; ++i)
@@ -1647,7 +1647,7 @@ Controls::Controls(HINSTANCE hInstance)
 // FUNCTION PC1.2.1 0x00404150 XB1.2.1 - PC1.2 0x00404160 PC1.1 0x00403DB0 PC1.0 0x00403D00 XB1.0 -.
 Controls::Controls(HINSTANCE hInstance)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     // No DirectInput devices: the device pointers stay null and controlFlags says what exists.
     joystickCount = 0;
     controlFlags = 0;
@@ -1724,10 +1724,10 @@ Controls::Controls(HINSTANCE hInstance)
     settingAControl = false;
     updated = false;
     ResetControlMap(3);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::InputInit(keyboardState, (_DIMOUSESTATE2*)mouseState, cControlMap, mouseButtonsSwapped != 0);   // same layout
 #endif
-#ifdef TES4_GAMEPAD_UI  // as the XENON constructor; the pads drive the menus once used
+#ifdef VIBLIVION_SDL  // as the XENON constructor; the pads drive the menus once used
     bLeftStickMovement = true;
     uiActivePad = 0;
     fSensitivity = 0.65f;
@@ -1757,7 +1757,7 @@ Controls::Controls(HINSTANCE hInstance)
 // The INI settings. Declared as raw storage: INISettingCollection is abstract in our headers.
 // Version of the INI file's control section.
 
-#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(VIBLIVION_SDL)  // DirectInput; the Xbox reads pads through XInput
 static const GUID kGUID_Key = {0x55728220, 0xD33C, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
 static const GUID kGUID_XAxis = {0xA36D02E0, 0xC9F3, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
 static const GUID kGUID_YAxis = {0xA36D02E1, 0xC9F3, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
@@ -1821,7 +1821,7 @@ extern UInt8 g_aucKeyMapItalian[0x100];
 // GLOBAL PC1.2.1 0x00B02A98 XB1.2.1 ? PC1.2 0x00B02A98 PC1.1 0x00AC4938 PC1.0 0x00AAF3B8 XB1.0 ?. Name src: inferred
 extern UInt8 g_aucKeyMapItalianShift[0x100];
 
-#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(VIBLIVION_SDL)  // DirectInput; the Xbox reads pads through XInput
 // Joystick data format.
 
 // Keyboard data format (c_dfDIKeyboard).
@@ -1917,7 +1917,7 @@ SInt32 Controls::GetHatCount(SInt32 joystickNumber)
 // FUNCTION PC1.2.1 0x004030F0 XB1.2.1 - PC1.2 0x00403100 PC1.1 - PC1.0 - XB1.0 -.
 void Controls::SetJoystickDeadzone(UInt32 joystick, float afPercent)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     port::InputSetPadDeadzone(joystick, afPercent);
 #else
     IDirectInputDevice8A* pDevice = pJoystickDevices[joystick];

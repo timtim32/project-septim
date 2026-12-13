@@ -43,7 +43,7 @@ void TESObjectANIO::InitItem()
         if (pIdleAnim)
         {
             AddCompileIndex(*(UInt32*)&this->pIdleAnim, GetFile(-1));
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             bool bFound = false;
             {
                 TESForm::ScopedAllFormsLock kAllFormsLock;

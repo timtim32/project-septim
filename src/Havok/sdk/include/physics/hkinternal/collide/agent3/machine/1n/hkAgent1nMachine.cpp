@@ -20,7 +20,7 @@
 #include <hkmath/linear/hkVector4Util.h>
 #include <hkcollide/agent/hkProcessCdPoint.h>
 
-#ifdef TES4_PTR64  // agent streams are copied in 16-byte blocks (hkString::memCpy16)
+#ifdef VIBLIVION  // agent streams are copied in 16-byte blocks (hkString::memCpy16)
 static_assert((sizeof(hkAgent1nMachinePaddedEntry) & 15) == 0, "hkAgent1nMachinePaddedEntry must be a multiple of 16 bytes");
 static_assert((sizeof(hkAgent1nMachineTimEntry) & 15) == 0, "hkAgent1nMachineTimEntry must be a multiple of 16 bytes");
 #endif
