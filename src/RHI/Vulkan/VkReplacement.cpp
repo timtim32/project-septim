@@ -47,6 +47,117 @@ struct ReplacementEntry
 
 // Sun shadow receivers, shared by the classes whose sun term takes the cascades (SLS and land.p). Spliced in front
 // of the class source when the backend can bind the cascades (SUN_SHADOWS, and SUN_RECORD for the record).
+// Sky ambient (VkSkyAmbient.cpp, RHI.h SkyAmbientParams): the world normal from the depth and the irradiance SH,
+// times the previous frame's occlusion reprojected (s15). sky_ambient(flat) returns flat unchanged at strength 0 (and
+// outside the world draw), so the receivers stay exact; sky_mark records the pixels that applied the occlusion.
+const char kSkyAmbientPS[] = R"glsl(
+layout(set = 0, binding = 51, std140) uniform SkyAmbient {
+    vec4 sh[9];
+    vec4 rot[3];    // view space -> world: world_i = dot(rot[i].xyz, v)
+    vec4 proj;      // P00, P11, P20, P21
+    vec4 proj2;     // P22, P32, strength (0: the flat ambient), unused
+    vec4 viewport;  // x + 0.5, y + 0.5, width, height
+    vec4 zrange;    // the viewport's MinZ and 1 / (MaxZ - MinZ), mark stride and rows (0: no occlusion)
+    mat4 reproj;    // view space -> the previous frame's clip space
+    vec4 aoView;    // the previous occlusion's world viewport (full pixels)
+    vec4 aoMisc;    // 1 / its far plane, its half width and height
+} sky;
+layout(set = 0, binding = 31) uniform sampler2D sky_ao;   // s15: occlusion (r), linear depth (g), half size
+layout(set = 0, binding = 52, std430) buffer SkyMark { uint sky_marks[]; };
+float sky_z = 0.0;   // view depth when the occlusion was applied (0: not applied)
+float sky_ao_factor = 1.0;
+
+// The previous frame's occlusion at view-space position p: four half-size texels around its reprojection, weighted
+// bilinearly and by depth similarity as the composite does; none similar (disoccluded) or outside: no occlusion.
+float sky_occlusion(vec3 p) {
+    vec4 c = sky.reproj * vec4(p, 1.0);
+    if (c.w <= 0.0)
+        return 1.0;
+    vec2 ndc = c.xy / c.w;
+    vec2 full = sky.aoView.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * sky.aoView.zw;
+    if (any(lessThan(full, sky.aoView.xy)) || any(greaterThanEqual(full, sky.aoView.xy + sky.aoView.zw)))
+        return 1.0;
+    vec2 u = (full - 0.5) * 0.5;
+    ivec2 b = ivec2(floor(u));
+    vec2 f = u - vec2(b);
+    ivec2 lo = ivec2((sky.aoView.xy + 1.0) * 0.5), hi = min(ivec2((sky.aoView.xy + sky.aoView.zw) * 0.5),
+                                                            ivec2(sky.aoMisc.yz)) - 1;
+    float zl = c.w * sky.aoMisc.x, total = 0.0, wsum = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 e = ivec2(i & 1, i >> 1);
+        vec2 v = texelFetch(sky_ao, clamp(b + e, lo, hi), 0).rg;
+        float bw = (e.x != 0 ? f.x : 1.0 - f.x) * (e.y != 0 ? f.y : 1.0 - f.y);
+        float w = bw * max(0.0, 1.0 - abs(v.y - zl) / (0.05 * zl + sky.aoMisc.x));
+        total += v.x * w;
+        wsum += w;
+    }
+    return wsum > 0.05 ? total / wsum : 1.0;
+}
+
+vec3 sky_normal() {
+    vec2 ndc = vec2(2.0 * (gl_FragCoord.x - sky.viewport.x) / sky.viewport.z - 1.0,
+                    1.0 - 2.0 * (gl_FragCoord.y - sky.viewport.y) / sky.viewport.w);
+    float z = sky.proj2.y / ((gl_FragCoord.z - sky.zrange.x) * sky.zrange.y - sky.proj2.x);
+    vec3 p = vec3((ndc.x - sky.proj.z) * z / sky.proj.x, (ndc.y - sky.proj.w) * z / sky.proj.y, z);
+    if (sky.zrange.z > 0.0) {
+        sky_ao_factor = sky_occlusion(p);
+        sky_z = z;
+    }
+    vec3 n = cross(dFdy(p), dFdx(p));
+    float l = dot(n, n);
+    if (!(l > 1e-30))
+        return vec3(0.0, 0.0, 1.0);
+    n *= inversesqrt(l);
+    if (dot(n, p) > 0.0)
+        n = -n;  // toward the camera
+    return vec3(dot(sky.rot[0].xyz, n), dot(sky.rot[1].xyz, n), dot(sky.rot[2].xyz, n));
+}
+
+vec3 sky_F(vec3 n) {
+    return sky.sh[0].rgb * 0.282095 + sky.sh[1].rgb * (0.488603 * n.y) + sky.sh[2].rgb * (0.488603 * n.z)
+         + sky.sh[3].rgb * (0.488603 * n.x) + sky.sh[4].rgb * (1.092548 * n.x * n.y)
+         + sky.sh[5].rgb * (1.092548 * n.y * n.z) + sky.sh[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))
+         + sky.sh[7].rgb * (1.092548 * n.x * n.z) + sky.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+}
+
+vec3 sky_ambient(vec3 flatAmb) {
+    float s = sky.proj2.z;
+    if (!(s > 0.0))
+        return flatAmb;
+    vec3 n = sky_normal();
+    float lum = dot(flatAmb, vec3(0.2126, 0.7152, 0.0722));
+    return max(flatAmb, mix(flatAmb, lum * sky_F(n), s)) * sky_ao_factor;
+}
+
+// The alpha test of the draw (d3d_alpha_test) without the discard.
+bool sky_alpha_pass(float a) {
+    if (d3d_alpha_on == 0)
+        return true;
+    int func = rs.miscI.x;
+    if (func == 8)
+        return true;
+    float av = round(clamp(a, 0.0, 1.0) * 255.0), rv = round(rs.alphaRef.x * 255.0);
+    if (func == 1) return false;
+    if (func == 2) return av < rv;
+    if (func == 3) return av == rv;
+    if (func == 4) return av <= rv;
+    if (func == 5) return av > rv;
+    if (func == 6) return av != rv;
+    return av >= rv;
+}
+
+// After the colour: records that this fragment applied the occlusion (nearest receiver per pixel), unless it is
+// killed or fails the alpha test.
+void sky_mark(float alpha, bool killed) {
+    if (sky_z <= 0.0 || killed || !sky_alpha_pass(alpha))
+        return;
+    ivec2 q = ivec2(gl_FragCoord.xy);
+    uint stride = uint(sky.zrange.z);
+    if (uint(q.x) < stride && float(q.y) < sky.zrange.w)
+        atomicMin(sky_marks[uint(q.y) * stride + uint(q.x)], floatBitsToUint(sky_z));
+}
+)glsl";
+
 const char kSunShadowPS[] = R"glsl(
 #ifdef SUN_SHADOWS
 // Sun shadow cascades (VkSunShadows.cpp): the depth maps in s8..s11 (comparison) and s12 (plain, cascade 0), the
@@ -290,10 +401,14 @@ vec4 repl_main() {
     specular *= shadow;
 #endif
 #endif
+    vec3 ambientBase = AmbientColor.rgb;
+#ifdef SKY_AMBIENT
+    ambientBase = sky_ambient(ambientBase);
+#endif
 #ifdef GLOW
-    vec3 ambient = EmittanceColor.rgb * texture(s4, t0.xy).rgb + AmbientColor.rgb;
+    vec3 ambient = EmittanceColor.rgb * texture(s4, t0.xy).rgb + ambientBase;
 #else
-    vec3 ambient = AmbientColor.rgb;
+    vec3 ambient = ambientBase;
 #endif
 #ifdef POINT_LIGHT
     float atten = clamp(-texture(s5, t4.zw).x + (-texture(s5, t4.xy).x + 1.0), 0.0, 1.0);
@@ -329,6 +444,13 @@ vec4 repl_main() {
     visAll *= clamp(dot(shadow, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
 #endif
     ssh_record(sun, light, visAll, sshKilled);
+#endif
+#ifdef SKY_AMBIENT
+#ifdef FADE_NOISE
+    sky_mark(base.a * AmbientColor.a, d3d_killed);
+#else
+    sky_mark(base.a * AmbientColor.a, false);
+#endif
 #endif
     return vec4(color, base.a * AmbientColor.a);
 }
@@ -375,7 +497,11 @@ vec4 repl_main() {
     vec3 shadow = smask.xxx * (smap.xyz + c0_def.yyy) + c0_def.zzz;
     sun = sun * shadow;
 #endif
-    vec3 light = sun + psc.c[1].xyz;
+    vec3 ambientBase = psc.c[1].xyz;
+#ifdef SKY_AMBIENT
+    ambientBase = sky_ambient(ambientBase);
+#endif
+    vec3 light = sun + ambientBase;
     vec3 albedo = base.xyz * t2.xyz;
     vec3 color = light * albedo;
 #ifdef LANDLO
@@ -397,6 +523,9 @@ vec4 repl_main() {
     visAll *= clamp(dot(shadow, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
 #endif
     ssh_record(sun, light, visAll, false);
+#endif
+#ifdef SKY_AMBIENT
+    sky_mark(alpha, false);
 #endif
     return vec4(color, alpha);
 }
@@ -556,7 +685,13 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     bool bSunShadow = (e->uiClass == kReplaceSLS || pSource == kLandPS) && m_bSunShadowsReady;
     if (bSunShadow)
         kDefines += m_bSunRecord ? "#define SUN_SHADOWS\n#define SUN_RECORD\n" : "#define SUN_SHADOWS\n";
+    // The same shaders take the sky ambient on their flat ambient term.
+    bool bSky = (e->uiClass == kReplaceSLS || pSource == kLandPS) && m_bSkyAmbientReady;
+    if (bSky)
+        kDefines += "#define SKY_AMBIENT\n";
     std::string kHead = kGlsl.substr(0, uiVersionEnd) + kDefines + kGlsl.substr(uiVersionEnd, uiMain - uiVersionEnd);
+    if (bSky)
+        kHead += kSkyAmbientPS;
     if (bSunShadow)
         kHead += kSunShadowPS;
     std::string kEntry = kGlsl.substr(uiEntry);
@@ -571,6 +706,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         r->codeHash = m.codeHash;
         r->replClass = e->uiClass;
         r->sunShadow = bSunShadow;
+        r->skyAmbient = bSky;
         return r;
     };
     char acName[64];

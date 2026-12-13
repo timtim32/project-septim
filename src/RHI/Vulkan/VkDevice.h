@@ -324,6 +324,7 @@ struct ShaderModule
     uint8_t replClass = 0;   // 1-based ReplacementClass, 0 = none
     bool compare = false;    // this is a cmp module: draws push the comparison buffer
     bool sunShadow = false;  // samples the sun shadow cascades (s8..s15 and the SunShadow block, VkSunShadows.cpp)
+    bool skyAmbient = false; // reads the SkyAmbient block (VkSkyAmbient.cpp)
     std::unique_ptr<ShaderModule> repl, cmp;
 };
 
@@ -972,6 +973,30 @@ public:
     std::vector<std::pair<uint64_t, VkPipeline>> m_kDbgPipelines;   // (format << 1 | pyramid) -> pipeline
     bool m_bDbgFailed = false;
     void W_SetFrameParams(const FrameParams& kParams);
+    SkyAmbientParams m_kSkyAmbient = {};
+    bool m_bHaveSkyAmbient = false;
+    bool m_bSkyAmbientReady = false;   // the set layout has the SkyAmbient block (binding 51)
+    bool m_bSkyBlockDirty = true;
+    VkBuffer m_hSkyBlockBuffer = VK_NULL_HANDLE;
+    VkDeviceSize m_uiSkyBlockOffset = 0;
+    uint64_t m_uiSkyBlockSerial = ~0ull;
+    float m_afSkyBlockViewport[6] = {};
+    void PushSkyAmbientBlock(VkCommandBuffer hCmd);
+    void W_SetSkyAmbient(const SkyAmbientParams& kParams);
+    // Occlusion on the ambient term: the mark buffer (binding 52), cleared when the receivers turn on with the
+    // occlusion active; the composite skips the marked pixels in the frame it was cleared in.
+    bool m_bSkyMarkReady = false;      // binding 52 exists
+    GpuBuffer m_kSkyMark;
+    uint32_t m_uiSkyMarkW = 0, m_uiSkyMarkH = 0;  // allocated (W is the stride)
+    uint32_t m_uiSkyMarkRows = 0;      // rows of the target it was cleared for
+    uint64_t m_uiSkyMarkPresent = ~0ull;  // the frame it was cleared in with the occlusion active
+    bool m_bSkyAOActive = false;       // receivers apply the previous occlusion this world draw
+    bool EnsureSkyMark(uint32_t w, uint32_t h);
+    // The last GTAO run (its denoised image m_akGtaoImage[1] is what the next frame's receivers read).
+    uint64_t m_uiGtaoPresent = ~0ull;
+    float m_afGtaoView[4] = {};        // its world viewport (full pixels)
+    float m_fGtaoFar = 0.0f;
+    bool m_bDbgSky = false;   // the debug view's push constant range holds the sky ambient (256 bytes)
     void W_BuildDepthPyramid();
     void W_DrawDebugView(const DebugViewParams& kParams);
     bool EnsurePyramidPass();
@@ -1270,6 +1295,7 @@ public:
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
+    void SetSkyAmbient(const SkyAmbientParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;

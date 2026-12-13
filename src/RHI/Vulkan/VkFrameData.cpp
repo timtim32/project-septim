@@ -61,15 +61,29 @@ static const char kPyrDown[] =
     "    imageStore(uDst, o, vec4(r, 0.0, 0.0));\n"
     "}\n";
 
-// Debug view push constants (96 bytes):
+// Debug view push constants (96 bytes; 256 with SKY):
 //   vp   = back buffer width, height, pyramid mode (1 linear, 2 min, 3 max), level
 //   pyr  = the world viewport in depth-buffer pixels (x, y, w, h) at the build
 //   pyr2 = depth buffer width, height, near / far, flags (1 frame data, 2 sun marker, 4 disc marker)
 //   mark = sun marker x, y, disc marker x, y (back buffer pixels)
 //   col0, col1 = six RGBA8 swatch colours (sky upper, sky lower, horizon, ambient, fog, sun)
+// With SKY (a 256-byte range; flag 8 draws the spheres):
+//   sky  = the flat ambient (rgb) and the sky ambient's strength; col1.z (float bits) the exaggeration, 0 none
+//   sh   = the sky ambient's nine coefficients (SkyAmbientParams.afSH)
 static const char kDbgPS[] =
     "#version 450\n"
+    "#ifdef SKY\n"
+    "layout(push_constant) uniform PC { vec4 vp; vec4 pyr; vec4 pyr2; vec4 mark; uvec4 col0; uvec4 col1;\n"
+    "                                   vec4 sky; vec4 sh[9]; } pc;\n"
+    "vec3 SkyF(vec3 n) {\n"
+    "    return pc.sh[0].rgb * 0.282095 + pc.sh[1].rgb * (0.488603 * n.y) + pc.sh[2].rgb * (0.488603 * n.z)\n"
+    "         + pc.sh[3].rgb * (0.488603 * n.x) + pc.sh[4].rgb * (1.092548 * n.x * n.y)\n"
+    "         + pc.sh[5].rgb * (1.092548 * n.y * n.z) + pc.sh[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))\n"
+    "         + pc.sh[7].rgb * (1.092548 * n.x * n.z) + pc.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));\n"
+    "}\n"
+    "#else\n"
     "layout(push_constant) uniform PC { vec4 vp; vec4 pyr; vec4 pyr2; vec4 mark; uvec4 col0; uvec4 col1; } pc;\n"
+    "#endif\n"
     "layout(set = 0, binding = 0) uniform sampler2D uLinear;\n"
     "layout(set = 0, binding = 1) uniform sampler2D uMinMax;\n"
     "layout(location = 0) out vec4 outColor;\n"
@@ -100,6 +114,28 @@ static const char kDbgPS[] =
     "        if ((flags & 2u) != 0u) res = mix(res, vec4(1.0, 0.85, 0.1, 1.0), Ring(p, pc.mark.xy, s * 0.7));\n"
     "        if ((flags & 4u) != 0u) res = mix(res, vec4(0.1, 0.9, 1.0, 1.0), Ring(p, pc.mark.zw, s * 1.1));\n"
     "    }\n"
+    "#ifdef SKY\n"
+    // Two spheres under the swatches seen from the south (screen x = east, up = z): flat ambient, sky ambient.
+    "    if ((flags & 8u) != 0u) {\n"
+    "        float s = max(24.0, floor(pc.vp.y / 28.0)), r = s * 2.0;\n"
+    "        vec3 flatAmb = pc.sky.rgb;\n"
+    "        float lum = dot(flatAmb, vec3(0.2126, 0.7152, 0.0722)), expo = 0.5 / max(lum, 1e-3);\n"
+    "        float exag = uintBitsToFloat(pc.col1.z);\n"
+    "        for (int k = 0; k < 2; k++) {\n"
+    "            vec2 c = vec2(pc.vp.x - s * 0.5 - r - (k == 0 ? 2.0 * r + s * 0.5 : 0.0), s * 2.0 + r);\n"
+    "            vec2 d = (p - c) / r;\n"
+    "            float q = dot(d, d);\n"
+    "            if (q < 1.0) {\n"
+    "                vec3 n = vec3(d.x, -sqrt(1.0 - q), -d.y);\n"
+    "                vec3 a = flatAmb;\n"
+    // Exaggerated (exag > 0): strength 1, no floor, the difference to the flat ambient times exag.
+    "                if (k == 1) a = exag > 0.0 ? max(flatAmb + (lum * SkyF(n) - flatAmb) * exag, 0.0)\n"
+    "                                           : max(flatAmb, mix(flatAmb, lum * SkyF(n), pc.sky.w));\n"
+    "                res = vec4(a * expo, 1.0);\n"
+    "            }\n"
+    "        }\n"
+    "    }\n"
+    "#endif\n"
     "    if (res.a <= 0.0) discard;\n"
     "    outColor = res;\n"
     "}\n";
@@ -495,7 +531,8 @@ VkPipeline VulkanDevice::DebugViewPipeline(VkFormat eFormat, bool bPyramid)
     }
     if (!m_hDbgPipeLayout)
     {
-        VkPushConstantRange kRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 24 * sizeof(float)};
+        m_bDbgSky = m_kProps.limits.maxPushConstantsSize >= 64 * sizeof(float);
+        VkPushConstantRange kRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, (m_bDbgSky ? 64u : 24u) * (uint32_t)sizeof(float)};
         VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         kLayout.setLayoutCount = 1;
         kLayout.pSetLayouts = &m_hDbgSetLayout;
@@ -523,6 +560,8 @@ VkPipeline VulkanDevice::DebugViewPipeline(VkFormat eFormat, bool bPyramid)
         std::string kSrc = kDbgPS;
         if (bPyramid)
             kSrc.insert(kSrc.find('\n') + 1, "#define PYRAMID 1\n");
+        if (m_bDbgSky)
+            kSrc.insert(kSrc.find('\n') + 1, "#define SKY 1\n");
         ShaderModule kMod;
         if (!CompileModule(kSrc, true, bPyramid ? "debug_view_pyramid_ps" : "debug_view_ps", kMod, false))
             return VK_NULL_HANDLE;
@@ -596,9 +635,11 @@ void VulkanDevice::W_DrawDebugView(const DebugViewParams& k)
     }
     bool bPyramid = k.iPyramid > 0 && m_uiPyrBuiltPresent == m_uiPresents && m_kPyrMinMax.image;
     bool bFrame = k.bFrameData && m_bHaveFrameParams;
+    // The layout (and m_bDbgSky) exists once a debug view pipeline was made; before that, try.
+    bool bSky = k.iSkyAmbient > 0 && m_bHaveSkyAmbient && m_bHaveFrameParams && (m_bDbgSky || !m_hDbgPipeLayout);
     if (k.iPyramid > 0 && !bPyramid && g_pDepthPyramidStatus[0] == 'r')
         g_pDepthPyramidStatus = "debug view: not built this frame";
-    if (!bPyramid && !bFrame)
+    if (!bPyramid && !bFrame && !bSky)
         return;
     EndRendering();
     VkCommandBuffer hCmd = MainCmd();
@@ -615,8 +656,8 @@ void VulkanDevice::W_DrawDebugView(const DebugViewParams& k)
     uint32_t w = kBack.width, h = kBack.height;
     union
     {
-        float f[24];
-        uint32_t u[24];
+        float f[64];
+        uint32_t u[64];
     } pc = {};
     pc.f[0] = (float)w;
     pc.f[1] = (float)h;
@@ -651,6 +692,14 @@ void VulkanDevice::W_DrawDebugView(const DebugViewParams& k)
         const float* apCol[6] = {f.afSkyUpper, f.afSkyLower, f.afHorizon, f.afAmbient, f.afFog, f.afSunColor};
         for (int i = 0; i < 6; i++)
             pc.u[16 + i] = PackColor(apCol[i]);
+    }
+    if (bSky && m_bDbgSky)
+    {
+        uiFlags |= 8;
+        memcpy(&pc.f[24], m_kFrameParams.afAmbient, 3 * sizeof(float));
+        pc.f[27] = m_kSkyAmbient.fStrength;
+        pc.f[22] = k.iSkyAmbient == 2 ? 4.0f : 0.0f;   // exaggeration (col1.z)
+        memcpy(&pc.f[28], m_kSkyAmbient.afSH, sizeof(m_kSkyAmbient.afSH));
     }
     pc.f[11] = (float)uiFlags;
 
@@ -688,7 +737,8 @@ void VulkanDevice::W_DrawDebugView(const DebugViewParams& k)
         m_kPyrLinear.lastUse = m_kPyrLinear.lastMainUse = m_uiSerial;
         m_kPyrMinMax.lastUse = m_kPyrMinMax.lastMainUse = m_uiSerial;
     }
-    vkCmdPushConstants(hCmd, m_hDbgPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+    vkCmdPushConstants(hCmd, m_hDbgPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       (m_bDbgSky ? 64u : 24u) * (uint32_t)sizeof(float), &pc);
     vkCmdDraw(hCmd, 3, 1, 0, 0);
     vkCmdEndRendering(hCmd);
     kBack.lastUse = kBack.lastMainUse = m_uiSerial;

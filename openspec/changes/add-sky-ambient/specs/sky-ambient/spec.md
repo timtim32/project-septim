@@ -28,11 +28,15 @@ Ambient light SHALL never be darker than the weather's original flat ambient bef
 - **THEN** shadowed areas are at least as bright as in the original game
 
 ### Requirement: Occlusion on ambient only
-On surfaces drawn by the replacement shaders, ambient occlusion SHALL darken only the ambient light, not sunlight, point lights, specular or glow; other surfaces SHALL keep the original occlusion behaviour.
+While the sun shadows are drawn, on surfaces drawn by the replacement shaders, ambient occlusion SHALL darken only the ambient light, not sunlight, point lights, specular or glow; other surfaces SHALL keep the original occlusion behaviour. Without the sun shadows (off, night, interiors) the occlusion SHALL darken all of the light as before, so objects in sunlight stay grounded.
 
 #### Scenario: Sunlit corner
 - **WHEN** the sun shines straight into a wall corner
-- **THEN** the sunlit corner is not darkened by occlusion, while the shaded corner is
+- **THEN** with the sun shadows drawn the sunlit corner is not darkened by occlusion, while the shaded corner is
+
+#### Scenario: Sun shadows off
+- **WHEN** the sun shadows are off and the sky ambient is on
+- **THEN** ambient occlusion darkens rock bases in sunlight as much as with the sky ambient at strength 0
 
 ### Requirement: Interiors
 In interiors the ambient SHALL be based on the cell's lighting colour with at most a mild up/down variation.
