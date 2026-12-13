@@ -20,12 +20,16 @@ The ambient colours SHALL come from the current weather's sky, sun and fog colou
 - **WHEN** the weather changes from clear to a storm
 - **THEN** the ambient light turns to the storm's grey tones over the transition
 
-### Requirement: Original as the floor
-Ambient light SHALL never be darker than the weather's original flat ambient before ambient occlusion, and strength 0 SHALL render the original image.
+### Requirement: Floor and contrast
+With contrast 0, ambient light SHALL never be darker than the weather's original flat ambient before ambient occlusion. A contrast setting SHALL let faces turned away from the sky go darker than the flat ambient, down to at most half of it at full contrast, and SHALL strengthen the variation by direction. Strength 0 SHALL render the original image at any contrast.
 
-#### Scenario: Night
-- **WHEN** it is midnight in clear weather
+#### Scenario: Night at contrast 0
+- **WHEN** it is midnight in clear weather and the contrast is 0
 - **THEN** shadowed areas are at least as bright as in the original game
+
+#### Scenario: Contrast on
+- **WHEN** the contrast is above 0 under a clear noon sky
+- **THEN** the undersides of rocks and eaves are darker than with the flat ambient, and upward faces brighter
 
 ### Requirement: Occlusion on ambient only
 While the sun shadows are drawn, on surfaces drawn by the replacement shaders, ambient occlusion SHALL darken only the ambient light, not sunlight, point lights, specular or glow; other surfaces SHALL keep the original occlusion behaviour. Without the sun shadows (off, night, interiors) the occlusion SHALL darken all of the light as before, so objects in sunlight stay grounded.

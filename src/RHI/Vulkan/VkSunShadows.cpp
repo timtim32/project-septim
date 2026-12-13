@@ -102,35 +102,6 @@ void VulkanDevice::DestroySunShadows()
         vmaDestroyImage(m_hAllocator, m_kSunDummy.image, m_kSunDummy.alloc);
     m_kSunDummy = GpuImage();
     m_bSunShadowsReady = false;
-    if (m_kSunRecord.buffer)
-        DestroyBuffer(m_kSunRecord);
-    m_kSunRecord = GpuBuffer();
-    m_uiSunRecordW = m_uiSunRecordH = 0;
-}
-
-bool VulkanDevice::EnsureSunRecord(uint32_t w, uint32_t h)
-{
-    if (m_kSunRecord.buffer && m_uiSunRecordW >= w && m_uiSunRecordH >= h)
-        return true;
-    if (m_kSunRecord.buffer)
-    {
-        GpuBuffer kOld = m_kSunRecord;
-        Defer([this, kOld]() mutable { DestroyBuffer(kOld); });
-        m_kSunRecord = GpuBuffer();
-    }
-    w = std::max(w, 1u);
-    h = std::max(h, 1u);
-    if (!CreateBuffer((VkDeviceSize)w * h * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                      false, m_kSunRecord))
-    {
-        m_kSunRecord = GpuBuffer();
-        m_uiSunRecordW = m_uiSunRecordH = 0;
-        return false;
-    }
-    NameObject(VK_OBJECT_TYPE_BUFFER, (uint64_t)m_kSunRecord.buffer, "sun shadow record");
-    m_uiSunRecordW = w;
-    m_uiSunRecordH = h;
-    return true;
 }
 
 void VulkanDevice::W_SetSunShadows(const SunShadowParams& kParams)
@@ -162,33 +133,22 @@ void VulkanDevice::W_SetSunShadows(const SunShadowParams& kParams)
             }
         }
         m_apSunDepth[i] = s;
+        VkSurfaceObj* pNew = s ? static_cast<VkSurfaceObj*>(kParams.apDepth[i]) : nullptr;
+        if (pNew != m_apSunDepthRef[i])
+        {
+            if (pNew)
+                pNew->AddRef();
+            if (m_apSunDepthRef[i])
+                m_apSunDepthRef[i]->Release();
+            m_apSunDepthRef[i] = pNew;
+        }
     }
     m_bSunBlockDirty = true;
-    // The record: cleared once per frame when the receivers turn on for the world draw.
+    // The record: the receiver tag, active once per frame when the receivers turn on for the world draw.
     if (m_bSunRecord && m_kSunShadow.iCascades > 0 && m_apRT[0] && m_uiSunRecordPresent != m_uiPresents)
     {
-        uint32_t w = m_apRT[0]->Width(), h = m_apRT[0]->Height();
-        if (EnsureSunRecord(w, h))
-        {
-            EndRendering();
-            VkCommandBuffer hCmd = MainCmd();
-            VkMemoryBarrier2 kBar = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-            kBar.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-            kBar.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-            kBar.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-            kBar.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            VkDependencyInfo kDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-            kDep.memoryBarrierCount = 1;
-            kDep.pMemoryBarriers = &kBar;
-            vkCmdPipelineBarrier2(hCmd, &kDep);
-            vkCmdFillBuffer(hCmd, m_kSunRecord.buffer, 0, (VkDeviceSize)m_uiSunRecordW * h * 4, 0xFFFFFFFFu);
-            kBar.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-            kBar.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            kBar.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-            kBar.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-            vkCmdPipelineBarrier2(hCmd, &kDep);
+        if (ActivateRecvTag())
             m_uiSunRecordPresent = m_uiPresents;
-        }
     }
 }
 
@@ -265,7 +225,7 @@ void VulkanDevice::PushSunShadowBlock(VkCommandBuffer hCmd)
         b.aiMisc[0] = (p.fP00 != 0.0f && p.fP32 != 0.0f && v.Width && v.Height) ? p.iCascades : 0;
         b.aiMisc[1] = p.iPcss;
         b.aiMisc[2] = p.iDebug;
-        b.aiMisc[3] = m_kSunRecord.buffer && m_uiSunRecordPresent == m_uiPresents ? (int32_t)m_uiSunRecordW : 0;
+        b.aiMisc[3] = m_bSunRecord && m_uiSunRecordPresent == m_uiPresents ? (int32_t)m_kRecvTag.width : 0;
         memcpy(pMapped, &b, sizeof(b));
         memcpy(m_afSunBlockViewport, afView, sizeof(afView));
         m_uiSunBlockSerial = m_uiPresents;
@@ -274,30 +234,23 @@ void VulkanDevice::PushSunShadowBlock(VkCommandBuffer hCmd)
     if (!m_hSunBlockBuffer)
         return;
     VkDescriptorBufferInfo kBuf = {m_hSunBlockBuffer, m_uiSunBlockOffset, sizeof(SunShadowBlock)};
-    VkWriteDescriptorSet aw[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-    aw[0].dstBinding = kBindingSunShadow;
-    aw[0].descriptorCount = 1;
-    aw[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    aw[0].pBufferInfo = &kBuf;
-    uint32_t n = 1;
-    VkDescriptorBufferInfo kRec = {m_kSunRecord.buffer, 0, VK_WHOLE_SIZE};
-    if (m_bSunRecord && (m_kSunRecord.buffer || EnsureSunRecord(1, 1)))
-    {
-        kRec.buffer = m_kSunRecord.buffer;
-        aw[1].dstBinding = kBindingSunRecord;
-        aw[1].descriptorCount = 1;
-        aw[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        aw[1].pBufferInfo = &kRec;
-        n = 2;
-    }
-    vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, n, aw);
+    VkWriteDescriptorSet kWrite = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    kWrite.dstBinding = kBindingSunShadow;
+    kWrite.descriptorCount = 1;
+    kWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    kWrite.pBufferInfo = &kBuf;
+    vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, 1, &kWrite);
     m_uiSunDraws++;
 }
 
 void VulkanDevice::SetSunShadows(const SunShadowParams& kParams)
 {
     SunShadowParams k = kParams;
-    Emit([this, k]() { W_SetSunShadows(k); });
+    // The surfaces stay alive until the worker takes its own references (W_SetSunShadows).
+    CsRef<Surface> r0(k.apDepth[0]), r1(k.apDepth[1]), r2(k.apDepth[2]), r3(k.apDepth[3]);
+    Emit([this, k, r0 = std::move(r0), r1 = std::move(r1), r2 = std::move(r2), r3 = std::move(r3)]() {
+        W_SetSunShadows(k);
+    });
 }
 
 }  // namespace vk

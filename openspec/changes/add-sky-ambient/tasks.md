@@ -13,4 +13,5 @@
 ## 3. Finish
 
 - [x] 3.1 Add strength, ground bounce and the debug view to the ini, overlay and Video menu; document them in README.md
+- [x] 3.3 Add a contrast setting that lowers the floor (down to half the flat ambient) and strengthens the variation by direction; ini, overlay, Video menu and README; verify strength 0 still equals the original image
 - [ ] 3.2 Final check on the ultrawide window together with sun shadows: City Isle dawn, noon, dusk, night, rain, an Oblivion plane, Vilverin

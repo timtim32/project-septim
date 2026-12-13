@@ -278,7 +278,7 @@ static const char kCsComposite[] =
     // The sun shadow receivers' record (VkSunShadows.cpp): on their pixels the term takes only the sun the cascades
     // left (the darker of the two wins, so a contact shadow inside a cascade shadow adds nothing) and the light's
     // exact sun share replaces the estimate.
-    "layout(set = 0, binding = 3, std430) readonly buffer SunRecord { uint rec[]; };\n"
+    "layout(set = 0, binding = 3) uniform usampler2D uRec;\n"   // the receiver tag (g: the sun record)
     "float ViewZ(float d) { return pc.proj.y / (d - pc.proj.x); }\n"
     "vec3 ViewPos(ivec2 p) {\n"
     "    float z = ViewZ(texelFetch(uDepth, p, 0).r);\n"
@@ -311,9 +311,8 @@ static const char kCsComposite[] =
     "            float facing = smoothstep(0.1, 0.35, dot(N, pc.sun.xyz));\n"
     "            m = 1.0 - pc.prm.w * facing * (1.0 - s);\n"
     "            uint stride = floatBitsToUint(pc.proj.w);\n"
-    "            uint idx = uint(p.y) * stride + uint(p.x);\n"
     "            if (stride > 0u) {\n"
-    "                uint r = rec[idx];\n"
+    "                uint r = texelFetch(uRec, p, 0).g;\n"
     "                float zr = unpackHalf2x16(r >> 16).x;\n"
     "                if (r != 0xFFFFFFFFu && abs(zr - z0) <= 0.004 * z0) {\n"
     "                    float vis = float((r >> 8) & 255u) / 255.0, share = float(r & 255u) / 255.0;\n"
@@ -361,7 +360,7 @@ bool VulkanDevice::EnsureContactShadowPass()
             {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
             {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0},
             {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
-            {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
+            {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},
         };
         VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
@@ -546,13 +545,12 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
     kPC.afProj[0] = f.afProj[10];
     kPC.afProj[1] = f.afProj[14];
     // The sun shadow receivers' record, when they wrote it this frame and it covers the target.
-    bool bRecord = m_bSunRecord && m_kSunRecord.buffer && m_uiSunRecordPresent == m_uiPresents &&
-                   m_uiSunRecordW >= w && m_uiSunRecordH >= h && !k.bDebug;
-    uint32_t uiStride = bRecord ? m_uiSunRecordW : 0;
+    bool bRecord = m_bSunRecord && m_kRecvTag.image && m_uiSunRecordPresent == m_uiPresents &&
+                   m_kRecvTag.width >= w && m_kRecvTag.height >= h && !k.bDebug;
+    uint32_t uiStride = bRecord ? m_kRecvTag.width : 0;
     kPC.afProj[2] = k.fSetting;
     memcpy(&kPC.afProj[3], &uiStride, sizeof(uiStride));
-    if (!m_kSunRecord.buffer && m_bSunRecord)
-        EnsureSunRecord(1, 1);
+    bool bTag = RecvTagReadable(hCmd);   // binding 3 holds the tag (1x1 before any receiver used it)
     // ndc = ((p - v.xy) / v.zw * 2 - 1) with y flipped; view = (ndc - P2x) / Pxx, per unit depth
     kPC.afView[0] = 2.0f / ((float)iVW * P00);
     kPC.afView[1] = -2.0f / ((float)iVH * P11);
@@ -617,15 +615,15 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
             wr.pImageInfo = &akImg[b];
         }
         uint32_t n = 2;
-        VkDescriptorBufferInfo kRec = {m_kSunRecord.buffer, 0, VK_WHOLE_SIZE};
-        if (!bCompute && m_kSunRecord.buffer)
+        VkDescriptorImageInfo kRec = {m_hCsSampler, m_kRecvTag.sampledView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        if (!bCompute && bTag)
         {
             VkWriteDescriptorSet& wr = akWrites[n++];
             wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             wr.dstBinding = 3;
             wr.descriptorCount = 1;
-            wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            wr.pBufferInfo = &kRec;
+            wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            wr.pImageInfo = &kRec;
         }
         vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hCsPipeLayout, 0, n, akWrites);
     };

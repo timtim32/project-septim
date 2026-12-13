@@ -77,6 +77,16 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         for (uint32_t i = kPool.queryCount; i-- > 0;)
             m_kFreeQuerySlots.push_back(i);
     }
+    // The receiver tag (VkDevice.h m_kRecvTag): an R32G32_UINT attachment the composites sample, with independent
+    // blend (its write mask differs from the colour's).
+    {
+        VkFormatProperties kProps = {};
+        vkGetPhysicalDeviceFormatProperties(m_hPhysical, VK_FORMAT_R32G32_UINT, &kProps);
+        m_bRecvTagReady = m_bIndependentBlend && (kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
+                          (kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+        if (!m_bRecvTagReady)
+            Log("Vulkan: receiver tag unavailable: no sky occlusion on the ambient, no sun record");
+    }
     std::vector<VkDescriptorSetLayoutBinding> kBindings;
     for (uint32_t i = 0; i < kNumPSSamplers; i++)
         kBindings.push_back({kBindingPSSampler0 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
@@ -88,11 +98,9 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     if (kBindings.size() + 1 <= m_uiMaxPushDescriptors && InitSunShadows())
     {
         kBindings.push_back({kBindingSunShadow, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
-        // The receivers' per pixel record, which the contact shadows read (fragment atomics).
-        m_bSunRecord = m_bFragmentAtomics && kBindings.size() + 1 <= m_uiMaxPushDescriptors;
-        if (m_bSunRecord)
-            kBindings.push_back({kBindingSunRecord, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
-        else
+        // The receivers' per pixel record, which the contact shadows read (the receiver tag's g).
+        m_bSunRecord = m_bRecvTagReady;
+        if (!m_bSunRecord)
             Log("Vulkan: sun shadow record unavailable: contact shadows stay unaware of the cascades");
     }
     else
@@ -100,16 +108,14 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         DestroySunShadows();
         Log("Vulkan: sun shadow receivers unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
     }
-    // Sky ambient receivers: the SkyAmbient block, and the mark buffer for occlusion on their ambient term.
+    // Sky ambient receivers: the SkyAmbient block; the receiver tag for occlusion on their ambient term.
     m_bSkyAmbientReady = kBindings.size() + 1 <= m_uiMaxPushDescriptors;
     if (m_bSkyAmbientReady)
         kBindings.push_back({kBindingSkyAmbient, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
     else
         Log("Vulkan: sky ambient unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
-    m_bSkyMarkReady = m_bSkyAmbientReady && m_bFragmentAtomics && kBindings.size() + 1 <= m_uiMaxPushDescriptors;
-    if (m_bSkyMarkReady)
-        kBindings.push_back({kBindingSkyMark, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
-    else if (m_bSkyAmbientReady)
+    m_bSkyMarkReady = m_bSkyAmbientReady && m_bRecvTagReady;
+    if (!m_bSkyMarkReady && m_bSkyAmbientReady)
         Log("Vulkan: occlusion on the sky ambient unavailable: the whole image keeps the occlusion multiply");
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
@@ -453,8 +459,10 @@ void VulkanDevice::DestroyDrawResources()
     DestroyAOPass();
     DestroyContactShadowPass();
     DestroyHeightFogPass();
+    DestroyVolumetricPass();
     DestroyReplacements();
     DestroySunShadows();
+    DestroyImage(m_kRecvTag);
     DestroyFrameDataPass();
     DestroyOverlayPass();
     DestroyPostPass();
@@ -908,9 +916,9 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     {
         // The previous frame's occlusion (GENERAL since its run); before any run, the 2D dummy (the block says off).
         GpuImage& ao = m_akGtaoImage[1];
-        if (ao.image && ao.sampledView && ao.layout == VK_IMAGE_LAYOUT_GENERAL && m_hDbgSampler)
+        if (ao.image && ao.sampledView && ao.layout == VK_IMAGE_LAYOUT_GENERAL && m_hSkyAOSampler)
         {
-            akBound[kSkyAOSlot] = {ao.sampledView, m_hDbgSampler, VK_IMAGE_LAYOUT_GENERAL};
+            akBound[kSkyAOSlot] = {ao.sampledView, m_hSkyAOSampler, VK_IMAGE_LAYOUT_GENERAL};
             ao.lastUse = ao.lastMainUse = m_uiSerial;
         }
         else
@@ -988,6 +996,11 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     k = m_kKeyState;
     k.vs = db.vs->module;
     k.ps = db.ps->module;
+    if (RecvTagInPass())
+    {
+        k.rtFormats[1] = VK_FORMAT_R32G32_UINT;
+        k.writeMask[1] = db.ps->writesTag ? 0x3 : 0;   // only receivers write the tag
+    }
     k.alphaTest = m_adwRS[D3DRS_ALPHATESTENABLE] && m_adwRS[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS;
     // Vertex attributes depend only on (vertex shader, declaration): cached for the last pair.
     static thread_local const ShaderModule* s_pAttrVS;

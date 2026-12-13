@@ -38,6 +38,7 @@ class Device;
 struct AmbientOcclusionParams;
 struct ContactShadowParams;
 struct HeightFogParams;
+struct VolumetricParams;
 struct PostProcessParams;
 struct TonemapParams;
 struct BloomParams;
@@ -304,6 +305,7 @@ public:
     virtual void ApplyContactShadows(const ContactShadowParams& kParams) { (void)kParams; }
     // Height fog over the world depth, on top of the engine's distance fog (FrameParams fog colour and distances).
     virtual void ApplyHeightFog(const HeightFogParams& kParams) { (void)kParams; }
+    virtual void ApplyVolumetric(const VolumetricParams& kParams) { (void)kParams; }
     // Replacement shaders: bit (ReplacementClass - 1) of uiMask draws that class with its hand-written shaders instead
     // of the translated originals, from the next draw on. iCompare 1 draws every replaced shader through a module that
     // runs both and counts where they differ (g_pReplacementStatus), while showing the original.
@@ -457,6 +459,40 @@ struct SunShadowParams
     int iDebug;          // 1: tint the receivers by cascade
 };
 
+// What the last volumetric lighting pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pVolumetricStatus;
+
+// Volumetric lighting (VkVolumetric.cpp): a froxel volume of the air in front of the camera, lit by the sun through
+// this frame's cascades, applied at the height fog point.
+struct VolumetricParams
+{
+    int iQuality;           // 1..3: the grid (Medium 96 wide x 32 slices, High 128 x 48, Ultra 160 x 64)
+    SunShadowParams kSun;   // the cascades of this frame's world draw (iCascades 0: the sun is unshadowed)
+    float fExtinction;      // the medium's extinction at the base height (per world unit), height fog model
+    float fFalloff;         // per world unit of height
+    float fBaseHeight;      // world z where the layer's extinction is fExtinction
+    float fHaze;            // extinction everywhere (per world unit)
+    float fScattering;      // multiplies the sun's colour
+    float fAnisotropy;      // Henyey-Greenstein g (0 isotropic, toward 1 forward)
+    float fFar;             // the volume's far end (view depth, world units)
+    float fFogNear, fFogFar;   // the game's linear fog (the hand-over); huge when there is none
+    // Light of the air (palette lock): lit air converges to afAmbientAir + fSunShare x (the fog colour shaped by the
+    // phase, sun-coloured toward the sun); shadowed air to afAmbientAir. Exteriors split the fog colour by the ratio
+    // of the flat ambient to the sunlight, the ambient share in the sky ambient's colour (its SH's mean); interiors
+    // take the cell's ambient and no sun (fSunShare 0).
+    float afAmbientAir[3];
+    float fSunShare;
+    // Point lights in the air (Ultra; unshadowed): camera-relative position and radius, colour (diffuse x dimmer).
+    enum { kMaxLights = 8 };
+    int iLights;
+    float afLights[kMaxLights][8];   // x, y, z, radius, r, g, b, unused
+    float fLocalLights;              // strength of the point lights' term
+    int iTemporal;          // 1: jittered inject blended with the reprojected history; 0: each frame alone
+    int iDebug;             // 1: the in-scattered light alone; 2: one slice of the inject volume (with history:
+                            // the blended one)
+    int iDebugSlice;
+};
+
 // Replacement shader classes (bit c - 1 of SetReplacementShaders' mask).
 enum ReplacementClass
 {
@@ -552,6 +588,9 @@ struct SkyAmbientParams
     float fP00, fP11, fP20, fP21, fP22, fP32;  // the world camera's D3D projection
     float fStrength;          // 0..1; 0 the original flat ambient
     float fGroundBounce;      // 0..1 as built
+    // 0..1: lowers the floor from the flat ambient to (1 - c/2) of it and multiplies the variation by direction by
+    // (1 + 2c); 0 the flat ambient as the floor
+    float fContrast;
     int bOn;                  // receivers use it (the world draw)
     // Occlusion on the ambient term (strength > 0): the receivers multiply their ambient by the previous frame's
     // ambient occlusion, reprojected with afReproj (this camera's view space to the previous frame's clip space, D3D

@@ -63,12 +63,14 @@ layout(set = 0, binding = 51, std140) uniform SkyAmbient {
     vec4 aoMisc;    // 1 / its far plane, its half width and height
 } sky;
 layout(set = 0, binding = 31) uniform sampler2D sky_ao;   // s15: occlusion (r), linear depth (g), half size
-layout(set = 0, binding = 52, std430) buffer SkyMark { uint sky_marks[]; };
 float sky_z = 0.0;   // view depth when the occlusion was applied (0: not applied)
 float sky_ao_factor = 1.0;
 
 // The previous frame's occlusion at view-space position p: four half-size texels around its reprojection, weighted
 // bilinearly and by depth similarity as the composite does; none similar (disoccluded) or outside: no occlusion.
+// Fast path: one bilinear sample (linear sampler, s15) whose blended depth is within a quarter of the tolerance
+// stands for the four texels (all of them similar, or the rest of tiny weight); elsewhere, at depth edges and
+// disocclusions, the four taps.
 float sky_occlusion(vec3 p) {
     vec4 c = sky.reproj * vec4(p, 1.0);
     if (c.w <= 0.0)
@@ -82,12 +84,15 @@ float sky_occlusion(vec3 p) {
     vec2 f = u - vec2(b);
     ivec2 lo = ivec2((sky.aoView.xy + 1.0) * 0.5), hi = min(ivec2((sky.aoView.xy + sky.aoView.zw) * 0.5),
                                                             ivec2(sky.aoMisc.yz)) - 1;
-    float zl = c.w * sky.aoMisc.x, total = 0.0, wsum = 0.0;
+    float zl = c.w * sky.aoMisc.x, tol = 0.05 * zl + sky.aoMisc.x, total = 0.0, wsum = 0.0;
+    vec2 q = textureLod(sky_ao, (clamp(u, vec2(lo), vec2(hi)) + 0.5) / sky.aoMisc.yz, 0.0).rg;
+    if (abs(q.y - zl) < 0.25 * tol)
+        return q.x;
     for (int i = 0; i < 4; i++) {
         ivec2 e = ivec2(i & 1, i >> 1);
         vec2 v = texelFetch(sky_ao, clamp(b + e, lo, hi), 0).rg;
         float bw = (e.x != 0 ? f.x : 1.0 - f.x) * (e.y != 0 ? f.y : 1.0 - f.y);
-        float w = bw * max(0.0, 1.0 - abs(v.y - zl) / (0.05 * zl + sky.aoMisc.x));
+        float w = bw * max(0.0, 1.0 - abs(v.y - zl) / tol);
         total += v.x * w;
         wsum += w;
     }
@@ -125,8 +130,10 @@ vec3 sky_ambient(vec3 flatAmb) {
     if (!(s > 0.0))
         return flatAmb;
     vec3 n = sky_normal();
-    float lum = dot(flatAmb, vec3(0.2126, 0.7152, 0.0722));
-    return max(flatAmb, mix(flatAmb, lum * sky_F(n), s)) * sky_ao_factor;
+    float lum = dot(flatAmb, vec3(0.2126, 0.7152, 0.0722)), c = sky.proj2.w;
+    // Contrast c: the variation by direction times 1 + 2c, the floor down to (1 - c/2) of the flat ambient.
+    vec3 F = max(1.0 + (sky_F(n) - 1.0) * (1.0 + 2.0 * c), 0.0);
+    return max(flatAmb * (1.0 - 0.5 * c), mix(flatAmb, lum * F, s)) * sky_ao_factor;
 }
 
 // The alpha test of the draw (d3d_alpha_test) without the discard.
@@ -146,15 +153,13 @@ bool sky_alpha_pass(float a) {
     return av >= rv;
 }
 
-// After the colour: records that this fragment applied the occlusion (nearest receiver per pixel), unless it is
-// killed or fails the alpha test.
+// After the colour: marks in the receiver tag (r) that this fragment applied the occlusion, unless it is killed or
+// fails the alpha test. The tag keeps the last fragment that passed the depth test; the composite compares the
+// depth.
 void sky_mark(float alpha, bool killed) {
     if (sky_z <= 0.0 || killed || !sky_alpha_pass(alpha))
         return;
-    ivec2 q = ivec2(gl_FragCoord.xy);
-    uint stride = uint(sky.zrange.z);
-    if (uint(q.x) < stride && float(q.y) < sky.zrange.w)
-        atomicMin(sky_marks[uint(q.y) * stride + uint(q.x)], floatBitsToUint(sky_z));
+    repl_tag.x = floatBitsToUint(sky_z);
 }
 )glsl";
 
@@ -173,11 +178,6 @@ layout(set = 0, binding = 49, std140) uniform SunShadow {
     vec4 zrange;    // the viewport's MinZ and 1 / (MaxZ - MinZ), the shadow's strength
     ivec4 misc;     // cascades, PCSS, debug, record stride (0: no record)
 } ssh;
-#ifdef SUN_RECORD
-// Per pixel of the world target, the nearest receiver fragment: view depth (half, high 16 bits), sun visibility (8
-// bits) and the sun's share of the light (8 bits). The contact shadows read it to take only the sun that is left.
-layout(set = 0, binding = 50, std430) buffer SunRecord { uint ssh_rec[]; };
-#endif
 float ssh_z = 0.0;
 layout(set = 0, binding = 24) uniform sampler2DShadow ssh_c0;
 layout(set = 0, binding = 25) uniform sampler2DShadow ssh_c1;
@@ -304,22 +304,17 @@ float ssh_sun_visibility() {
     return vis;
 }
 #ifdef SUN_RECORD
-// Writes this fragment into the record if it is the nearest receiver so far: sun is the sun's term as lit, light the
-// whole light it is part of, visAll how much of the sun the shadows leave.
+// Writes this fragment into the record (the receiver tag's g; per pixel of the world target: view depth as half in
+// the high 16 bits, sun visibility and the sun's share of the light in 8 bits each): sun is the sun's term as lit,
+// light the whole light it is part of, visAll how much of the sun the shadows leave. The contact shadows read it to
+// take only the sun that is left, and compare the depth.
 void ssh_record(vec3 sun, vec3 light, float visAll, bool killed) {
     if (ssh.misc.w > 0 && ssh.misc.x > 0 && !killed && ssh_z > 0.0)
     {
-        ivec2 q = ivec2(gl_FragCoord.xy);
-        uint idx = uint(q.y) * uint(ssh.misc.w) + uint(q.x);
-        // The record covers the whole target, and the viewport lies inside the target.
-        if (q.x < ssh.misc.w && float(q.y) < ssh.viewport.y + ssh.viewport.w)
-        {
-            const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
-            float shareSun = clamp(dot(sun, kLuma) / max(dot(light, kLuma), 1e-4), 0.0, 1.0);
-            uint rec = (packHalf2x16(vec2(ssh_z, 0.0)) << 16) | (uint(visAll * 255.0 + 0.5) << 8)
-                       | uint(shareSun * 255.0 + 0.5);
-            atomicMin(ssh_rec[idx], rec);
-        }
+        const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
+        float shareSun = clamp(dot(sun, kLuma) / max(dot(light, kLuma), 1e-4), 0.0, 1.0);
+        repl_tag.y = (packHalf2x16(vec2(ssh_z, 0.0)) << 16) | (uint(visAll * 255.0 + 0.5) << 8)
+                     | uint(shareSun * 255.0 + 0.5);
     }
 }
 #endif
@@ -690,12 +685,20 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     if (bSky)
         kDefines += "#define SKY_AMBIENT\n";
     std::string kHead = kGlsl.substr(0, uiVersionEnd) + kDefines + kGlsl.substr(uiVersionEnd, uiMain - uiVersionEnd);
+    // The receiver tag (VkDevice.h m_kRecvTag): sky marks and the sun record, written at location 1 at the end. With
+    // no tag attachment in the pass the write is dropped.
+    bool bTag = (bSky && m_bSkyMarkReady) || (bSunShadow && m_bSunRecord);
+    if (bSky || bSunShadow)
+        kHead += "uvec2 repl_tag = uvec2(0xFFFFFFFFu);\n";
+    if (bTag)
+        kHead += "layout(location = 1) out uvec2 repl_oTag;\n";
     if (bSky)
         kHead += kSkyAmbientPS;
     if (bSunShadow)
         kHead += kSunShadowPS;
     std::string kEntry = kGlsl.substr(uiEntry);
-    std::string kRepl = kHead + pSource + "\nvoid shader_main() {\n    oC0 = repl_main();\n}\n" + kEntry;
+    std::string kRepl = kHead + pSource + "\nvoid shader_main() {\n    oC0 = repl_main();\n" +
+                        (bTag ? "    repl_oTag = repl_tag;\n" : "") + "}\n" + kEntry;
 
     auto NewModule = [&]() {
         std::unique_ptr<ShaderModule> r(new ShaderModule);
@@ -707,6 +710,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         r->replClass = e->uiClass;
         r->sunShadow = bSunShadow;
         r->skyAmbient = bSky;
+        r->writesTag = bTag;
         return r;
     };
     char acName[64];
@@ -736,6 +740,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         snprintf(acName, sizeof(acName), "ps_%016llx_cmp", (unsigned long long)m.codeHash);
         c = NewModule();
         c->compare = true;
+        c->writesTag = false;   // its shader_main is the original's: location 1 stays unwritten
         if (!CompileModule(kCmp, true, acName, *c, bCount))
         {
             Log("Vulkan: comparison module for %s failed to compile", e->pName);

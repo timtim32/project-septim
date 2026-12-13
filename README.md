@@ -143,6 +143,24 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   own fog wall
 - [Display] iHeightFogFalloff=600: height in world units over which the height fog thins by a factor e (100-10000)
 - [Display] iHeightFogBase=0: height of the densest fog relative to the cell's water level, in world units
+- [Display] iVolumetricQuality=0: volumetric lighting, 0 off, 1 medium, 2 high, 3 ultra (Video menu: Volumetric
+  Lighting). A froxel volume of the air in front of the camera (96, 128 or 160 cells wide, 32, 48 or 64 slices deep)
+  lit by the sun through the sun shadow cascades, so shafts of light run between trees and through windows from any
+  viewing direction, plus the sky's ambient light; at ultra also up to eight point lights near the camera (torches,
+  braziers; unshadowed). The air converges to the weather's fog colour and the sky is left as it is, so the game's
+  own fog wall and palette stay. Exteriors and interiors; off under water. While it runs, the height fog pass is off
+  (the volume carries the height layer). Shafts need the sun shadows (iSunShadowQuality 1 or more)
+- [Display] iVolumetricDensity=100: how thick the air is, in percent (Video menu: Volumetric Density)
+- [Display] iVolumetricScattering=100: how much light the air scatters toward the camera, in percent (Video menu:
+  Volumetric Scattering)
+- [Display] iVolumetricAnisotropy=40: forward scattering (Henyey-Greenstein g x 100, 0-95): higher makes the air
+  brighter toward the sun and darker away from it (Video menu: Volumetric Anisotropy)
+- [Display] iVolumetricLocalLights=100: strength of the point lights in the air at ultra, in percent, 0 = off (Video
+  menu: Volumetric Local Lights)
+- [Display] bVolumetricTemporal=1: jitter the volume and blend it with the last frames, which hides the slice steps;
+  0 shows the raw volume (F10 overlay only)
+- [Display] iVolumetricDebug=0: 1 shows the volume's light alone, 2 one slice of it (iVolumetricDebugSlice, F10
+  overlay) (Video menu: Volumetric Debug)
 - [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
   hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
   the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
@@ -168,12 +186,16 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
 - [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Sky
   Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
-  horizon, ground below, a glow toward the sun) instead of one flat colour; it never goes below the flat ambient,
-  so night and overcast keep their look. With ambient occlusion and the sun shadows on, the occlusion darkens only
+  horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes
+  below the flat ambient, so night and overcast keep their look. With ambient occlusion and the sun shadows on, the occlusion darkens only
   their ambient, not the sun, so sunlit ground beside rocks keeps its light (the sun shadows ground them instead);
   with the sun shadows off the occlusion darkens all of the light as before. Needs bReplaceSLS and bReplaceLand
 - [Display] iSkyAmbientBounce=50: how much of the ground colour below is sunlit bounce rather than the sky's lower
   colour, in percent (Video menu: Sky Ground Bounce)
+- [Display] iSkyAmbientContrast=50: how much the sky ambient shapes objects, in percent (Video menu: Sky Ambient
+  Contrast). 0 keeps the flat ambient as the minimum; higher values strengthen the difference between faces toward
+  and away from the sky (up to three times) and let faces turned from the sky go darker, down to half the flat
+  ambient at 100
 - [Display] iSkyAmbientInterior=50: the share of the strength used in interiors, in percent; inside, the cell's
   ambient gets only a mild, neutral lift on upward faces (F10 overlay only)
 - [Display] iSkyAmbientDebug=0: 1 draws two spheres in the top right corner, flat ambient left and sky
@@ -261,6 +283,6 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
 - `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
   `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
   the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary), as have the contact
-  shadows (`gpu_fx_cs`, "contact shadows") and the height fog (`gpu_fx_fog`, "height fog").
+  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog") and the volumetric lighting (`gpu_fx_vol`, "volumetric lighting").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

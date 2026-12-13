@@ -325,6 +325,7 @@ struct ShaderModule
     bool compare = false;    // this is a cmp module: draws push the comparison buffer
     bool sunShadow = false;  // samples the sun shadow cascades (s8..s15 and the SunShadow block, VkSunShadows.cpp)
     bool skyAmbient = false; // reads the SkyAmbient block (VkSkyAmbient.cpp)
+    bool writesTag = false;  // writes the receiver tag at location 1 (VulkanDevice::m_kRecvTag)
     std::unique_ptr<ShaderModule> repl, cmp;
 };
 
@@ -660,6 +661,7 @@ public:
     void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
     void W_ApplyContactShadows(const ContactShadowParams& kParams);
     void W_ApplyHeightFog(const HeightFogParams& kParams);
+    void W_ApplyVolumetric(const VolumetricParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
@@ -917,7 +919,7 @@ public:
     VkShaderModule m_hAOVS = VK_NULL_HANDLE;
     bool m_bAOFailed = false;
     // Full-screen composite pipelines: write the output, multiply the target by it, or blend it by its alpha.
-    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2 };
+    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2, kAOVolume = 3 };
     VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iMode, VkPipelineLayout hLayout);
     void DestroyAOPass();
     VkDescriptorSetLayout m_hGtaoSetLayout = VK_NULL_HANDLE;
@@ -953,6 +955,25 @@ public:
     bool m_bHfFailed = false;
     bool EnsureHeightFogPass();
     void DestroyHeightFogPass();
+    // Volumetric lighting (VkVolumetric.cpp): inject and integrate in compute, applied by a blended full-screen pass.
+    VkDescriptorSetLayout m_hVolSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hVolPipeLayout = VK_NULL_HANDLE;
+    VkSampler m_hVolSampler = VK_NULL_HANDLE;
+    VkPipeline m_hVolInjectPipe = VK_NULL_HANDLE, m_hVolIntegratePipe = VK_NULL_HANDLE;
+    VkShaderModule m_hVolApplyPS = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kVolApplyPipelines;   // (target format, pipeline)
+    VkPipeline m_hVolTemporalPipe = VK_NULL_HANDLE;
+    GpuImage m_akVolHist[2];              // RGBA16F 3D: the temporally blended inject volume, swapped each frame
+    uint32_t m_uiVolHist = 0;             // the history this frame writes
+    uint32_t m_uiVolFrame = 0;            // FrameParams::uiFrame of the last volume
+    float m_fVolFar = 0.0f;               // its far end
+    bool m_bVolHistValid = false;
+    GpuImage m_kVolInject, m_kVolInteg;   // RGBA16F 3D: in-scattering and extinction; integrated light and transmittance
+    uint32_t m_kVolDepth = 0;             // slices of the volumes
+    bool m_bVolFailed = false;
+    bool EnsureVolumetricPass();
+    bool EnsureVolumeImages(uint32_t w, uint32_t h, uint32_t d);
+    void DestroyVolumetricPass();
     // Frame data, depth pyramid and debug views (VkFrameData.cpp).
     FrameParams m_kFrameParams = {};
     bool m_bHaveFrameParams = false;
@@ -970,6 +991,7 @@ public:
     VkPipelineLayout m_hDbgPipeLayout = VK_NULL_HANDLE;
     VkShaderModule m_hDbgVS = VK_NULL_HANDLE, m_ahDbgPS[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};  // [pyramid]
     VkSampler m_hDbgSampler = VK_NULL_HANDLE;
+    VkSampler m_hSkyAOSampler = VK_NULL_HANDLE;   // linear, clamp: the sky ambient's bilinear read of the occlusion
     std::vector<std::pair<uint64_t, VkPipeline>> m_kDbgPipelines;   // (format << 1 | pyramid) -> pipeline
     bool m_bDbgFailed = false;
     void W_SetFrameParams(const FrameParams& kParams);
@@ -983,15 +1005,26 @@ public:
     float m_afSkyBlockViewport[6] = {};
     void PushSkyAmbientBlock(VkCommandBuffer hCmd);
     void W_SetSkyAmbient(const SkyAmbientParams& kParams);
-    // Occlusion on the ambient term: the mark buffer (binding 52), cleared when the receivers turn on with the
-    // occlusion active; the composite skips the marked pixels in the frame it was cleared in.
-    bool m_bSkyMarkReady = false;      // binding 52 exists
-    GpuBuffer m_kSkyMark;
-    uint32_t m_uiSkyMarkW = 0, m_uiSkyMarkH = 0;  // allocated (W is the stride)
-    uint32_t m_uiSkyMarkRows = 0;      // rows of the target it was cleared for
-    uint64_t m_uiSkyMarkPresent = ~0ull;  // the frame it was cleared in with the occlusion active
+    // Occlusion on the ambient term: the receivers mark the pixels they occluded in the receiver tag's r (below);
+    // the composite skips the marked pixels in the frame the tag was active in.
+    bool m_bSkyMarkReady = false;      // the receiver tag is available
+    uint32_t m_uiSkyMarkRows = 0;      // rows of the target the occlusion was active for
+    uint64_t m_uiSkyMarkPresent = ~0ull;  // the frame the occlusion was active in
     bool m_bSkyAOActive = false;       // receivers apply the previous occlusion this world draw
-    bool EnsureSkyMark(uint32_t w, uint32_t h);
+    // Receiver tag (VkSkyAmbient.cpp): an R32G32_UINT colour attachment the size of the world target, added to the
+    // passes on the world target while the sky occlusion or the sun record is active this frame, cleared to ~0 by the
+    // first of them. Receivers write location 1 (r the view depth bits where they applied the sky occlusion, g the
+    // sun record); every other pipeline in those passes has write mask 0 for it. An attachment instead of a storage
+    // buffer keeps hidden surface removal on (reduce-lighting-cost).
+    bool m_bRecvTagReady = false;      // the format is a colour attachment and sampled, and blend is independent
+    GpuImage m_kRecvTag;
+    const TexStorage* m_pRecvTagTarget = nullptr;  // the world target it belongs to this frame
+    uint64_t m_uiRecvTagPresent = ~0ull;  // the frame it is active in
+    uint64_t m_uiRecvTagCleared = ~0ull;  // the frame its first pass cleared it in
+    bool EnsureRecvTag(uint32_t w, uint32_t h);
+    bool ActivateRecvTag();            // when receivers turn on: the bound target becomes the tag's; false without it
+    bool RecvTagInPass() const;        // the bound targets get the tag as attachment 1
+    bool RecvTagReadable(VkCommandBuffer hCmd);  // outside a pass: the tag in its sampled layout (false: none)
     // The last GTAO run (its denoised image m_akGtaoImage[1] is what the next frame's receivers read).
     uint64_t m_uiGtaoPresent = ~0ull;
     float m_afGtaoView[4] = {};        // its world viewport (full pixels)
@@ -1237,6 +1270,9 @@ public:
     bool m_bSunShadowsReady = false;    // the comparison sampler, the dummy cascade and the binding exist
     SunShadowParams m_kSunShadow = {};  // worker: the current receiver parameters
     TexStorage* m_apSunDepth[kMaxSunCascades] = {};  // worker: their depth buffers (null = the dummy)
+    // Worker: a reference on each cascade's depth surface while it is set, so the engine releasing a cascade (a
+    // quality change) cannot free its storage while this frame's draws still sample it.
+    VkSurfaceObj* m_apSunDepthRef[kMaxSunCascades] = {};
     bool m_bSunBlockDirty = true;       // the SunShadow block must be written again (parameters or viewport)
     VkBuffer m_hSunBlockBuffer = VK_NULL_HANDLE;
     VkDeviceSize m_uiSunBlockOffset = 0;
@@ -1245,14 +1281,11 @@ public:
     VkSampler m_hSunCompareSampler = VK_NULL_HANDLE, m_hSunRawSampler = VK_NULL_HANDLE;
     GpuImage m_kSunDummy;               // 1x1 D32 depth 1.0 (nothing in shadow)
     uint32_t m_uiSunDraws = 0;          // receiver draws this frame (status)
-    // The receivers' record (VkSunShadows.cpp): one uint per pixel of the world target, cleared to ~0 when the
-    // receivers turn on; each receiver fragment atomically keeps the nearest of (view depth as half, sun visibility,
-    // sun share of the light). The contact shadow composite reads it.
-    bool m_bSunRecord = false;          // binding 50 exists
-    GpuBuffer m_kSunRecord;
-    uint32_t m_uiSunRecordW = 0, m_uiSunRecordH = 0;
-    uint64_t m_uiSunRecordPresent = ~0ull;  // the frame (m_uiPresents) it was cleared in
-    bool EnsureSunRecord(uint32_t w, uint32_t h);
+    // The receivers' record (VkSunShadows.cpp): the receiver tag's g, per pixel of the world target (view depth as
+    // half, sun visibility, sun share of the light) from the last receiver fragment that passed the depth test. The
+    // contact shadow composite reads it.
+    bool m_bSunRecord = false;          // the receiver tag is available
+    uint64_t m_uiSunRecordPresent = ~0ull;  // the frame (m_uiPresents) the record was active in
     // Waits for a queued shader (building it here if no worker has started it); bCancel drops it instead.
     void WaitShader(ShaderModule& m, bool bCancel = false);
     bool PrepareDraw(D3DPRIMITIVETYPE eType);
@@ -1292,6 +1325,7 @@ public:
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
     void ApplyContactShadows(const ContactShadowParams& kParams) override;
     void ApplyHeightFog(const HeightFogParams& kParams) override;
+    void ApplyVolumetric(const VolumetricParams& kParams) override;
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
@@ -1305,7 +1339,7 @@ public:
     void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 12, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 13, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;
