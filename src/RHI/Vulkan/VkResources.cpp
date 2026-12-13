@@ -2079,10 +2079,12 @@ void VulkanDevice::BuildShader(ShaderModule& m, bool bCount)
     char acName[48];
     sprintf(acName, "%s_%016llx", m.pixel ? "ps" : "vs", (unsigned long long)m.codeHash);
     m.info = kInfo;
-    if (CompileModule(kGlsl, m.pixel, acName, m, bCount))
+    // A shader the engine created before (the same bytecode in another object) takes its module, compiled once.
+    bool bShared = ShareModule(m, HashBytes(kGlsl.data(), kGlsl.size()));
+    if (bShared || CompileModule(kGlsl, m.pixel, acName, m, bCount))
     {
-        PrecompileShaderLibrary(m.module, m.pixel);
-        RegisterModule(m, true);
+        if (!bShared && RegisterModule(m, true))
+            PrecompileShaderLibrary(m.module, m.pixel);
         BuildReplacement(m, kGlsl, bCount);
     }
 }
@@ -2222,12 +2224,17 @@ static void DestroyModule(VulkanDevice* d, ShaderModule& m)
     for (std::unique_ptr<ShaderModule>* p : {&m.repl, &m.cmp})
         if (*p)
         {
-            d->RegisterModule(**p, false);
             DestroyModule(d, **p);
             p->reset();
         }
+    bool bLast = d->RegisterModule(m, false);
     if (!m.module)
         return;
+    if (!bLast)   // another shader object still draws with it
+    {
+        m.module = VK_NULL_HANDLE;
+        return;
+    }
     VkShaderModule h = m.module;
     VkDevice hDev = d->m_hDevice;
     // Purge pipelines cached by this handle, then destroy the module, on the worker in stream order (handles get reused).
@@ -2245,7 +2252,6 @@ static void ShutdownShaderObj(T* s)
     {
         d->Untrack(s);
         d->WaitShader(s->m_kModule, true);
-        d->RegisterModule(s->m_kModule, false);
         DestroyModule(d, s->m_kModule);
         s->m_pDevice = nullptr;
         d->Release();

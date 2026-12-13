@@ -5,6 +5,8 @@
 #include "RHI/Vulkan/VkBaseline.h"
 #include "RHI/Vulkan/VkPlatform.h"
 
+#include <unordered_set>
+
 // VK_KHR_portability_subset (MoltenVK) lives in the provisional header. Vulkan headers from December 2026 on may drop
 // it from there; the device still reports the extension, so fall back to local copies of its two structs (layout from
 // the registry). VK_RHI_TEST_NO_BETA_HEADER builds the fallback on purpose.
@@ -205,19 +207,22 @@ VulkanDevice::~VulkanDevice()
         }
         {
             std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+            std::unordered_set<VkShaderModule> kDestroyed;   // shader objects with the same GLSL share a module
+            auto Destroy = [&](VkShaderModule h) {
+                if (h && kDestroyed.insert(h).second)
+                    vkDestroyShaderModule(m_hDevice, h, 0);
+            };
             auto DetachShaders = [&](auto& kVec) {
                 while (!kVec.empty())
                 {
                     auto* s = kVec.back();
                     kVec.pop_back();
-                    if (s->m_kModule.module)
-                        vkDestroyShaderModule(m_hDevice, s->m_kModule.module, 0);
+                    Destroy(s->m_kModule.module);
                     s->m_kModule.module = VK_NULL_HANDLE;
                     for (std::unique_ptr<ShaderModule>* p : {&s->m_kModule.repl, &s->m_kModule.cmp})
                         if (*p)
                         {
-                            if ((*p)->module)
-                                vkDestroyShaderModule(m_hDevice, (*p)->module, 0);
+                            Destroy((*p)->module);
                             p->reset();
                         }
                     s->m_kModule.owner = nullptr;

@@ -32,16 +32,53 @@ std::string ExeDirectory()
 }
 }  // namespace
 
-void VulkanDevice::RegisterModule(ShaderModule& m, bool bAdd)
+bool VulkanDevice::ShareModule(ShaderModule& m, uint64_t uiHash)
+{
+    std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
+    auto it = m_kModuleByHash.find(uiHash);
+    if (it == m_kModuleByHash.end() || it->second.empty() || !it->second[0]->module)
+        return false;
+    m.module = it->second[0]->module;
+    m.hash = uiHash;
+    it->second.push_back(&m);
+    return true;
+}
+
+// Adding: returns false if another shader object registered the same GLSL while this one compiled; its own module
+// (not used by anything yet) is then destroyed and the registered one taken. Removing: returns true if no other
+// shader object holds the module any more, so the caller destroys it.
+bool VulkanDevice::RegisterModule(ShaderModule& m, bool bAdd)
 {
     if (!m.module || !m.hash)
-        return;
+        return true;
     std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
     auto it = m_kModuleByHash.find(m.hash);
-    if (bAdd && it == m_kModuleByHash.end())
-        m_kModuleByHash[m.hash] = &m;
-    else if (!bAdd && it != m_kModuleByHash.end() && it->second == &m)
+    if (bAdd)
+    {
+        if (it == m_kModuleByHash.end() || it->second.empty() || !it->second[0]->module)
+        {
+            m_kModuleByHash[m.hash].assign(1, &m);
+            return true;
+        }
+        if (it->second[0]->module != m.module)
+        {
+            vkDestroyShaderModule(m_hDevice, m.module, 0);
+            m.module = it->second[0]->module;
+        }
+        it->second.push_back(&m);
+        return false;
+    }
+    if (it == m_kModuleByHash.end())
+        return true;
+    std::vector<ShaderModule*>& v = it->second;
+    v.erase(std::remove(v.begin(), v.end(), &m), v.end());
+    bool bLast = true;
+    for (ShaderModule* p : v)
+        if (p->module == m.module)
+            bLast = false;
+    if (v.empty())
         m_kModuleByHash.erase(it);
+    return bLast;
 }
 
 void VulkanDevice::RecordPipeline(const PipelineKey& k, const ShaderModule* vs, const ShaderModule* ps)
@@ -253,14 +290,19 @@ void VulkanDevice::PrewarmMain()
                 hPS = ResolveFF(true, r.psKey);
             {
                 std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
+                // Any holder pinned keeps the shared module alive while the pipeline builds.
                 auto PinModule = [&](uint64_t uiHash, VkShaderModule& hOut, CsRef<Unknown>& kOwner) {
                     auto it = m_kModuleByHash.find(uiHash);
-                    if (it == m_kModuleByHash.end() || !it->second->module)
+                    if (it == m_kModuleByHash.end())
                         return;
-                    if (it->second->owner && it->second->ownerTryAddRef && !it->second->ownerTryAddRef(it->second->owner))
+                    for (ShaderModule* p : it->second)
+                    {
+                        if (!p->module || (p->owner && p->ownerTryAddRef && !p->ownerTryAddRef(p->owner)))
+                            continue;
+                        hOut = p->module;
+                        kOwner.p = p->owner;
                         return;
-                    hOut = it->second->module;
-                    kOwner.p = it->second->owner;
+                    }
                 };
                 if (!r.vsFF)
                     PinModule(r.vsHash, hVS, kVSOwner);

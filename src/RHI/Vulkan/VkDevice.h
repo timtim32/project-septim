@@ -1180,13 +1180,16 @@ public:
     std::unordered_map<uint64_t, uint32_t> m_kManifestSeen;
     std::string m_kManifestPath;
     std::mutex m_kModuleMapMutex;
-    std::unordered_map<uint64_t, ShaderModule*> m_kModuleByHash;
+    // Shader objects whose GLSL is the same share one VkShaderModule (pipelines are keyed by the handle, so a copy
+    // with a handle of its own would miss every prewarmed pipeline): every live holder, by GLSL hash.
+    std::unordered_map<uint64_t, std::vector<ShaderModule*>> m_kModuleByHash;
     std::recursive_mutex m_kFFMutex;
     std::thread m_kPrewarm;
     std::atomic<bool> m_bPrewarmStop{false};
     std::mutex m_kPrewarmMutex;
     std::vector<std::pair<PipelineKey, VkPipeline>> m_kPrewarmed;
-    void RegisterModule(ShaderModule& m, bool bAdd);
+    bool ShareModule(ShaderModule& m, uint64_t uiHash);
+    bool RegisterModule(ShaderModule& m, bool bAdd);
     void RecordPipeline(const PipelineKey& k, const ShaderModule* vs, const ShaderModule* ps);
     void LoadManifest(const std::string& kPath, std::vector<PipelineRecord>& kOut);
     void SaveManifest();

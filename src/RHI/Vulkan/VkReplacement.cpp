@@ -716,15 +716,16 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     char acName[64];
     snprintf(acName, sizeof(acName), "%s_%016llx_repl", m.pixel ? "ps" : "vs", (unsigned long long)m.codeHash);
     std::unique_ptr<ShaderModule> r = NewModule();
-    if (!CompileModule(kRepl, m.pixel, acName, *r, bCount))
+    bool bShared = ShareModule(*r, HashBytes(kRepl.data(), kRepl.size()));   // the same shader in another object
+    if (!bShared && !CompileModule(kRepl, m.pixel, acName, *r, bCount))
     {
         Log("Vulkan: replacement for %s (%016llx) failed to compile, original kept", e->pName,
             (unsigned long long)m.codeHash);
         s_uiFailed++;
         return;
     }
-    PrecompileShaderLibrary(r->module, m.pixel);
-    RegisterModule(*r, true);
+    if (!bShared && RegisterModule(*r, true))
+        PrecompileShaderLibrary(r->module, m.pixel);
 
     // Comparison module: the original's shader_main(), then the replacement on the same inputs.
     std::unique_ptr<ShaderModule> c;
