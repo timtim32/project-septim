@@ -29,7 +29,9 @@ namespace vk
 // Push constants (112 bytes), shared by the two compute passes and the composite:
 //   proj = P00, P11, P20, P21                       proj2 = P22, P32, far, last min/max level
 //   vp   = world viewport x, y, w, h (full px)     prm   = radius, power, fade start, fade end (view units)
-//   misc = slices, max steps per slice, half w, h  misc2 = max radius (half px), 1 / far, 0, 0
+//   misc = slices, max steps per slice, half w, h  misc2 = max radius (half px), 1 / far, mark stride, mark rows
+// (the mark: sky ambient receivers that applied the occlusion to their ambient themselves, VkSkyAmbient.cpp; the
+// composite leaves the pixels whose depth matches it; stride 0: none)
 //   view = full pixel centre -> view x, y per unit depth: (x, y) * view.xy + view.zw
 static const char kGtaoCommon[] =
     "#version 450\n"
@@ -181,12 +183,19 @@ static const char kGtaoDenoise[] =
 // is similar); the sky and everything past the fade distance stay exactly 1.
 static const char kGtaoComposite[] =
     "layout(location = 0) out vec4 outColor;\n"
+    "layout(set = 0, binding = 5, std430) readonly buffer SkyMark { uint uMark[]; };\n"
+    "bool Marked(ivec2 p, float z) {\n"
+    "    uint stride = uint(pc.misc2.z);\n"
+    "    if (stride == 0u || uint(p.x) >= stride || p.y >= int(pc.misc2.w)) return false;\n"
+    "    uint m = uMark[uint(p.y) * stride + uint(p.x)];\n"
+    "    return m != 0xFFFFFFFFu && abs(uintBitsToFloat(m) - z) <= 0.002 * z;\n"
+    "}\n"
     "void main() {\n"
     "    ivec2 p = ivec2(gl_FragCoord.xy), lo, hi, loH, hiH;\n"
     "    Bounds(lo, hi, loH, hiH);\n"
     "    float d = texelFetch(uDepth, p, 0).r, ao = 1.0;\n"
     "    float z = ViewZ(d);\n"
-    "    if (d < 0.999999 && z > 0.0 && z < pc.prm.w) {\n"
+    "    if (d < 0.999999 && z > 0.0 && z < pc.prm.w && !Marked(p, z)) {\n"
     "        float zl = z * pc.misc2.y, total = 0.0, wsum = 0.0, best = 1e9, bestAO = 1.0;\n"
     "        ivec2 b = p >> 1;\n"
     "        vec2 f = vec2(p & 1) * 0.5;\n"
@@ -348,16 +357,17 @@ bool VulkanDevice::EnsureGtaoPass()
     if (!m_hGtaoSetLayout)
     {
         const VkShaderStageFlags eBoth = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutBinding akBind[5] = {
+        VkDescriptorSetLayoutBinding akBind[6] = {
             {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
             {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
             {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
             {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0},
             {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
+            {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},  // the sky ambient mark
         };
         VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-        kSet.bindingCount = 5;
+        kSet.bindingCount = 6;
         kSet.pBindings = akBind;
         if (vkCreateDescriptorSetLayout(m_hDevice, &kSet, 0, &m_hGtaoSetLayout) != VK_SUCCESS)
             return false;
@@ -496,6 +506,15 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
                       (-1.0f - 2.0f * (float)aiView[0] / (float)aiView[2] - k.fP20) / k.fP00,
                       (1.0f + 2.0f * (float)aiView[1] / (float)aiView[3] - k.fP21) / k.fP11};
     const VkShaderStageFlags eBoth = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Pixels the sky ambient receivers occluded themselves this frame (not in the debug view, which shows it all).
+    bool bMark = !k.bDebug && m_bSkyAOActive && m_uiSkyMarkPresent == m_uiPresents && m_kSkyMark.buffer;
+    if (bMark)
+    {
+        afPC[22] = (float)m_uiSkyMarkW;
+        afPC[23] = (float)std::min<uint32_t>(m_uiSkyMarkRows, h);
+    }
+    if (!m_kSkyMark.buffer)
+        EnsureSkyMark(1, 1);   // binding 5 always holds a buffer
 
     // The depth buffer readable by compute and fragment shaders (an execution and memory dependency on its writes
     // even when it already is in its sampled layout); the GTAO images: earlier reads done before they are written.
@@ -531,7 +550,8 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
     vkCmdPipelineBarrier2(hCmd, &kDep);
     kDepth.layout = SampledLayout(kDepth);
 
-    // Bindings: 0 depth, 1 linear depth, 2 min/max levels, 3 the target (compute), 4 the occlusion read.
+    // Bindings: 0 depth, 1 linear depth, 2 min/max levels, 3 the target (compute), 4 the occlusion read, 5 the mark
+    // (composite).
     auto Push = [&](VkPipelineBindPoint eBind, VkImageView hDst, VkImageView hSrc) {
         VkDescriptorImageInfo akImg[5] = {{m_hDbgSampler, kDepth.sampledView, SampledLayout(kDepth)},
                                           {m_hDbgSampler, m_kPyrLinear.sampledView, VK_IMAGE_LAYOUT_GENERAL},
@@ -551,7 +571,18 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
             wr.descriptorType = i == 3 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             wr.pImageInfo = &akImg[i];
         }
+        VkDescriptorBufferInfo kMark = {m_kSkyMark.buffer, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet kMarkWrite = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        if (eBind == VK_PIPELINE_BIND_POINT_GRAPHICS && m_kSkyMark.buffer)
+        {
+            kMarkWrite.dstBinding = 5;
+            kMarkWrite.descriptorCount = 1;
+            kMarkWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            kMarkWrite.pBufferInfo = &kMark;
+        }
         vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hGtaoPipeLayout, 0, n, akWrites);
+        if (kMarkWrite.dstBinding == 5)
+            vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hGtaoPipeLayout, 0, 1, &kMarkWrite);
         vkCmdPushConstants(hCmd, m_hGtaoPipeLayout, eBoth, 0, sizeof(afPC), afPC);
     };
     VkMemoryBarrier2 kStep = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -572,12 +603,13 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
 
     // The denoised occlusion readable by the composite; the compute depth reads chained to the fragment stages the
     // engine's next depth transition waits on.
+    // The receivers' mark writes (fragment) are part of the same dependency.
     VkMemoryBarrier2 kDone = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-    kDone.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    kDone.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     kDone.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
     kDone.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                          VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    kDone.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    kDone.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     VkDependencyInfo kDoneDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     kDoneDep.memoryBarrierCount = 1;
     kDoneDep.pMemoryBarriers = &kDone;
@@ -611,6 +643,13 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
     m_kPyrMinMax.lastUse = m_kPyrMinMax.lastMainUse = m_uiSerial;
     for (GpuImage& r : m_akGtaoImage)
         r.lastUse = r.lastMainUse = m_uiSerial;
+    if (m_kSkyMark.buffer)
+        m_kSkyMark.lastUse = m_uiSerial;
+    // The next frame's sky ambient receivers read this run's image (m_akGtaoImage[1]).
+    m_uiGtaoPresent = k.bDebug ? ~0ull : m_uiPresents;
+    for (int i = 0; i < 4; i++)
+        m_afGtaoView[i] = (float)aiView[i];
+    m_fGtaoFar = f.fFar;
     g_pAmbientOcclusionStatus = k.bDebug ? "running GTAO (debug view)" : "running GTAO";
 }
 

@@ -904,9 +904,18 @@ void VulkanDevice::BuildDepthPyramid()
     Emit([this]() { W_BuildDepthPyramid(); });
 }
 
+void VulkanDevice::SetSkyAmbient(const SkyAmbientParams& kParams)
+{
+    EmitData(&kParams, sizeof(kParams), [this](const void* d) {
+        SkyAmbientParams k;
+        memcpy(&k, d, sizeof(k));
+        W_SetSkyAmbient(k);
+    });
+}
+
 void VulkanDevice::DrawDebugView(const DebugViewParams& kParams)
 {
-    if (kParams.iPyramid <= 0 && !kParams.bFrameData)
+    if (kParams.iPyramid <= 0 && !kParams.bFrameData && kParams.iSkyAmbient <= 0)
         return;
     DebugViewParams k = kParams;
     Emit([this, k]() { W_DrawDebugView(k); });

@@ -883,6 +883,8 @@ extern SettingT<INISettingCollection> iTonemap;
 extern SettingT<INISettingCollection> iSunShadowQuality;
 extern SettingT<INISettingCollection> iSunShadowDistance;
 extern SettingT<INISettingCollection> iSunShadowSoftness;
+extern SettingT<INISettingCollection> iSkyAmbientStrength;
+extern SettingT<INISettingCollection> iSkyAmbientBounce;
 extern SettingT<GameSettingCollection> sNormal;
 
 // Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
@@ -890,7 +892,7 @@ enum PortRow
 {
     ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
     ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_POSTAA, ROW_SHARPEN, ROW_GRADING, ROW_TONEMAP, ROW_HEIGHTFOG,
-    ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_COUNT
+    ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_SKYAMBIENT, ROW_SKYBOUNCE, ROW_COUNT
 };
 static const SInt32 kiPortFirstID = 49;
 static const SInt32 kiRetailRows = 27;
@@ -923,6 +925,8 @@ static const PortRowInfo kaPortRows[ROW_COUNT] = {
     {"sunshadow", "Sun Shadows", false},
     {"sundist", "Sun Shadow Range", false},
     {"sunsoft", "Sun Shadow Softness", false},
+    {"skyambient", "Sky Ambient", false},
+    {"skybounce", "Sky Ground Bounce", false},
 };
 static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
 static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
@@ -938,6 +942,8 @@ static const UInt32 kauiSharpenSteps[] = {0, 25, 50, 75, 100};                 /
 static const UInt32 kauiHeightFogSteps[] = {0, 50, 100, 150, 200};             // density, %, 0 = off
 static const UInt32 kauiSunDistSteps[] = {4000, 6000, 8000, 12000, 16000};     // sun shadow distance, world units
 static const UInt32 kauiSunSoftSteps[] = {0, 50, 100, 150, 200, 300};          // filter width, % of a texel
+static const UInt32 kauiSkyAmbientSteps[] = {0, 25, 50, 75, 100};               // sky ambient strength, %, 0 = off
+static const UInt32 kauiSkyBounceSteps[] = {0, 25, 50, 75, 100};                // sunlit ground below, %
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
@@ -1057,6 +1063,8 @@ static const VideoRow kaVideoRows[] = {
     {0, 0, ROW_SSAO},
     {0, 0, ROW_SSAORADIUS},
     {0, 0, ROW_HEIGHTFOG},
+    {0, 0, ROW_SKYAMBIENT},
+    {0, 0, ROW_SKYBOUNCE},
     {0, 0, ROW_POSTAA},
     {0, 0, ROW_SHARPEN},
     {0, 0, ROW_GRADING},
@@ -1329,6 +1337,14 @@ void VideoMenu::SetPortRowText()
         case ROW_SUNSOFT:
             snprintf(ac, sizeof(ac), "%d%%", (int)iSunShadowSoftness.uValue.i);
             break;
+        case ROW_SKYAMBIENT:
+            snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientStrength.uValue.i);
+            if (iSkyAmbientStrength.uValue.i <= 0)
+                pText = sOff.uValue.str;
+            break;
+        case ROW_SKYBOUNCE:
+            snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientBounce.uValue.i);
+            break;
         default:
             continue;
         }
@@ -1415,6 +1431,13 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         break;
     case ROW_SUNSOFT:
         iSunShadowSoftness.uValue.i = (SInt32)STEP(kauiSunSoftSteps, (UInt32)(iSunShadowSoftness.uValue.i > 0 ? iSunShadowSoftness.uValue.i : 0), bUp);
+        break;
+    case ROW_SKYAMBIENT:
+        // Live from the next frame; Off is the weather's flat ambient exactly.
+        iSkyAmbientStrength.uValue.i = (SInt32)STEP(kauiSkyAmbientSteps, (UInt32)(iSkyAmbientStrength.uValue.i > 0 ? iSkyAmbientStrength.uValue.i : 0), bUp);
+        break;
+    case ROW_SKYBOUNCE:
+        iSkyAmbientBounce.uValue.i = (SInt32)STEP(kauiSkyBounceSteps, (UInt32)(iSkyAmbientBounce.uValue.i > 0 ? iSkyAmbientBounce.uValue.i : 0), bUp);
         break;
     case ROW_HEIGHTFOG:
         // Live from the next frame.

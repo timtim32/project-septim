@@ -44,6 +44,7 @@ struct BloomParams;
 struct FrameParams;
 struct DebugViewParams;
 struct SunShadowParams;
+struct SkyAmbientParams;
 
 class Unknown
 {
@@ -312,6 +313,8 @@ public:
     // Sun shadow receivers from the next draw on (see SunShadowParams); iCascades 0 turns them off. The depth buffers
     // must stay alive while they are in use.
     virtual void SetSunShadows(const SunShadowParams& kParams) { (void)kParams; }
+    // Sky ambient for the replacement lighting shaders from the next draw on (see SkyAmbientParams).
+    virtual void SetSkyAmbient(const SkyAmbientParams& kParams) { (void)kParams; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
@@ -525,7 +528,46 @@ struct DebugViewParams
     // Frame data: a row of the weather colour swatches (sky upper, sky lower, horizon, ambient, fog, sun) and markers
     // where afSunDir (yellow ring) and afSunDiscDir (cyan ring) project on screen.
     bool bFrameData;
+    // Sky ambient: two spheres under the swatches, lit by the flat ambient (left) and by the sky ambient (right), seen
+    // from the south (z up), exposed so the flat ambient is mid grey. 1: the sky ambient as the shaders light with
+    // it; 2: exaggerated (strength 1, no floor, the difference to the flat ambient times 4). Needs SetSkyAmbient.
+    int iSkyAmbient;
 };
+
+// Sky ambient: ambient light that depends on which way a surface faces, from the weather colours of FrameParams.
+// The engine fills it with BuildSkyAmbient each frame. F(n) = sum over i of afSH[i] * Y_i(n), for a unit world
+// direction n (z up) and the real spherical harmonics Y_0..Y_8, is the irradiance of a sky of the weather's colours
+// (the cosine convolution applied) divided by its mean luminance over all directions, so its mean luminance is 1.
+// A shader with the flat ambient colour `flat` lights with max(flat, mix(flat, luma(flat) * F(n), fStrength)) per
+// channel: the sky sets the colour and the direction, the flat ambient the level and the floor.
+//
+// Receivers (the replacement SLS and terrain first-pass shaders) take the world normal from the depth: the view-space
+// position from gl_FragCoord, the draw's viewport and the projection below, its screen derivatives crossed (flat per
+// triangle), turned into the world by afViewToWorld. bOn is set around the world draw only, where that camera holds;
+// elsewhere (and at strength 0) they light with the flat ambient, exactly as the originals.
+struct SkyAmbientParams
+{
+    float afSH[9][4];         // rgb per coefficient (a unused)
+    float afViewToWorld[3][4];// rows: world_i = dot(row i, view-space direction) (the view's rotation, transposed)
+    float fP00, fP11, fP20, fP21, fP22, fP32;  // the world camera's D3D projection
+    float fStrength;          // 0..1; 0 the original flat ambient
+    float fGroundBounce;      // 0..1 as built
+    int bOn;                  // receivers use it (the world draw)
+    // Occlusion on the ambient term (strength > 0): the receivers multiply their ambient by the previous frame's
+    // ambient occlusion, reprojected with afReproj (this camera's view space to the previous frame's clip space, D3D
+    // row vectors), and mark their pixels so the occlusion pass leaves them alone. bReproj 0: no previous frame.
+    // Only while the sun shadows are drawn (bSunShadows): they darken the sun's light next to objects, so without
+    // them the occlusion pass keeps darkening all of the light as before.
+    float afReproj[16];
+    int bReproj;
+    int bSunShadows;
+};
+// Fills afSH and fGroundBounce from FrameParams. Exteriors: the sky upper colour at the zenith, the horizon colour at
+// the horizon, below it the sky lower colour mixed toward the sunlit ground by fGroundBounce, plus a lobe toward the
+// sun from the sun colour. Interiors: a neutral, mild up/down gradient (the cell's ambient keeps its colour).
+void BuildSkyAmbient(const FrameParams& kFrame, float fGroundBounce, SkyAmbientParams& kOut);
+// F(n) (see SkyAmbientParams) for a unit world direction.
+void EvalSkyAmbient(const SkyAmbientParams& k, const float* pN, float* pRGB);
 
 // Depth pyramid (backend images, for backend effects; built by BuildDepthPyramid):
 // - linear depth: R16F at half the depth buffer's size (rounded up), the view depth of the texel at (2x, 2y) of the

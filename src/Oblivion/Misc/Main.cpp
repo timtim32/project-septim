@@ -3097,6 +3097,12 @@ SettingT<INISettingCollection> iSunShadowQuality("iSunShadowQuality:Display", 0)
 SettingT<INISettingCollection> iSunShadowDistance("iSunShadowDistance:Display", 8000); // world units
 SettingT<INISettingCollection> iSunShadowSoftness("iSunShadowSoftness:Display", 100);  // percent of one texel's filter
 SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);          // 1 tint by cascade, 2 map 0
+// Sky ambient (RHI.h, SkyAmbientParams): ambient that depends on which way a surface faces, from the weather colours,
+// for the replacement lighting shaders. In the debug overlay and Oblivion.ini.
+SettingT<INISettingCollection> iSkyAmbientStrength("iSkyAmbientStrength:Display", 50); // percent; 0 the flat ambient
+SettingT<INISettingCollection> iSkyAmbientBounce("iSkyAmbientBounce:Display", 50);     // percent sunlit ground below
+SettingT<INISettingCollection> iSkyAmbientInterior("iSkyAmbientInterior:Display", 50); // percent of the strength inside
+SettingT<INISettingCollection> iSkyAmbientDebug("iSkyAmbientDebug:Display", 0);        // spheres: 1 as lit, 2 exaggerated
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
 SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
@@ -3787,6 +3793,53 @@ static const char* FrameDataMiscText()
     return ac;
 }
 
+static rhi::SkyAmbientParams s_kSkyAmbient;
+static bool s_bHaveSkyAmbient;   // built at least once
+
+// The strength the shaders use: in interiors (the cell's ambient with a mild, neutral up/down gradient) a share of it.
+static float SkyAmbientStrength(bool abInterior)
+{
+    float f = Clamp(iSkyAmbientStrength.uValue.i, 0, 100) / 100.0f;
+    if (abInterior)
+        f *= Clamp(iSkyAmbientInterior.uValue.i, 0, 100) / 100.0f;
+    return f;
+}
+
+// The sky ambient as the shaders light with it, for a flat ambient colour and a world direction.
+static void SkyAmbientAt(const float* afFlat, float x, float y, float z, float* afOut)
+{
+    float n[3] = {x, y, z}, F[3];
+    float fLen = sqrtf(x * x + y * y + z * z);
+    for (int c = 0; c < 3; c++)
+        n[c] = fLen > 0.0f ? n[c] / fLen : 0.0f;
+    rhi::EvalSkyAmbient(s_kSkyAmbient, n, F);
+    float fLuma = 0.2126f * afFlat[0] + 0.7152f * afFlat[1] + 0.0722f * afFlat[2];
+    for (int c = 0; c < 3; c++)
+    {
+        float v = afFlat[c] + (fLuma * F[c] - afFlat[c]) * s_kSkyAmbient.fStrength;
+        afOut[c] = v > afFlat[c] ? v : afFlat[c];
+    }
+}
+
+// Up, the horizon toward and away from the sun, and down: the sky ambient at its strength.
+static const char* SkyAmbientText()
+{
+    static char ac[256];
+    const rhi::FrameParams& f = s_kFrameParams;
+    float fH = sqrtf(f.afSunDir[0] * f.afSunDir[0] + f.afSunDir[1] * f.afSunDir[1]);
+    float sx = fH > 1e-4f ? f.afSunDir[0] / fH : 1.0f, sy = fH > 1e-4f ? f.afSunDir[1] / fH : 0.0f;
+    float a[4][3];
+    SkyAmbientAt(f.afAmbient, 0, 0, 1, a[0]);
+    SkyAmbientAt(f.afAmbient, sx, sy, 0, a[1]);
+    SkyAmbientAt(f.afAmbient, -sx, -sy, 0, a[2]);
+    SkyAmbientAt(f.afAmbient, 0, 0, -1, a[3]);
+    snprintf(ac, sizeof(ac),
+             "flat %.3f %.3f %.3f  up %.3f %.3f %.3f  sunward %.3f %.3f %.3f  away %.3f %.3f %.3f  down %.3f %.3f %.3f",
+             f.afAmbient[0], f.afAmbient[1], f.afAmbient[2], a[0][0], a[0][1], a[0][2], a[1][0], a[1][1], a[1][2],
+             a[2][0], a[2][1], a[2][2], a[3][0], a[3][1], a[3][2]);
+    return ac;
+}
+
 // Fills FrameParams from the world camera (its projection is the renderer's current one once the world is drawn),
 // the sky and the sun, and sends it. apSun is the exterior sun (sky modes 2 and 3), else null.
 static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* apSun)
@@ -3807,6 +3860,13 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
         overlay::AddChoice(kPyr, "Debug view", &iDepthPyramidDebug.uValue.i, kapViews, 4);
         overlay::AddInt(kPyr, "Level", &iDepthPyramidLevel.uValue.i, 0, 12);
         overlay::AddText(kPyr, DepthPyramidStatus);
+        static const char kSky[] = "Sky ambient";
+        overlay::AddInt(kSky, "Strength", &iSkyAmbientStrength.uValue.i, 0, 100, "%d%%");
+        overlay::AddInt(kSky, "Ground bounce", &iSkyAmbientBounce.uValue.i, 0, 100, "%d%%");
+        overlay::AddInt(kSky, "Interiors (of strength)", &iSkyAmbientInterior.uValue.i, 0, 100, "%d%%");
+        static const char* const kapSkyDebug[] = {"Off", "Spheres (flat, sky)", "Spheres, exaggerated x4"};
+        overlay::AddChoice(kSky, "Debug view", &iSkyAmbientDebug.uValue.i, kapSkyDebug, 3);
+        overlay::AddText(kSky, SkyAmbientText);
     }
     if (!rhi::g_pActiveDevice || !apCamera)
         return;
@@ -3906,6 +3966,11 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
     }
     f.uiFrame++;
     rhi::g_pActiveDevice->SetFrameParams(f);
+    // The replacement shaders light the next frame's world with it (one frame late, like the weather it follows;
+    // SetSkyAmbientReceivers sends it with that frame's camera).
+    rhi::BuildSkyAmbient(f, Clamp(iSkyAmbientBounce.uValue.i, 0, 100) / 100.0f, s_kSkyAmbient);
+    s_kSkyAmbient.fStrength = SkyAmbientStrength(f.bInterior);
+    s_bHaveSkyAmbient = true;
 
     // With the frame data view on, a line per second in RHI.log, to follow the values over a day.
     static UInt32 s_uiLastLog;
@@ -3915,6 +3980,14 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
         s_uiLastLog = uiNow;
         rhi::Log("FrameParams: %s | %s | %s | %s | %s", FrameDataSunText(), FrameDataDiscText(), FrameDataColorText1(),
                  FrameDataColorText2(), FrameDataMiscText());
+    }
+    static UInt32 s_uiLastSkyLog;
+    if (iSkyAmbientDebug.uValue.i > 0 && uiNow - s_uiLastSkyLog >= 1000)
+    {
+        s_uiLastSkyLog = uiNow;
+        rhi::Log("Sky ambient: hour %.2f %s strength %.2f bounce %.2f | %s", f.fGameHour,
+                 f.bInterior ? "interior" : "exterior", s_kSkyAmbient.fStrength, s_kSkyAmbient.fGroundBounce,
+                 SkyAmbientText());
     }
 }
 
@@ -3927,6 +4000,7 @@ static void DrawDebugViews()
     kParams.iPyramid = iDepthPyramidDebug.uValue.i < 0 ? 0 : iDepthPyramidDebug.uValue.i > 3 ? 3 : iDepthPyramidDebug.uValue.i;
     kParams.iPyramidLevel = iDepthPyramidLevel.uValue.i < 0 ? 0 : iDepthPyramidLevel.uValue.i;
     kParams.bFrameData = bFrameDataDebug.uValue.b;
+    kParams.iSkyAmbient = iSkyAmbientDebug.uValue.i < 0 ? 0 : iSkyAmbientDebug.uValue.i > 2 ? 2 : iSkyAmbientDebug.uValue.i;
     rhi::g_pActiveDevice->DrawDebugView(kParams);
 }
 #endif
@@ -4409,8 +4483,11 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
 }
 
 // Hands the cascades to the receivers for the world draw (abOn) or turns the receivers off after it.
+static bool s_bSunShadowsDrawn;   // this world draw's receivers have the cascades
+
 static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera, bool abOn)
 {
+    s_bSunShadowsDrawn = false;
     if (!rhi::g_pActiveDevice)
         return;
     static bool s_bWasOn;
@@ -4460,10 +4537,67 @@ static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera,
         if (pP[11] == 0.0f)
             k.iCascades = 0;  // orthographic world camera: nothing to reconstruct
     }
+    s_bSunShadowsDrawn = k.iCascades > 0;
     if (!k.iCascades && !s_bWasOn)
         return;
     s_bWasOn = k.iCascades > 0;
     rhi::g_pActiveDevice->SetSunShadows(k);
+}
+
+// The sky ambient for the replacement shaders around the world draw (abOn), with the world camera the draw will set:
+// receivers take their normal from the depth with it. Off, they keep the flat ambient (the debug spheres still draw).
+static void SetSkyAmbientReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera, bool abOn)
+{
+    if (!rhi::g_pActiveDevice || !s_bHaveSkyAmbient)
+        return;
+    rhi::SkyAmbientParams& k = s_kSkyAmbient;
+    TESObjectCELL* pInterior = tes ? tes->GetInterior() : 0;
+    k.fStrength = SkyAmbientStrength(pInterior != 0);
+    k.bOn = 0;
+    k.bSunShadows = s_bSunShadowsDrawn;
+    if (abOn && apCamera && k.fStrength > 0.0f)
+    {
+        apRenderer->SetCameraData(apCamera);
+        const float* pV = apRenderer->GetD3DView();
+        const float* pP = apRenderer->GetD3DProj();
+        for (int i = 0; i < 3; i++)
+        {
+            k.afViewToWorld[i][0] = pV[i * 4 + 0];
+            k.afViewToWorld[i][1] = pV[i * 4 + 1];
+            k.afViewToWorld[i][2] = pV[i * 4 + 2];
+            k.afViewToWorld[i][3] = 0.0f;
+        }
+        k.fP00 = pP[0];
+        k.fP11 = pP[5];
+        k.fP20 = pP[8];
+        k.fP21 = pP[9];
+        k.fP22 = pP[10];
+        k.fP32 = pP[14];
+        k.bOn = pP[11] != 0.0f;  // orthographic world camera: nothing to reconstruct
+        // This view space to the previous frame's clip space, for its occlusion: back to camera-relative world (the
+        // view's rotation transposed), shifted by how far the camera moved, then the previous view and projection.
+        const rhi::FrameParams& f = s_kFrameParams;   // the last frame's (sent after its world draw)
+        k.bReproj = f.uiFrame > 0 && f.afProj[11] != 0.0f;
+        if (k.bReproj)
+        {
+            const NiPoint3& kCam = apCamera->GetWorldTranslate();
+            double adInvView[16] = {pV[0], pV[4], pV[8], 0, pV[1], pV[5], pV[9], 0, pV[2], pV[6], pV[10], 0, 0, 0, 0, 1};
+            double adT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, kCam.x - f.afCameraPos[0], kCam.y - f.afCameraPos[1],
+                              kCam.z - f.afCameraPos[2], 1};
+            double adV[16], adP[16], adM[16];
+            for (int j = 0; j < 16; j++)
+            {
+                adV[j] = f.afView[j];
+                adP[j] = f.afProj[j];
+            }
+            MulD44(adInvView, adT, adM);
+            MulD44(adM, adV, adM);
+            MulD44(adM, adP, adM);
+            for (int j = 0; j < 16; j++)
+                k.afReproj[j] = (float)adM[j];
+        }
+    }
+    rhi::g_pActiveDevice->SetSkyAmbient(k);
 }
 
 void Main::DrawWorld(BSRenderedTexture* apDestination)
@@ -4612,10 +4746,12 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     }
 #ifdef TES4_PTR64
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), true);
+    SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), true);
 #endif
     NiDrawScene(pScene->GetCamera(), (NiAVObject*)pScene, *pCuller, 0);
 #ifdef TES4_PTR64
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), false);
+    SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), false);
 #endif
     if (pSun)
         pSun->CalculateSunGlare(1);

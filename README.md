@@ -166,6 +166,18 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Sun
   Shadow Softness)
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
+- [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Sky
+  Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
+  horizon, ground below, a glow toward the sun) instead of one flat colour; it never goes below the flat ambient,
+  so night and overcast keep their look. With ambient occlusion and the sun shadows on, the occlusion darkens only
+  their ambient, not the sun, so sunlit ground beside rocks keeps its light (the sun shadows ground them instead);
+  with the sun shadows off the occlusion darkens all of the light as before. Needs bReplaceSLS and bReplaceLand
+- [Display] iSkyAmbientBounce=50: how much of the ground colour below is sunlit bounce rather than the sky's lower
+  colour, in percent (Video menu: Sky Ground Bounce)
+- [Display] iSkyAmbientInterior=50: the share of the strength used in interiors, in percent; inside, the cell's
+  ambient gets only a mild, neutral lift on upward faces (F10 overlay only)
+- [Display] iSkyAmbientDebug=0: 1 draws two spheres in the top right corner, flat ambient left and sky
+  ambient right; 2 exaggerates the difference (F10 overlay only)
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
   keeps running (Video menu: Post AA)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA

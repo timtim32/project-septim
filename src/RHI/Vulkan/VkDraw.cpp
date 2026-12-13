@@ -100,6 +100,17 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         DestroySunShadows();
         Log("Vulkan: sun shadow receivers unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
     }
+    // Sky ambient receivers: the SkyAmbient block, and the mark buffer for occlusion on their ambient term.
+    m_bSkyAmbientReady = kBindings.size() + 1 <= m_uiMaxPushDescriptors;
+    if (m_bSkyAmbientReady)
+        kBindings.push_back({kBindingSkyAmbient, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+    else
+        Log("Vulkan: sky ambient unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
+    m_bSkyMarkReady = m_bSkyAmbientReady && m_bFragmentAtomics && kBindings.size() + 1 <= m_uiMaxPushDescriptors;
+    if (m_bSkyMarkReady)
+        kBindings.push_back({kBindingSkyMark, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+    else if (m_bSkyAmbientReady)
+        Log("Vulkan: occlusion on the sky ambient unavailable: the whole image keeps the occlusion multiply");
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     kSet.bindingCount = (uint32_t)kBindings.size();
@@ -893,6 +904,31 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
             uiSamplerMask |= 1u << (kSunCascadeSlot0 + i);
         }
     }
+    if (db.ps->skyAmbient && m_bSkyAmbientReady)
+    {
+        // The previous frame's occlusion (GENERAL since its run); before any run, the 2D dummy (the block says off).
+        GpuImage& ao = m_akGtaoImage[1];
+        if (ao.image && ao.sampledView && ao.layout == VK_IMAGE_LAYOUT_GENERAL && m_hDbgSampler)
+        {
+            akBound[kSkyAOSlot] = {ao.sampledView, m_hDbgSampler, VK_IMAGE_LAYOUT_GENERAL};
+            ao.lastUse = ao.lastMainUse = m_uiSerial;
+        }
+        else
+        {
+            GpuImage& d = m_kDummy2D.img;
+            VkImageLayout eLayout = SampledLayout(d);
+            if (d.layout != eLayout)
+            {
+                EndRendering();
+                Transition(hCmd, d, eLayout);
+            }
+            d.lastUse = d.lastMainUse = m_uiSerial;
+            if (!m_ahStageSampler[kSkyAOSlot])
+                m_ahStageSampler[kSkyAOSlot] = GetSampler(kSkyAOSlot);
+            akBound[kSkyAOSlot] = {d.sampledView, m_ahStageSampler[kSkyAOSlot], eLayout};
+        }
+        uiSamplerMask |= 1u << kSkyAOSlot;
+    }
 
     BeginRenderingIfNeeded();
 
@@ -1353,6 +1389,8 @@ SkipDynamic:
         PushCompareBuffer(hCmd);
     if (bSunShadow)
         PushSunShadowBlock(hCmd);
+    if (db.ps->skyAmbient && m_bSkyAmbientReady)
+        PushSkyAmbientBlock(hCmd);
     return true;
 }
 
