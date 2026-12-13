@@ -661,6 +661,7 @@ public:
     void W_ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams);
     void W_ApplyContactShadows(const ContactShadowParams& kParams);
     void W_ApplyHeightFog(const HeightFogParams& kParams);
+    void W_ApplyVolumetric(const VolumetricParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
@@ -918,7 +919,7 @@ public:
     VkShaderModule m_hAOVS = VK_NULL_HANDLE;
     bool m_bAOFailed = false;
     // Full-screen composite pipelines: write the output, multiply the target by it, or blend it by its alpha.
-    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2 };
+    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2, kAOVolume = 3 };
     VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iMode, VkPipelineLayout hLayout);
     void DestroyAOPass();
     VkDescriptorSetLayout m_hGtaoSetLayout = VK_NULL_HANDLE;
@@ -954,6 +955,25 @@ public:
     bool m_bHfFailed = false;
     bool EnsureHeightFogPass();
     void DestroyHeightFogPass();
+    // Volumetric lighting (VkVolumetric.cpp): inject and integrate in compute, applied by a blended full-screen pass.
+    VkDescriptorSetLayout m_hVolSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hVolPipeLayout = VK_NULL_HANDLE;
+    VkSampler m_hVolSampler = VK_NULL_HANDLE;
+    VkPipeline m_hVolInjectPipe = VK_NULL_HANDLE, m_hVolIntegratePipe = VK_NULL_HANDLE;
+    VkShaderModule m_hVolApplyPS = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kVolApplyPipelines;   // (target format, pipeline)
+    VkPipeline m_hVolTemporalPipe = VK_NULL_HANDLE;
+    GpuImage m_akVolHist[2];              // RGBA16F 3D: the temporally blended inject volume, swapped each frame
+    uint32_t m_uiVolHist = 0;             // the history this frame writes
+    uint32_t m_uiVolFrame = 0;            // FrameParams::uiFrame of the last volume
+    float m_fVolFar = 0.0f;               // its far end
+    bool m_bVolHistValid = false;
+    GpuImage m_kVolInject, m_kVolInteg;   // RGBA16F 3D: in-scattering and extinction; integrated light and transmittance
+    uint32_t m_kVolDepth = 0;             // slices of the volumes
+    bool m_bVolFailed = false;
+    bool EnsureVolumetricPass();
+    bool EnsureVolumeImages(uint32_t w, uint32_t h, uint32_t d);
+    void DestroyVolumetricPass();
     // Frame data, depth pyramid and debug views (VkFrameData.cpp).
     FrameParams m_kFrameParams = {};
     bool m_bHaveFrameParams = false;
@@ -1305,6 +1325,7 @@ public:
     void ApplyAmbientOcclusion(const AmbientOcclusionParams& kParams) override;
     void ApplyContactShadows(const ContactShadowParams& kParams) override;
     void ApplyHeightFog(const HeightFogParams& kParams) override;
+    void ApplyVolumetric(const VolumetricParams& kParams) override;
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
@@ -1318,7 +1339,7 @@ public:
     void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 12, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 13, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;

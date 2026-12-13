@@ -287,6 +287,18 @@ VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iM
         kAtt.alphaBlendOp = VK_BLEND_OP_ADD;
         kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
     }
+    else if (iMode == kAOVolume)
+    {
+        // target.rgb = target.rgb * out.a + out.rgb (transmittance, in-scattered light); alpha kept
+        kAtt.blendEnable = VK_TRUE;
+        kAtt.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        kAtt.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        kAtt.colorBlendOp = VK_BLEND_OP_ADD;
+        kAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        kAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        kAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+        kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+    }
     else
         kAtt.colorWriteMask = eFormat == VK_FORMAT_R8_UNORM
                                   ? VK_COLOR_COMPONENT_R_BIT

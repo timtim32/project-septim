@@ -3082,6 +3082,16 @@ SettingT<INISettingCollection> bContactShadowDebug("bContactShadowDebug:Display"
 SettingT<INISettingCollection> iHeightFogDensity("iHeightFogDensity:Display", 0);     // percent; 0 = off
 SettingT<INISettingCollection> iHeightFogFalloff("iHeightFogFalloff:Display", 600);   // world units per e-fold
 SettingT<INISettingCollection> iHeightFogBase("iHeightFogBase:Display", 0);           // world units above the water
+// Volumetric lighting (RHI/Vulkan/VkVolumetric.cpp): light scattered in the air, shadowed by the sun cascades; the
+// medium follows the height fog's layer (falloff and base) plus a haze. In the debug overlay and Oblivion.ini.
+SettingT<INISettingCollection> iVolumetricQuality("iVolumetricQuality:Display", 0);        // 0 off, 1 Medium .. 3 Ultra
+SettingT<INISettingCollection> iVolumetricDensity("iVolumetricDensity:Display", 100);      // percent
+SettingT<INISettingCollection> iVolumetricScattering("iVolumetricScattering:Display", 100); // percent
+SettingT<INISettingCollection> iVolumetricAnisotropy("iVolumetricAnisotropy:Display", 40); // Henyey-Greenstein g x 100
+SettingT<INISettingCollection> iVolumetricLocalLights("iVolumetricLocalLights:Display", 100);  // percent (Ultra)
+SettingT<INISettingCollection> bVolumetricTemporal("bVolumetricTemporal:Display", true);   // jitter + history
+SettingT<INISettingCollection> iVolumetricDebug("iVolumetricDebug:Display", 0);    // 1 light alone, 2 one slice
+SettingT<INISettingCollection> iVolumetricDebugSlice("iVolumetricDebugSlice:Display", 8);
 // Replacement shaders (RHI/Vulkan/VkReplacement.cpp): hand-written versions of original lighting shaders, per class.
 // 0 draws the translated originals. iReplaceCompare 1 draws the replaced shaders through a module that runs both and
 // counts where they differ (shown in the overlay) while showing the original. In the debug overlay and Oblivion.ini.
@@ -3596,7 +3606,8 @@ static float HeightFogWeather(const TESWeather* apWeather)
     return (apWeather->GetWeatherDataRaw(TESWeather::WD_FLAGS) & 0x0F) ? 1.0f : 0.0f;
 }
 
-static void ApplyHeightFog(NiD3DRenderer* apRenderer)
+// abVolumetric: the volumetric lighting pass runs this frame and replaces the analytic height fog.
+static void ApplyHeightFog(NiD3DRenderer* apRenderer, bool abVolumetric)
 {
     static bool s_bRegistered;
     if (!s_bRegistered)
@@ -3613,6 +3624,8 @@ static void ApplyHeightFog(NiD3DRenderer* apRenderer)
     bool bWater = f.fWaterHeight > -1e30f;
     if (iHeightFogDensity.uValue.i <= 0)
         s_pHeightFogOff = "off (density 0)";
+    else if (abVolumetric)
+        s_pHeightFogOff = "off (replaced by volumetric lighting)";
     else if (f.bInterior)
         s_pHeightFogOff = "off (interior)";
     else if (bWater && f.afCameraPos[2] < f.fWaterHeight)
@@ -4491,6 +4504,7 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
 
 // Hands the cascades to the receivers for the world draw (abOn) or turns the receivers off after it.
 static bool s_bSunShadowsDrawn;   // this world draw's receivers have the cascades
+static rhi::SunShadowParams s_kVolumetricSun;   // this frame's cascades for the volumetric lighting (iCascades 0: none)
 
 static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera, bool abOn)
 {
@@ -4545,10 +4559,203 @@ static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera,
             k.iCascades = 0;  // orthographic world camera: nothing to reconstruct
     }
     s_bSunShadowsDrawn = k.iCascades > 0;
+    if (abOn)
+        s_kVolumetricSun = k;   // the volumetric lighting after the world draw takes the same cascades
     if (!k.iCascades && !s_bWasOn)
         return;
     s_bWasOn = k.iCascades > 0;
     rhi::g_pActiveDevice->SetSunShadows(k);
+}
+
+static const char* s_pVolumetricOff = "off (quality 0)";
+
+static const char* VolumetricStatus()
+{
+    if (s_pVolumetricOff)
+        return s_pVolumetricOff;
+    return rhi::g_pVolumetricStatus;
+}
+
+// Volumetric lighting after the world draw, at the height fog point, in exteriors with the weather's fog and in
+// interiors; the medium is a quarter of the height fog's layer plus a haze that follows the hour (exteriors), or a
+// thin haze alone (interiors).
+// True while the volume ran this frame: the screen-space sun shafts (add-sun-shafts, not built yet) must check it and
+// stay off.
+static bool s_bVolumetricRunning;
+
+// Returns whether the volume runs this frame (then height fog's analytic pass and the screen-space sun shafts stay off).
+static bool ApplyVolumetric(NiD3DRenderer* apRenderer)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Volumetric lighting";
+        overlay::AddInt(kSection, "Quality", &iVolumetricQuality.uValue.i, 0, 3, "%d");
+        overlay::AddInt(kSection, "Density", &iVolumetricDensity.uValue.i, 0, 400, "%d%%");
+        overlay::AddInt(kSection, "Scattering", &iVolumetricScattering.uValue.i, 0, 400, "%d%%");
+        overlay::AddInt(kSection, "Anisotropy", &iVolumetricAnisotropy.uValue.i, 0, 95, "%d / 100");
+        overlay::AddInt(kSection, "Local lights (Ultra)", &iVolumetricLocalLights.uValue.i, 0, 400, "%d%%");
+        overlay::AddBool(kSection, "Temporal history", &bVolumetricTemporal.uValue.b);
+        overlay::AddInt(kSection, "Debug view", &iVolumetricDebug.uValue.i, 0, 2, "%d");
+        overlay::AddInt(kSection, "Debug slice", &iVolumetricDebugSlice.uValue.i, 0, 63, "%d");
+        overlay::AddText(kSection, VolumetricStatus);
+    }
+    const rhi::FrameParams& f = s_kFrameParams;
+    rhi::SunShadowParams kSun = s_kVolumetricSun;
+    s_kVolumetricSun.iCascades = 0;   // the next frame's world draw sets it again
+    s_pVolumetricOff = nullptr;
+    bool bWater = f.fWaterHeight > -1e30f;
+    if (iVolumetricQuality.uValue.i <= 0)
+        s_pVolumetricOff = "off (quality 0)";
+    else if (!f.bInterior && bWater && f.afCameraPos[2] < f.fWaterHeight)
+        s_pVolumetricOff = "off (under water)";
+    else if (!f.bInterior && f.fFogFar <= f.fFogNear)
+        s_pVolumetricOff = "off (no weather fog)";
+    if (s_pVolumetricOff || !rhi::g_pActiveDevice || apRenderer->GetD3DProj()[11] == 0.0f)
+        return false;
+    // The backend's last status: when it failed or skipped the volume, the analytic height fog stays the fallback.
+    const char* pStatus = rhi::g_pVolumetricStatus;
+    bool bBackendOk = !pStatus || (strncmp(pStatus, "failed", 6) != 0 && strncmp(pStatus, "skipped", 7) != 0);
+    Sky* pSky = Sky::GetInstance();
+    const TESWeather* pCur = pSky->GetCurrentWeather();
+    float fPct = pSky->GetCurrentWeatherPct();
+    fPct = fPct < 0.0f ? 0.0f : (fPct > 1.0f ? 1.0f : fPct);
+    float fWeather = HeightFogWeather(pCur) * fPct
+                     + HeightFogWeather(pSky->GetLastWeather() ? pSky->GetLastWeather() : pCur) * (1.0f - fPct);
+    float fDensity = Clamp(iVolumetricDensity.uValue.i, 0, 400) / 100.0f;
+    rhi::VolumetricParams k = {};
+    k.iQuality = Clamp(iVolumetricQuality.uValue.i, 1, 3);
+    k.kSun = kSun;
+    bool bFog = f.fFogFar > f.fFogNear;
+    k.fFar = !bFog ? 8000.0f : (f.fFogFar * 0.5f < 30000.0f ? f.fFogFar * 0.5f : 30000.0f);
+    if (f.bInterior && k.fFar > 8000.0f)
+        k.fFar = 8000.0f;
+    // A quarter of the height fog's layer at the same percent, and a haze that is thickest at dawn (the height fog's
+    // hour factor: 1 at dawn, 0.25 by day) and fades with distance in the backend (at most 38% at dawn, 11% by day):
+    // the volume adds light shafts, not more fog where the game's own fog is the distant haze.
+    float fHour = HeightFogHourFactor(f.fGameHour);
+    k.fExtinction = fDensity * 3.912f * 3.0f / f.fFogFar * fHour * fWeather;
+    k.fFalloff = 1.0f / (float)Clamp(iHeightFogFalloff.uValue.i, 100, 10000);
+    k.fBaseHeight = (bWater ? f.fWaterHeight : 0.0f) + (float)Clamp(iHeightFogBase.uValue.i, -5000, 5000);
+    k.fHaze = fDensity * 6.0e-5f * fHour * fWeather;
+    // The air's light. Exteriors: the fog colour split by the ratio of the flat ambient to the sunlight, the ambient
+    // share in the sky ambient's colour (its SH's mean, luminance 1). Interiors: the cell's ambient, no sun, a thin
+    // haze and no layer.
+    auto Luma = [](const float* c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
+    if (f.bInterior)
+    {
+        k.kSun.iCascades = 0;
+        k.fSunShare = 0.0f;
+        k.fExtinction = 0.0f;
+        k.fHaze = fDensity * 6.0e-5f;   // about 11% over the interior volume's 2000 units
+        for (int j = 0; j < 3; j++)
+            k.afAmbientAir[j] = f.afAmbient[j];
+    }
+    else
+    {
+        float afSun[3] = {f.afSunColor[0] * f.fSunIntensity, f.afSunColor[1] * f.fSunIntensity,
+                          f.afSunColor[2] * f.fSunIntensity};
+        float fAmb = Luma(f.afAmbient), fA = fAmb / (fAmb + Luma(afSun) + 1e-4f);
+        float fFogL = Luma(f.afFog);
+        float afHue[3];
+        for (int j = 0; j < 3; j++)
+            afHue[j] = s_bHaveSkyAmbient ? s_kSkyAmbient.afSH[0][j] * 0.282095f : f.afFog[j] / (fFogL + 1e-4f);
+        for (int j = 0; j < 3; j++)
+            k.afAmbientAir[j] = fA * fFogL * afHue[j];
+        k.fSunShare = 1.0f - fA;
+    }
+    // Point lights for Ultra: the eight nearest to the camera (distance minus radius), unshadowed.
+    // Gain 4 at 100%: a torch's halo shows in the thin air of an interior (the air's own light is the cell ambient).
+    k.fLocalLights = 4.0f * Clamp(iVolumetricLocalLights.uValue.i, 0, 400) / 100.0f;
+    float fNearestLight = -1.0f, fNearestR = 0.0f, afNearestC[3] = {};
+    k.iLights = 0;
+    if (k.iQuality >= 3 && k.fLocalLights > 0.0f)
+    {
+        ShadowSceneNode* pNode = BSShaderManager::GetShadowSceneNode(0);
+        float afKey[rhi::VolumetricParams::kMaxLights];
+        for (NiTListIterator kPos = pNode ? pNode->lLightList.GetHeadPos() : 0; kPos;)
+        {
+            ShadowSceneLight* pSL = pNode->lLightList.GetNext(kPos);
+            NiLight* pL = pSL ? (NiLight*)pSL->GetLight() : 0;
+            if (!pL || pSL == pNode->pSunLight)
+                continue;
+            float fDim = pL->GetDimmer() * pSL->fLODDimmer, fR = pL->GetSpecularColor().r;
+            const NiColor& kC = pL->GetDiffuseColor();
+            if (fDim <= 0.0f || fR <= 0.0f || kC.r + kC.g + kC.b <= 0.0f)
+                continue;
+            const NiPoint3& kP = pL->GetWorldTranslate();
+            float dx = kP.x - f.afCameraPos[0], dy = kP.y - f.afCameraPos[1], dz = kP.z - f.afCameraPos[2];
+            float fKey = sqrtf(dx * dx + dy * dy + dz * dz) - fR;
+            if (fKey > k.fFar)
+                continue;
+            int i = k.iLights;
+            if (i == rhi::VolumetricParams::kMaxLights)
+            {
+                int iFar = 0;   // replace the farthest kept light if this one is nearer
+                for (int j = 1; j < i; j++)
+                    if (afKey[j] > afKey[iFar])
+                        iFar = j;
+                if (fKey >= afKey[iFar])
+                    continue;
+                i = iFar;
+            }
+            else
+                k.iLights++;
+            float* L = k.afLights[i];
+            L[0] = dx;
+            L[1] = dy;
+            L[2] = dz;
+            L[3] = fR;
+            L[4] = kC.r * fDim;
+            L[5] = kC.g * fDim;
+            L[6] = kC.b * fDim;
+            L[7] = 0.0f;
+            afKey[i] = fKey;
+            if (fNearestLight < 0.0f || fKey < fNearestLight)
+            {
+                fNearestLight = fKey;
+                fNearestR = fR;
+                afNearestC[0] = L[4];
+                afNearestC[1] = L[5];
+                afNearestC[2] = L[6];
+            }
+        }
+    }
+    k.fScattering = Clamp(iVolumetricScattering.uValue.i, 0, 400) / 100.0f;
+    if (!bFog)
+    {
+        // No fog distances (an interior without fog): nothing is fogged, so the hand-over never starts.
+        k.fFogNear = 1e30f;
+        k.fFogFar = 2e30f;
+    }
+    else
+    {
+        k.fFogNear = f.fFogNear;
+        k.fFogFar = f.fFogFar;
+    }
+    k.fAnisotropy = Clamp(iVolumetricAnisotropy.uValue.i, 0, 95) / 100.0f;
+    k.iTemporal = bVolumetricTemporal.uValue.b ? 1 : 0;
+    k.iDebug = Clamp(iVolumetricDebug.uValue.i, 0, 2);
+    k.iDebugSlice = iVolumetricDebugSlice.uValue.i;
+    static int s_iLogged = -1;
+    static float s_fLoggedFog;
+    if (s_iLogged != k.iQuality || fabsf(f.fFogFar - s_fLoggedFog) > 0.2f * s_fLoggedFog)
+    {
+        s_iLogged = k.iQuality;
+        s_fLoggedFog = f.fFogFar;
+        rhi::Log("Volumetric lighting: quality %d, far %.0f (fog %.0f..%.0f), extinction at base %.3g, haze %.3g per unit, "
+                 "%d cascades, sun %.2f %.2f %.2f x %.2f, sun share %.2f, ambient air %.3f %.3f %.3f, %d lights%s",
+                 k.iQuality, k.fFar, f.fFogNear, f.fFogFar, k.fExtinction, k.fHaze, k.kSun.iCascades, f.afSunColor[0],
+                 f.afSunColor[1], f.afSunColor[2], f.fSunIntensity, k.fSunShare, k.afAmbientAir[0], k.afAmbientAir[1],
+                 k.afAmbientAir[2], k.iLights, f.bInterior ? ", interior" : "");
+        if (k.iLights)
+            rhi::Log("Volumetric lighting: nearest light %.0f units beyond its radius %.0f, colour %.2f %.2f %.2f",
+                     fNearestLight, fNearestR, afNearestC[0], afNearestC[1], afNearestC[2]);
+    }
+    rhi::g_pActiveDevice->ApplyVolumetric(k);
+    s_bVolumetricRunning = bBackendOk;
+    return bBackendOk;
 }
 
 // The sky ambient for the replacement shaders around the world draw (abOn), with the world camera the draw will set:
@@ -4772,7 +4979,9 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         rhi::g_pActiveDevice->BuildDepthPyramid();
     ApplyAmbientOcclusion(pRenderer);
     ApplyContactShadows(pRenderer);
-    ApplyHeightFog(pRenderer);
+    // The volume replaces height fog's analytic pass (the two are exclusive, so their order does not matter).
+    s_bVolumetricRunning = false;
+    ApplyHeightFog(pRenderer, ApplyVolumetric(pRenderer));
 #endif
 
     // The first person player is drawn last with its own shadow pass.
