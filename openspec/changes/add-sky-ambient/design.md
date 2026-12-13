@@ -179,3 +179,28 @@ darkens all of the light as before. Run `skyao2` (sky ambient 50, `--configs use
 shadows off RHI.log says "sky ambient occlusion off (sun shadows 0, ...)" and the rock base darkens by -39.4 (the
 same as at strength 0, within the scene's motion); after switching to quality 2 it says "on the ambient term
 (sun shadows 1, ...)".
+
+## Contrast (3.3)
+
+The user's check after the merge: the sky ambient does very little, it is hard to see. Two reasons [measured
+earlier]: the floor at the flat ambient removes every face that would go darker (F has a mean luminance of 1, so
+about half of all directions), and the irradiance of Oblivion's sky colours varies only a few percent by direction
+(13:00: flat 0.478 0.561 0.729, up at strength 50 0.478 0.582 0.731).
+
+Decision (user): make the floor optional with a contrast setting c (`iSkyAmbientContrast`, 0-100%):
+- variation: F' = max(1 + (F - 1) (1 + 2c), 0) per channel, up to three times the variation at full contrast;
+- floor: the flat ambient times (1 - c/2), down to half of it at full contrast;
+- the ambient is max(floor, mix(flat, luma(flat) F', strength)), so strength 0 is still the flat ambient exactly and
+  contrast 0 is the earlier behaviour.
+Default 50% [assumption: visible without being harsh; the user tunes it].
+
+Smoke runs at City Isle 13:00, `--configs user` (the user's ini now has sun shadows quality 2, ground bounce 100%)
+[measured]:
+- Run `skyc`, strength 50, full-frame crop of the pier and the ruins, luma against strength 0: contrast 0: mean
+  +1.13, 22.9% of pixels brighter by more than 4; contrast 50: +1.88, 36.4%; contrast 100: +2.82, 47.1%. Darker by
+  more than 4: 9.6%, 12.9%, 11.4% (mostly the scene's motion). The overlay text at contrast 100: flat 0.369 0.443
+  0.592, up 0.343 0.551 0.835, down 0.254 0.353 0.503. Seen: upward faces (post tops, planks, the ruins) clearly
+  bluer; the undersides darken little, because the noon sky's lower half is close to the flat ambient.
+- The comparison in that run was not 0 (max diff up to 1.21) because the sun shadows were on, which change the
+  sun's light by design. Run `skyc0` with the sun shadows off, strength 0 and contrast 100: 81 lines, all max diff
+  0.000000.

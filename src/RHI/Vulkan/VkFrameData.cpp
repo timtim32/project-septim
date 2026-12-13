@@ -68,7 +68,8 @@ static const char kPyrDown[] =
 //   mark = sun marker x, y, disc marker x, y (back buffer pixels)
 //   col0, col1 = six RGBA8 swatch colours (sky upper, sky lower, horizon, ambient, fog, sun)
 // With SKY (a 256-byte range; flag 8 draws the spheres):
-//   sky  = the flat ambient (rgb) and the sky ambient's strength; col1.z (float bits) the exaggeration, 0 none
+//   sky  = the flat ambient (rgb) and the sky ambient's strength; col1.z (float bits) the exaggeration, 0 none;
+//          col1.w (float bits) the contrast
 //   sh   = the sky ambient's nine coefficients (SkyAmbientParams.afSH)
 static const char kDbgPS[] =
     "#version 450\n"
@@ -129,8 +130,10 @@ static const char kDbgPS[] =
     "                vec3 n = vec3(d.x, -sqrt(1.0 - q), -d.y);\n"
     "                vec3 a = flatAmb;\n"
     // Exaggerated (exag > 0): strength 1, no floor, the difference to the flat ambient times exag.
+    "                float ct = uintBitsToFloat(pc.col1.w);\n"
+    "                vec3 F = max(1.0 + (SkyF(n) - 1.0) * (1.0 + 2.0 * ct), 0.0);\n"
     "                if (k == 1) a = exag > 0.0 ? max(flatAmb + (lum * SkyF(n) - flatAmb) * exag, 0.0)\n"
-    "                                           : max(flatAmb, mix(flatAmb, lum * SkyF(n), pc.sky.w));\n"
+    "                                           : max(flatAmb * (1.0 - 0.5 * ct), mix(flatAmb, lum * F, pc.sky.w));\n"
     "                res = vec4(a * expo, 1.0);\n"
     "            }\n"
     "        }\n"
@@ -209,6 +212,9 @@ void VulkanDevice::DestroyFrameDataPass()
     if (m_hDbgSampler)
         vkDestroySampler(m_hDevice, m_hDbgSampler, 0);
     m_hDbgSampler = VK_NULL_HANDLE;
+    if (m_hSkyAOSampler)
+        vkDestroySampler(m_hDevice, m_hSkyAOSampler, 0);
+    m_hSkyAOSampler = VK_NULL_HANDLE;
 }
 
 bool VulkanDevice::EnsurePyramidPass()
@@ -261,6 +267,15 @@ bool VulkanDevice::EnsurePyramidPass()
         kSamp.maxLod = VK_LOD_CLAMP_NONE;
         kSamp.addressModeU = kSamp.addressModeV = kSamp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         if (vkCreateSampler(m_hDevice, &kSamp, 0, &m_hDbgSampler) != VK_SUCCESS)
+            return false;
+    }
+    if (!m_hSkyAOSampler)
+    {
+        VkSamplerCreateInfo kSamp = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        kSamp.magFilter = kSamp.minFilter = VK_FILTER_LINEAR;
+        kSamp.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        kSamp.addressModeU = kSamp.addressModeV = kSamp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(m_hDevice, &kSamp, 0, &m_hSkyAOSampler) != VK_SUCCESS)
             return false;
     }
     struct
@@ -699,6 +714,7 @@ void VulkanDevice::W_DrawDebugView(const DebugViewParams& k)
         memcpy(&pc.f[24], m_kFrameParams.afAmbient, 3 * sizeof(float));
         pc.f[27] = m_kSkyAmbient.fStrength;
         pc.f[22] = k.iSkyAmbient == 2 ? 4.0f : 0.0f;   // exaggeration (col1.z)
+        pc.f[23] = m_kSkyAmbient.fContrast;            // col1.w
         memcpy(&pc.f[28], m_kSkyAmbient.afSH, sizeof(m_kSkyAmbient.afSH));
     }
     pc.f[11] = (float)uiFlags;

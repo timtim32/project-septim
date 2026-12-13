@@ -55,9 +55,7 @@ enum : uint32_t
     kBindingVSSampler0 = 32,
     kBindingCompare = 48,  // storage buffer: replacement comparison counters (comparison modules only)
     kBindingSunShadow = 49,    // uniform block SunShadow (sun shadow receivers only)
-    kBindingSunRecord = 50,    // storage buffer: per pixel depth, sun visibility and sun share (sun shadow receivers)
     kBindingSkyAmbient = 51,   // uniform block SkyAmbient (sky ambient receivers only)
-    kBindingSkyMark = 52,      // storage buffer: per pixel view depth of the nearest receiver that applied occlusion
     // Sky ambient receivers read the previous frame's ambient occlusion in pixel sampler slot s15 (the sun cascades
     // leave s13..s15 unread).
     kSkyAOSlot = 15,

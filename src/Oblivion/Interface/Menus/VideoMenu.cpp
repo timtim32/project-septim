@@ -885,6 +885,7 @@ extern SettingT<INISettingCollection> iSunShadowDistance;
 extern SettingT<INISettingCollection> iSunShadowSoftness;
 extern SettingT<INISettingCollection> iSkyAmbientStrength;
 extern SettingT<INISettingCollection> iSkyAmbientBounce;
+extern SettingT<INISettingCollection> iSkyAmbientContrast;
 extern SettingT<GameSettingCollection> sNormal;
 
 // Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
@@ -892,7 +893,7 @@ enum PortRow
 {
     ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
     ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_POSTAA, ROW_SHARPEN, ROW_GRADING, ROW_TONEMAP, ROW_HEIGHTFOG,
-    ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_SKYAMBIENT, ROW_SKYBOUNCE, ROW_COUNT
+    ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_SKYAMBIENT, ROW_SKYBOUNCE, ROW_SKYCONTRAST, ROW_COUNT
 };
 static const SInt32 kiPortFirstID = 49;
 static const SInt32 kiRetailRows = 27;
@@ -927,6 +928,7 @@ static const PortRowInfo kaPortRows[ROW_COUNT] = {
     {"sunsoft", "Sun Shadow Softness", false},
     {"skyambient", "Sky Ambient", false},
     {"skybounce", "Sky Ground Bounce", false},
+    {"skycontrast", "Sky Ambient Contrast", false},
 };
 static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
 static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
@@ -1065,6 +1067,7 @@ static const VideoRow kaVideoRows[] = {
     {0, 0, ROW_HEIGHTFOG},
     {0, 0, ROW_SKYAMBIENT},
     {0, 0, ROW_SKYBOUNCE},
+    {0, 0, ROW_SKYCONTRAST},
     {0, 0, ROW_POSTAA},
     {0, 0, ROW_SHARPEN},
     {0, 0, ROW_GRADING},
@@ -1345,6 +1348,9 @@ void VideoMenu::SetPortRowText()
         case ROW_SKYBOUNCE:
             snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientBounce.uValue.i);
             break;
+        case ROW_SKYCONTRAST:
+            snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientContrast.uValue.i);
+            break;
         default:
             continue;
         }
@@ -1438,6 +1444,10 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         break;
     case ROW_SKYBOUNCE:
         iSkyAmbientBounce.uValue.i = (SInt32)STEP(kauiSkyBounceSteps, (UInt32)(iSkyAmbientBounce.uValue.i > 0 ? iSkyAmbientBounce.uValue.i : 0), bUp);
+        break;
+    case ROW_SKYCONTRAST:
+        // 0 keeps the flat ambient as the floor; more lets faces turned from the sky go darker.
+        iSkyAmbientContrast.uValue.i = (SInt32)STEP(kauiSkyBounceSteps, (UInt32)(iSkyAmbientContrast.uValue.i > 0 ? iSkyAmbientContrast.uValue.i : 0), bUp);
         break;
     case ROW_HEIGHTFOG:
         // Live from the next frame.

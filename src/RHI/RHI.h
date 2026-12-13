@@ -552,6 +552,9 @@ struct SkyAmbientParams
     float fP00, fP11, fP20, fP21, fP22, fP32;  // the world camera's D3D projection
     float fStrength;          // 0..1; 0 the original flat ambient
     float fGroundBounce;      // 0..1 as built
+    // 0..1: lowers the floor from the flat ambient to (1 - c/2) of it and multiplies the variation by direction by
+    // (1 + 2c); 0 the flat ambient as the floor
+    float fContrast;
     int bOn;                  // receivers use it (the world draw)
     // Occlusion on the ambient term (strength > 0): the receivers multiply their ambient by the previous frame's
     // ambient occlusion, reprojected with afReproj (this camera's view space to the previous frame's clip space, D3D

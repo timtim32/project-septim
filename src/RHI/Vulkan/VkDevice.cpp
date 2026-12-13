@@ -152,6 +152,12 @@ VulkanDevice::~VulkanDevice()
             m_pBackBuffer1x->Release();
         if (m_pAutoDepth1x)
             m_pAutoDepth1x->Release();
+        for (VkSurfaceObj*& p : m_apSunDepthRef)
+        {
+            if (p)
+                p->Release();
+            p = nullptr;
+        }
         for (FrameSlot& f : m_akFrames)
         {
             for (auto& fn : f.deferred)
@@ -1281,6 +1287,21 @@ void VulkanDevice::BeginRenderingIfNeeded()
             h = std::min(h, p->Height());
             uiColorCount = i + 1;
         }
+    }
+    if (uiColorCount == 1 && RecvTagInPass())
+    {
+        VkRenderingAttachmentInfo& a = akColor[1];
+        Transition(hCmd, m_kRecvTag, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        m_kRecvTag.lastUse = m_kRecvTag.lastMainUse = m_uiSerial;
+        a.imageView = m_kRecvTag.sampledView;
+        if (m_uiRecvTagCleared != m_uiPresents)
+        {
+            a.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            a.clearValue.color.uint32[0] = a.clearValue.color.uint32[1] = 0xFFFFFFFFu;
+            a.clearValue.color.uint32[2] = a.clearValue.color.uint32[3] = 0xFFFFFFFFu;
+            m_uiRecvTagCleared = m_uiPresents;
+        }
+        uiColorCount = 2;
     }
     VkRenderingAttachmentInfo kDepth = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo kStencil = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};

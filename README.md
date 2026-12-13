@@ -168,12 +168,16 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
 - [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Sky
   Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
-  horizon, ground below, a glow toward the sun) instead of one flat colour; it never goes below the flat ambient,
-  so night and overcast keep their look. With ambient occlusion and the sun shadows on, the occlusion darkens only
+  horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes
+  below the flat ambient, so night and overcast keep their look. With ambient occlusion and the sun shadows on, the occlusion darkens only
   their ambient, not the sun, so sunlit ground beside rocks keeps its light (the sun shadows ground them instead);
   with the sun shadows off the occlusion darkens all of the light as before. Needs bReplaceSLS and bReplaceLand
 - [Display] iSkyAmbientBounce=50: how much of the ground colour below is sunlit bounce rather than the sky's lower
   colour, in percent (Video menu: Sky Ground Bounce)
+- [Display] iSkyAmbientContrast=50: how much the sky ambient shapes objects, in percent (Video menu: Sky Ambient
+  Contrast). 0 keeps the flat ambient as the minimum; higher values strengthen the difference between faces toward
+  and away from the sky (up to three times) and let faces turned from the sky go darker, down to half the flat
+  ambient at 100
 - [Display] iSkyAmbientInterior=50: the share of the strength used in interiors, in percent; inside, the cell's
   ambient gets only a mild, neutral lift on upward faces (F10 overlay only)
 - [Display] iSkyAmbientDebug=0: 1 draws two spheres in the top right corner, flat ambient left and sky

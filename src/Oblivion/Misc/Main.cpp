@@ -3102,6 +3102,7 @@ SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);   
 SettingT<INISettingCollection> iSkyAmbientStrength("iSkyAmbientStrength:Display", 50); // percent; 0 the flat ambient
 SettingT<INISettingCollection> iSkyAmbientBounce("iSkyAmbientBounce:Display", 50);     // percent sunlit ground below
 SettingT<INISettingCollection> iSkyAmbientInterior("iSkyAmbientInterior:Display", 50); // percent of the strength inside
+SettingT<INISettingCollection> iSkyAmbientContrast("iSkyAmbientContrast:Display", 50); // percent; 0 the flat floor
 SettingT<INISettingCollection> iSkyAmbientDebug("iSkyAmbientDebug:Display", 0);        // spheres: 1 as lit, 2 exaggerated
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
 SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
@@ -3814,10 +3815,14 @@ static void SkyAmbientAt(const float* afFlat, float x, float y, float z, float* 
         n[c] = fLen > 0.0f ? n[c] / fLen : 0.0f;
     rhi::EvalSkyAmbient(s_kSkyAmbient, n, F);
     float fLuma = 0.2126f * afFlat[0] + 0.7152f * afFlat[1] + 0.0722f * afFlat[2];
+    float fC = s_kSkyAmbient.fContrast;
     for (int c = 0; c < 3; c++)
     {
-        float v = afFlat[c] + (fLuma * F[c] - afFlat[c]) * s_kSkyAmbient.fStrength;
-        afOut[c] = v > afFlat[c] ? v : afFlat[c];
+        float Fc = 1.0f + (F[c] - 1.0f) * (1.0f + 2.0f * fC);
+        Fc = Fc > 0.0f ? Fc : 0.0f;
+        float v = afFlat[c] + (fLuma * Fc - afFlat[c]) * s_kSkyAmbient.fStrength;
+        float fFloor = afFlat[c] * (1.0f - 0.5f * fC);
+        afOut[c] = v > fFloor ? v : fFloor;
     }
 }
 
@@ -3863,6 +3868,7 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
         static const char kSky[] = "Sky ambient";
         overlay::AddInt(kSky, "Strength", &iSkyAmbientStrength.uValue.i, 0, 100, "%d%%");
         overlay::AddInt(kSky, "Ground bounce", &iSkyAmbientBounce.uValue.i, 0, 100, "%d%%");
+        overlay::AddInt(kSky, "Contrast", &iSkyAmbientContrast.uValue.i, 0, 100, "%d%%");
         overlay::AddInt(kSky, "Interiors (of strength)", &iSkyAmbientInterior.uValue.i, 0, 100, "%d%%");
         static const char* const kapSkyDebug[] = {"Off", "Spheres (flat, sky)", "Spheres, exaggerated x4"};
         overlay::AddChoice(kSky, "Debug view", &iSkyAmbientDebug.uValue.i, kapSkyDebug, 3);
@@ -3970,6 +3976,7 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
     // SetSkyAmbientReceivers sends it with that frame's camera).
     rhi::BuildSkyAmbient(f, Clamp(iSkyAmbientBounce.uValue.i, 0, 100) / 100.0f, s_kSkyAmbient);
     s_kSkyAmbient.fStrength = SkyAmbientStrength(f.bInterior);
+    s_kSkyAmbient.fContrast = Clamp(iSkyAmbientContrast.uValue.i, 0, 100) / 100.0f;
     s_bHaveSkyAmbient = true;
 
     // With the frame data view on, a line per second in RHI.log, to follow the values over a day.
@@ -4553,6 +4560,7 @@ static void SetSkyAmbientReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera
     rhi::SkyAmbientParams& k = s_kSkyAmbient;
     TESObjectCELL* pInterior = tes ? tes->GetInterior() : 0;
     k.fStrength = SkyAmbientStrength(pInterior != 0);
+    k.fContrast = Clamp(iSkyAmbientContrast.uValue.i, 0, 100) / 100.0f;
     k.bOn = 0;
     k.bSunShadows = s_bSunShadowsDrawn;
     if (abOn && apCamera && k.fStrength > 0.0f)

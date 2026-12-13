@@ -183,11 +183,10 @@ static const char kGtaoDenoise[] =
 // is similar); the sky and everything past the fade distance stay exactly 1.
 static const char kGtaoComposite[] =
     "layout(location = 0) out vec4 outColor;\n"
-    "layout(set = 0, binding = 5, std430) readonly buffer SkyMark { uint uMark[]; };\n"
+    "layout(set = 0, binding = 5) uniform usampler2D uMark;\n"   // the receiver tag (r: the sky ambient mark)
     "bool Marked(ivec2 p, float z) {\n"
-    "    uint stride = uint(pc.misc2.z);\n"
-    "    if (stride == 0u || uint(p.x) >= stride || p.y >= int(pc.misc2.w)) return false;\n"
-    "    uint m = uMark[uint(p.y) * stride + uint(p.x)];\n"
+    "    if (pc.misc2.z <= 0.0 || p.x >= int(pc.misc2.z) || p.y >= int(pc.misc2.w)) return false;\n"
+    "    uint m = texelFetch(uMark, p, 0).r;\n"
     "    return m != 0xFFFFFFFFu && abs(uintBitsToFloat(m) - z) <= 0.002 * z;\n"
     "}\n"
     "void main() {\n"
@@ -363,7 +362,7 @@ bool VulkanDevice::EnsureGtaoPass()
             {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
             {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0},
             {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, eBoth, 0},
-            {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},  // the sky ambient mark
+            {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0},  // the receiver tag
         };
         VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
@@ -507,14 +506,13 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
                       (1.0f + 2.0f * (float)aiView[1] / (float)aiView[3] - k.fP21) / k.fP11};
     const VkShaderStageFlags eBoth = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     // Pixels the sky ambient receivers occluded themselves this frame (not in the debug view, which shows it all).
-    bool bMark = !k.bDebug && m_bSkyAOActive && m_uiSkyMarkPresent == m_uiPresents && m_kSkyMark.buffer;
+    bool bMark = !k.bDebug && m_bSkyAOActive && m_uiSkyMarkPresent == m_uiPresents && m_kRecvTag.image;
     if (bMark)
     {
-        afPC[22] = (float)m_uiSkyMarkW;
-        afPC[23] = (float)std::min<uint32_t>(m_uiSkyMarkRows, h);
+        afPC[22] = (float)m_kRecvTag.width;
+        afPC[23] = (float)std::min<uint32_t>(std::min(m_uiSkyMarkRows, m_kRecvTag.height), h);
     }
-    if (!m_kSkyMark.buffer)
-        EnsureSkyMark(1, 1);   // binding 5 always holds a buffer
+    bool bTag = RecvTagReadable(hCmd);   // binding 5 holds the tag (1x1 before any receiver used it)
 
     // The depth buffer readable by compute and fragment shaders (an execution and memory dependency on its writes
     // even when it already is in its sampled layout); the GTAO images: earlier reads done before they are written.
@@ -571,14 +569,14 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
             wr.descriptorType = i == 3 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             wr.pImageInfo = &akImg[i];
         }
-        VkDescriptorBufferInfo kMark = {m_kSkyMark.buffer, 0, VK_WHOLE_SIZE};
+        VkDescriptorImageInfo kMark = {m_hDbgSampler, m_kRecvTag.sampledView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet kMarkWrite = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        if (eBind == VK_PIPELINE_BIND_POINT_GRAPHICS && m_kSkyMark.buffer)
+        if (eBind == VK_PIPELINE_BIND_POINT_GRAPHICS && bTag)
         {
             kMarkWrite.dstBinding = 5;
             kMarkWrite.descriptorCount = 1;
-            kMarkWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            kMarkWrite.pBufferInfo = &kMark;
+            kMarkWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            kMarkWrite.pImageInfo = &kMark;
         }
         vkCmdPushDescriptorSetKHR(hCmd, eBind, m_hGtaoPipeLayout, 0, n, akWrites);
         if (kMarkWrite.dstBinding == 5)
@@ -643,8 +641,6 @@ void VulkanDevice::ApplyGtao(const AmbientOcclusionParams& k, GpuImage& kColor, 
     m_kPyrMinMax.lastUse = m_kPyrMinMax.lastMainUse = m_uiSerial;
     for (GpuImage& r : m_akGtaoImage)
         r.lastUse = r.lastMainUse = m_uiSerial;
-    if (m_kSkyMark.buffer)
-        m_kSkyMark.lastUse = m_uiSerial;
     // The next frame's sky ambient receivers read this run's image (m_akGtaoImage[1]).
     m_uiGtaoPresent = k.bDebug ? ~0ull : m_uiPresents;
     for (int i = 0; i < 4; i++)

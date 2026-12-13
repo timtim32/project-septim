@@ -32,12 +32,12 @@ struct SkyAmbientBlock
     float afSH[9][4];
     float afRot[3][4];
     float afProj[4];      // P00, P11, P20, P21
-    float afProj2[4];     // P22, P32, strength, unused
+    float afProj2[4];     // P22, P32, strength, contrast
     float afViewport[4];  // x + 0.5, y + 0.5, width, height
     float afZRange[4];    // MinZ, 1 / (MaxZ - MinZ), mark stride, mark rows (0: no occlusion)
     float afReproj[16];   // view space -> the previous frame's clip space (D3D row vectors)
     float afAOView[4];    // the previous GTAO run's world viewport (full pixels)
-    float afAOMisc[4];    // 1 / its far plane, its half width, half height, unused
+    float afAOMisc[4];    // 1 / its far plane, its width, height (half size), unused
 };
 
 }  // namespace
@@ -66,12 +66,13 @@ void VulkanDevice::PushSkyAmbientBlock(VkCommandBuffer hCmd)
         b.afProj2[1] = p.fP32;
         bool bValid = m_bHaveSkyAmbient && p.bOn && p.fP00 != 0.0f && p.fP32 != 0.0f && v.Width && v.Height;
         b.afProj2[2] = bValid ? p.fStrength : 0.0f;
+        b.afProj2[3] = p.fContrast;
         memcpy(b.afViewport, afView, sizeof(b.afViewport));
         b.afZRange[0] = v.MinZ;
         b.afZRange[1] = v.MaxZ > v.MinZ ? 1.0f / (v.MaxZ - v.MinZ) : 1.0f;
         if (bValid && m_bSkyAOActive && m_uiSkyMarkPresent == m_uiPresents)
         {
-            b.afZRange[2] = (float)m_uiSkyMarkW;
+            b.afZRange[2] = (float)m_kRecvTag.width;
             b.afZRange[3] = (float)m_uiSkyMarkRows;
             memcpy(b.afReproj, p.afReproj, sizeof(b.afReproj));
             memcpy(b.afAOView, m_afGtaoView, sizeof(b.afAOView));
@@ -87,47 +88,86 @@ void VulkanDevice::PushSkyAmbientBlock(VkCommandBuffer hCmd)
     if (!m_hSkyBlockBuffer)
         return;
     VkDescriptorBufferInfo kBuf = {m_hSkyBlockBuffer, m_uiSkyBlockOffset, sizeof(SkyAmbientBlock)};
-    VkWriteDescriptorSet aw[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-    aw[0].dstBinding = kBindingSkyAmbient;
-    aw[0].descriptorCount = 1;
-    aw[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    aw[0].pBufferInfo = &kBuf;
-    uint32_t n = 1;
-    VkDescriptorBufferInfo kMark = {VK_NULL_HANDLE, 0, VK_WHOLE_SIZE};
-    if (m_bSkyMarkReady && (m_kSkyMark.buffer || EnsureSkyMark(1, 1)))
-    {
-        kMark.buffer = m_kSkyMark.buffer;
-        aw[1].dstBinding = kBindingSkyMark;
-        aw[1].descriptorCount = 1;
-        aw[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        aw[1].pBufferInfo = &kMark;
-        n = 2;
-    }
-    vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, n, aw);
+    VkWriteDescriptorSet kWrite = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    kWrite.dstBinding = kBindingSkyAmbient;
+    kWrite.descriptorCount = 1;
+    kWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    kWrite.pBufferInfo = &kBuf;
+    vkCmdPushDescriptorSetKHR(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hPipelineLayout, 0, 1, &kWrite);
 }
 
-bool VulkanDevice::EnsureSkyMark(uint32_t w, uint32_t h)
+bool VulkanDevice::EnsureRecvTag(uint32_t w, uint32_t h)
 {
-    if (m_kSkyMark.buffer && m_uiSkyMarkW >= w && m_uiSkyMarkH >= h)
-        return true;
-    if (m_kSkyMark.buffer)
-    {
-        GpuBuffer kOld = m_kSkyMark;
-        Defer([this, kOld]() mutable { DestroyBuffer(kOld); });
-        m_kSkyMark = GpuBuffer();
-    }
     w = std::max(w, 1u);
     h = std::max(h, 1u);
-    if (!CreateBuffer((VkDeviceSize)w * h * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                      false, m_kSkyMark))
+    if (m_kRecvTag.image && m_kRecvTag.width == w && m_kRecvTag.height == h)
+        return true;
+    DestroyImage(m_kRecvTag);
+    VkImageCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    kInfo.imageType = VK_IMAGE_TYPE_2D;
+    kInfo.format = VK_FORMAT_R32G32_UINT;   // r sky mark (view depth bits), g sun record
+    kInfo.extent = {w, h, 1};
+    kInfo.mipLevels = kInfo.arrayLayers = 1;
+    kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    kInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    kInfo.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    VmaAllocationCreateInfo kAlloc = {};
+    kAlloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    kAlloc.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    GpuImage& r = m_kRecvTag;
+    if (vmaCreateImage(m_hAllocator, &kInfo, &kAlloc, &r.image, &r.alloc, 0) != VK_SUCCESS)
     {
-        m_kSkyMark = GpuBuffer();
-        m_uiSkyMarkW = m_uiSkyMarkH = 0;
+        r = GpuImage();
         return false;
     }
-    NameObject(VK_OBJECT_TYPE_BUFFER, (uint64_t)m_kSkyMark.buffer, "sky ambient mark");
-    m_uiSkyMarkW = w;
-    m_uiSkyMarkH = h;
+    r.format = kInfo.format;
+    r.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    r.width = w;
+    r.height = h;
+    r.usage = kInfo.usage;
+    r.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    r.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    r.sampledView = CreateView(r, VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1, false, 0);
+    NameObject(VK_OBJECT_TYPE_IMAGE, (uint64_t)r.image, "receiver tag");
+    m_uiRecvTagCleared = ~0ull;
+    if (w > 1)
+        Log("Vulkan: receiver tag %ux%u", w, h);
+    return true;
+}
+
+bool VulkanDevice::ActivateRecvTag()
+{
+    if (!m_bRecvTagReady || !m_apRT[0] || !m_apRT[0]->m_pStorage->hasImage || m_apRT[0]->m_pStorage->img.samples > 1)
+        return false;
+    const TexStorage* pTarget = m_apRT[0]->m_pStorage;
+    if (m_uiRecvTagPresent == m_uiPresents && m_pRecvTagTarget == pTarget && m_kRecvTag.image)
+        return true;
+    EndRendering();   // the next pass on the target takes the tag
+    if (!EnsureRecvTag(m_apRT[0]->Width(), m_apRT[0]->Height()))
+        return false;
+    if (m_pRecvTagTarget != pTarget)
+        m_uiRecvTagCleared = ~0ull;
+    m_pRecvTagTarget = pTarget;
+    m_uiRecvTagPresent = m_uiPresents;
+    return true;
+}
+
+bool VulkanDevice::RecvTagInPass() const
+{
+    if (m_uiRecvTagPresent != m_uiPresents || !m_kRecvTag.image || !m_apRT[0] || m_apRT[0]->m_pStorage != m_pRecvTagTarget)
+        return false;
+    for (uint32_t i = 1; i < kMaxRenderTargets; i++)
+        if (m_apRT[i])
+            return false;
+    return m_kRecvTag.width >= m_apRT[0]->Width() && m_kRecvTag.height >= m_apRT[0]->Height();
+}
+
+bool VulkanDevice::RecvTagReadable(VkCommandBuffer hCmd)
+{
+    if (!m_kRecvTag.image && !(m_bRecvTagReady && EnsureRecvTag(1, 1)))
+        return false;
+    Transition(hCmd, m_kRecvTag, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    m_kRecvTag.lastUse = m_kRecvTag.lastMainUse = m_uiSerial;
     return true;
 }
 
@@ -156,26 +196,9 @@ void VulkanDevice::W_SetSkyAmbient(const SkyAmbientParams& k)
     }
     if (!bWant)
         return;
-    uint32_t w = m_apRT[0]->Width(), h = m_apRT[0]->Height();
-    if (!EnsureSkyMark(w, h))
+    uint32_t h = m_apRT[0]->Height();
+    if (!ActivateRecvTag())
         return;
-    EndRendering();
-    VkCommandBuffer hCmd = MainCmd();
-    VkMemoryBarrier2 kBar = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-    kBar.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    kBar.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    kBar.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-    kBar.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    VkDependencyInfo kDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    kDep.memoryBarrierCount = 1;
-    kDep.pMemoryBarriers = &kBar;
-    vkCmdPipelineBarrier2(hCmd, &kDep);
-    vkCmdFillBuffer(hCmd, m_kSkyMark.buffer, 0, (VkDeviceSize)m_uiSkyMarkW * h * 4, 0xFFFFFFFFu);
-    kBar.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-    kBar.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    kBar.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    kBar.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    vkCmdPipelineBarrier2(hCmd, &kDep);
     m_uiSkyMarkRows = h;
     m_uiSkyMarkPresent = m_uiPresents;
     m_bSkyAOActive = true;
