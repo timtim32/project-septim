@@ -4133,6 +4133,15 @@ void SunShadowsInvalidate()
         s_akSunCascade[i].bValid = false;
     s_bSunStepValid = false;
 }
+
+// The cascade's depth surface as the renderer holds it now: a device reset (a window or mode change) recreates the
+// target's renderer data, so a pointer kept from an earlier frame can be freed memory.
+static rhi::Surface* CascadeSurface(const SunCascade& c)
+{
+    NiDepthStencilBuffer* pDS = c.spTarget ? c.spTarget->GetRenderTargetGroup()->GetDepthStencilBuffer() : 0;
+    NiDX92DBufferData* pData = pDS ? (NiDX92DBufferData*)pDS->GetRendererData() : 0;
+    return pData ? pData->GetSurface() : nullptr;
+}
 NiPointer<NiCamera> s_spSunCamera;
 NiPointer<ShadowSceneLight> s_spSunLight;   // the depth passes' light: its specular red is the depth range
 int s_iSunCascades = 0;                     // cascades rendered this frame (0: receivers off)
@@ -4239,9 +4248,7 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         if (i < n && !c.spTarget)
         {
             c.spTarget = BSShaderManager::pTextureManager->CreateRenderedTexture(apRenderer, uiSize, uiSize, 0x72, 0, 0x100);
-            NiDepthStencilBuffer* pDS = c.spTarget ? c.spTarget->GetRenderTargetGroup()->GetDepthStencilBuffer() : 0;
-            NiDX92DBufferData* pData = pDS ? (NiDX92DBufferData*)pDS->GetRendererData() : 0;
-            c.pDepth = pData ? pData->GetSurface() : nullptr;
+            c.pDepth = CascadeSurface(c);
             if (!c.pDepth)
             {
                 c.spTarget = 0;
@@ -4525,8 +4532,19 @@ static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera,
         k.iCascades = s_iSunCascades;
         for (int i = 0; i < s_iSunCascades; i++)
         {
-            const SunCascade& c = s_akSunCascade[i];
-            k.apDepth[i] = c.pDepth;
+            SunCascade& c = s_akSunCascade[i];
+            rhi::Surface* pNow = CascadeSurface(c);
+            if (pNow != c.pDepth)
+            {
+                c.pDepth = pNow;   // recreated by a device reset: its contents are gone, so redraw it next frame
+                c.bValid = false;
+            }
+            if (!pNow)
+            {
+                k.iCascades = i;   // no surface: receive only from the cascades before it
+                break;
+            }
+            k.apDepth[i] = pNow;
             double adT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, kCamPos.x - c.adPos[0], kCamPos.y - c.adPos[1],
                               kCamPos.z - c.adPos[2], 1};
             double adV[16], adP[16], adM[16];
