@@ -40,6 +40,7 @@ struct ContactShadowParams;
 struct HeightFogParams;
 struct VolumetricParams;
 struct SunShaftParams;
+struct ReflectionParams;
 struct PostProcessParams;
 struct TonemapParams;
 struct BloomParams;
@@ -308,6 +309,10 @@ public:
     virtual void ApplyHeightFog(const HeightFogParams& kParams) { (void)kParams; }
     virtual void ApplyVolumetric(const VolumetricParams& kParams) { (void)kParams; }
     virtual void ApplySunShafts(const SunShaftParams& kParams) { (void)kParams; }
+    // Screen-space reflections (ReflectionParams): written into the water's reflection texture, or marched for a
+    // composite over interior water after the world draw, from the bound colour and depth targets before the water
+    // draws. A no-op on backends without it.
+    virtual void ApplyReflections(const ReflectionParams& kParams) { (void)kParams; }
     // Replacement shaders: bit (ReplacementClass - 1) of uiMask draws that class with its hand-written shaders instead
     // of the translated originals, from the next draw on. iCompare 1 draws every replaced shader through a module that
     // runs both and counts where they differ (g_pReplacementStatus), while showing the original.
@@ -508,6 +513,39 @@ struct SunShaftParams
     float fLength;      // 0..1: how far toward the sun each pixel gathers (share of the distance to it)
     int iSamples;       // per blur pass (two passes: iSamples^2 effective)
     int iDebug;         // 1: the shafts alone over black, with a dot at the sun's position
+};
+
+// What the last screen-space reflection pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pReflectionStatus;
+
+// Screen-space reflections on water (VkSSR.cpp), written into the water's own reflection texture. Sent by the first
+// reflective water draw of the world draw (WaterShader), when the opaque scene is in the colour and depth targets and
+// the water is not: the backend intersects every pixel's view ray with the water plane (the plane the game's planar
+// reflection was rendered for), marches the reflected ray through a depth min chain at half resolution with the
+// water's normal straight up (world z), and writes what it hits into the reflection texture, faded toward the screen's
+// edges and for rays that turn back toward the camera. The water shader then samples it as the game's reflection, with
+// its waves, Fresnel term, tint and fog; where a ray leaves the screen or hits nothing, the game's reflection stays.
+// Interior water samples a fixed cube map instead, which is not written: there the march runs at the same point
+// (kReflectMarch) and a second call after the world draw (kReflectComposite) blends its hits over the water pixels
+// (where the depth lies on the water plane) by the game's Fresnel term.
+enum ReflectionMode
+{
+    kReflectWrite = 0,      // march and write the hits into pTarget
+    kReflectMarch = 1,      // march only, for a kReflectComposite later in the frame
+    kReflectComposite = 2,  // blend this frame's kReflectMarch over the water pixels of the bound target
+};
+struct ReflectionParams
+{
+    int iMode;            // ReflectionMode; kReflectComposite reads only fIntensity and iDebug
+    float fIntensity;     // 0..3: multiplies the hit confidence (the share of the game's reflection replaced, capped at 1)
+    int iQuality;         // 1..3: march iterations (Low 32, Medium 64, High 128)
+    int iDebug;           // 1: tint where the water plane is in view; 2: the hits alone (black where a ray missed);
+                          // 3: the march (red: iterations used, green: share of the ray marched, blue: a hit)
+    Texture* pTarget;     // the reflection texture (D3D layout: the water samples it at 0.5 * NDC + 0.5, v up)
+    float afView[16];     // the world camera's view and projection (FrameParams conventions)
+    float afProj[16];
+    float fPlaneHeight;   // the water plane's world z minus the camera's (negative: the camera is above it)
+    float fFresnel;       // the water's Fresnel F0 (WaterShader::fFresnelAmount), for kReflectComposite
 };
 
 // Replacement shader classes (bit c - 1 of SetReplacementShaders' mask).

@@ -890,6 +890,13 @@ void VulkanDevice::ApplySunShafts(const SunShaftParams& kParams)
     Emit([this, k]() { W_ApplySunShafts(k); });
 }
 
+void VulkanDevice::ApplyReflections(const ReflectionParams& kParams)
+{
+    ReflectionParams k = kParams;
+    CsRef<Texture> kRef(k.pTarget);   // the reflection texture lives until the pass ran
+    Emit([this, k, kRef = std::move(kRef)]() { W_ApplyReflections(k); });
+}
+
 void VulkanDevice::ApplyHeightFog(const HeightFogParams& kParams)
 {
     HeightFogParams k = kParams;

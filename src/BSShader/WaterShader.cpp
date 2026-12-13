@@ -1,5 +1,10 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/watershader.cpp).
 #include "BSShader/BlurShader.h"
+#ifdef VIBLIVION
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9TextureData.h"
+#include "RHI/RHI.h"
+#endif
 #include "BSShader/BlurShader_P20.h"
 #include "BSShader/BoltShader.h"
 #include "BSShader/BSRenderedTexture.h"
@@ -274,6 +279,63 @@ static inline float WaterTimeNow() { return BSShaderManager::pTimerFunction ? BS
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 - PC1.0 - XB1.0 -.
 static inline float WaterTimeNow() { return BSShaderManager::pTimerFunction ? BSShaderManager::pTimerFunction(1, 1) : 0.0f; }
 #endif
+#ifdef VIBLIVION
+WaterSSRRequest g_kWaterSSR = {};
+float g_fWaterReflectionHeight = 0.0f;
+
+void WaterShader::SendScreenSpaceReflections(NiD3DPass* apPass)
+{
+    // Once per world draw, at the first water draw that samples the rendered exterior reflection, or at the first
+    // interior water surface draw: the opaque scene is in the colour and depth targets then, the water and what draws
+    // after it not yet.
+    if (!g_kWaterSSR.bOn || g_kWaterSSR.bSent || !rhi::g_pActiveDevice || WaterShader::bUnderWater)
+        return;
+    bool bInterior = WaterShader::bInterior;
+    NiDX9TextureData* pData = 0;
+    if (bInterior)
+    {
+        // The surface passes (0-5) and the wading passes (7-10); not under water, lava, LOD or editor water.
+        bool bSurface = false;
+        for (int i = 0; i <= 10; i++)
+            if (i != 6 && (NiD3DPass*)spPass[i] == apPass)
+                bSurface = true;
+        if (!bSurface || !g_kWaterSSR.bInteriorWater)
+            return;
+    }
+    else
+    {
+        if (!pReflectionTexture || apPass->m_kStages.GetAt(0)->m_pkTexture != (NiTexture*)pReflectionTexture)
+            return;
+        pData = (NiDX9TextureData*)pReflectionTexture->GetRendererData();
+        if (!pData || !pData->GetD3DTexture())
+            return;
+    }
+    NiD3DRenderer* pRenderer = (NiD3DRenderer*)NiRenderer::GetRenderer();
+    if (!pRenderer || pRenderer->GetD3DProj()[11] == 0.0f)
+        return;
+    g_kWaterSSR.bSent = true;
+    float fPlane = (bInterior ? g_kWaterSSR.fInteriorWaterZ : g_fWaterReflectionHeight) - g_kWaterSSR.fCameraZ;
+    if (fPlane >= 0.0f)
+    {
+        g_kWaterSSR.pStatus = "idle (camera at or below the reflection plane)";
+        return;
+    }
+    rhi::ReflectionParams k;
+    k.iMode = bInterior ? rhi::kReflectMarch : rhi::kReflectWrite;
+    k.fFresnel = WaterShader::fFresnelAmount;
+    k.fIntensity = g_kWaterSSR.fIntensity;
+    k.iQuality = g_kWaterSSR.iQuality;
+    k.iDebug = g_kWaterSSR.iDebug;
+    k.pTarget = pData ? (rhi::Texture*)pData->GetD3DTexture() : 0;
+    memcpy(k.afView, pRenderer->GetD3DView(), sizeof(k.afView));
+    memcpy(k.afProj, pRenderer->GetD3DProj(), sizeof(k.afProj));
+    k.fPlaneHeight = fPlane;
+    rhi::g_pActiveDevice->ApplyReflections(k);
+    g_kWaterSSR.pStatus = nullptr;
+    g_kWaterSSR.bComposite = bInterior;
+}
+#endif
+
 // Name src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x007DCBD0 XB1.2.1 0x826F7E40 PC1.2 0x007EBBD0 PC1.1 0x00883B30 PC1.0 0x008856A0 XB1.0 ?.
 UInt32 WaterShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* apSkin, NiGeometryData::RendererData* apRendererData, const NiPropertyState* apState, const NiDynamicEffectState* apEffects, const NiTransform& arWorld, const NiBound& arWorldBound)
@@ -400,6 +462,9 @@ UInt32 WaterShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance*
     WaterShader::pQPosAdjust.r = kO.x;
     WaterShader::pQPosAdjust.g = kO.y;
     WaterShader::pQPosAdjust.b = kO.z;
+#ifdef VIBLIVION
+    SendScreenSpaceReflections(pPass);
+#endif
     m_kPasses.SetAt(m_uiPassCount, NiD3DPassPtr(pPass));
     ++m_uiPassCount;
     return 0;
