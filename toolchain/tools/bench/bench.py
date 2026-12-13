@@ -20,9 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 SPIKE_MS = 200.0
 COLUMNS = ['gpu_ms', 'cpu_ms', 'gpu_water', 'gpu_offscreen', 'gpu_scene', 'gpu_post', 'gpu_other', 'gpu_fx_ao',
-           'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth', 'gpu_fx_cs', 'gpu_fx_fog', 'gpu_fx_vol', 'draws', 'fence_ms', 'submit_ms']
+           'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth', 'gpu_fx_cs', 'gpu_fx_fog', 'gpu_fx_vol', 'gpu_fx_shafts', 'draws', 'fence_ms', 'submit_ms']
 EFFECTS = ['gpu_fx_ao', 'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth', 'gpu_fx_cs', 'gpu_fx_fog',
-           'gpu_fx_vol']
+           'gpu_fx_vol', 'gpu_fx_shafts']
 OUTPUTS = ['VkProfile.csv', 'Harness.log', 'FPSFrames.csv', 'FPSPhases.csv', 'RHI.log']
 
 
@@ -360,15 +360,15 @@ def write_summary(out, results):
              f"GPU and CPU in ms; statistics leave out warm-up frames and load spikes. Label: measured.", '']
     for sid, cfgs in results['scenes'].items():
         lines += [f'## {sid}', '',
-                  '| config | runs | fps | GPU mean | p50 | p95 | p99 | spread | CPU mean | CPU p99 | draws | AO | post | tonemap | bloom | depth pyramid | contact shadows | height fog | volumetric lighting | scene | warm-up | spikes |',
-                  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
+                  '| config | runs | fps | GPU mean | p50 | p95 | p99 | spread | CPU mean | CPU p99 | draws | AO | post | tonemap | bloom | depth pyramid | contact shadows | height fog | volumetric lighting | sun shafts | scene | warm-up | spikes |',
+                  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
         base = None
         for name, d in cfgs.items():
             s = d.get('summary') or {}
             c = s.get('columns', {})
             g, cpu = c.get('gpu_ms'), c.get('cpu_ms')
             if not s:
-                lines.append(f'| {name} | 0 | failed | | | | | | | | | | | | | | | | | | | |')
+                lines.append(f'| {name} | 0 | failed | | | | | | | | | | | | | | | | | | | | |')
                 continue
             lines.append(f"| {name} | {s['runs']} | {s['fps']} | {fmt(g)} | {fmt(g, 'p50')} | {fmt(g, 'p95')} | {fmt(g, 'p99')} | "
                          f"{fmt(g, 'spread')} | {fmt(cpu)} | {fmt(cpu, 'p99')} | {fmt(c.get('draws'))} | "
@@ -377,7 +377,7 @@ def write_summary(out, results):
             if base is None:
                 base = (name, g)
             elif g and base[1]:
-                lines.append(f"| {name} vs {base[0]} | | | {g['mean'] - base[1]['mean']:+.2f} | | {g['p95'] - base[1]['p95']:+.2f} | | | | | | | | | | | | | | | | |")
+                lines.append(f"| {name} vs {base[0]} | | | {g['mean'] - base[1]['mean']:+.2f} | | {g['p95'] - base[1]['p95']:+.2f} | | | | | | | | | | | | | | | | | |")
         names = list(cfgs)
         shot_a = first_shot(out, sid, names[0])
         for name in names[1:]:

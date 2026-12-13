@@ -892,6 +892,7 @@ extern SettingT<INISettingCollection> iVolumetricScattering;
 extern SettingT<INISettingCollection> iVolumetricAnisotropy;
 extern SettingT<INISettingCollection> iVolumetricLocalLights;
 extern SettingT<INISettingCollection> iVolumetricDebug;
+extern SettingT<INISettingCollection> iSunShafts;
 extern SettingT<GameSettingCollection> sNormal;
 
 // Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
@@ -900,7 +901,7 @@ enum PortRow
     ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
     ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_POSTAA, ROW_SHARPEN, ROW_GRADING, ROW_TONEMAP, ROW_HEIGHTFOG,
     ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_SKYAMBIENT, ROW_SKYBOUNCE, ROW_SKYCONTRAST,
-    ROW_VOLUME, ROW_VOLDENSITY, ROW_VOLSCATTER, ROW_VOLANISO, ROW_VOLLIGHTS, ROW_VOLDEBUG, ROW_COUNT
+    ROW_VOLUME, ROW_VOLDENSITY, ROW_VOLSCATTER, ROW_VOLANISO, ROW_VOLLIGHTS, ROW_VOLDEBUG, ROW_SUNSHAFTS, ROW_COUNT
 };
 static const SInt32 kiPortFirstID = 49;
 static const SInt32 kiRetailRows = 27;
@@ -942,6 +943,7 @@ static const PortRowInfo kaPortRows[ROW_COUNT] = {
     {"volaniso", "Volumetric Anisotropy", false},
     {"vollights", "Volumetric Local Lights", false},
     {"voldebug", "Volumetric Debug", false},
+    {"sunshafts", "Sun Shafts", false},
 };
 static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
 static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
@@ -963,6 +965,7 @@ static const UInt32 kauiVolDensitySteps[] = {25, 50, 75, 100, 150, 200, 300};   
 static const UInt32 kauiVolScatterSteps[] = {25, 50, 75, 100, 150, 200};         // scattering strength, %
 static const UInt32 kauiVolAnisoSteps[] = {0, 20, 40, 60, 80};                   // Henyey-Greenstein g x 100
 static const UInt32 kauiVolLightSteps[] = {0, 50, 100, 200, 400};                // point lights at Ultra, %
+static const UInt32 kauiSunShaftSteps[] = {0, 50, 100, 150, 200};               // sun shaft intensity, %, 0 = off
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
@@ -1088,6 +1091,7 @@ static const VideoRow kaVideoRows[] = {
     {0, 0, ROW_VOLANISO},
     {0, 0, ROW_VOLLIGHTS},
     {0, 0, ROW_VOLDEBUG},
+    {0, 0, ROW_SUNSHAFTS},
     {0, 0, ROW_SKYAMBIENT},
     {0, 0, ROW_SKYBOUNCE},
     {0, 0, ROW_SKYCONTRAST},
@@ -1392,6 +1396,11 @@ void VideoMenu::SetPortRowText()
             if (iVolumetricLocalLights.uValue.i <= 0)
                 pText = sOff.uValue.str;
             break;
+        case ROW_SUNSHAFTS:
+            snprintf(ac, sizeof(ac), "%d%%", (int)iSunShafts.uValue.i);
+            if (iSunShafts.uValue.i <= 0)
+                pText = sOff.uValue.str;
+            break;
         case ROW_VOLDEBUG:
             pText = iVolumetricDebug.uValue.i == 2 ? "Slice" : iVolumetricDebug.uValue.i == 1 ? "Light Only"
                   : sOff.uValue.str;
@@ -1509,6 +1518,10 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         break;
     case ROW_VOLLIGHTS:
         iVolumetricLocalLights.uValue.i = (SInt32)STEP(kauiVolLightSteps, (UInt32)(iVolumetricLocalLights.uValue.i > 0 ? iVolumetricLocalLights.uValue.i : 0), bUp);
+        break;
+    case ROW_SUNSHAFTS:
+        // Live from the next frame; off while volumetric lighting runs.
+        iSunShafts.uValue.i = (SInt32)STEP(kauiSunShaftSteps, (UInt32)(iSunShafts.uValue.i > 0 ? iSunShafts.uValue.i : 0), bUp);
         break;
     case ROW_VOLDEBUG:
         iVolumetricDebug.uValue.i = (iVolumetricDebug.uValue.i + (bUp ? 1 : 2)) % 3;   // Off, light alone, one slice

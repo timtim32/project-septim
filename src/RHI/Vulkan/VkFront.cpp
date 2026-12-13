@@ -884,6 +884,12 @@ void VulkanDevice::ApplyContactShadows(const ContactShadowParams& kParams)
     Emit([this, k]() { W_ApplyContactShadows(k); });
 }
 
+void VulkanDevice::ApplySunShafts(const SunShaftParams& kParams)
+{
+    SunShaftParams k = kParams;
+    Emit([this, k]() { W_ApplySunShafts(k); });
+}
+
 void VulkanDevice::ApplyHeightFog(const HeightFogParams& kParams)
 {
     HeightFogParams k = kParams;
