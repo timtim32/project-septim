@@ -106,6 +106,11 @@ public:
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 0x007DCBD0 XB1.2.1 0x826F7E40 PC1.2 0x007EBBD0 PC1.1 0x00883B30 PC1.0 0x008856A0 XB1.0 ?.
     UInt32 UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* apSkin, NiGeometryData::RendererData* apRendererData, const NiPropertyState* apState, const NiDynamicEffectState* apEffects, const NiTransform& arWorld, const NiBound& arWorldBound);
+#ifdef VIBLIVION
+    // Screen-space reflections: at the first draw of the world draw whose pass samples the rendered exterior
+    // reflection, sends g_kWaterSSR to the backend with the view, the projection and that reflection texture.
+    void SendScreenSpaceReflections(NiD3DPass* apPass);
+#endif
     // FUNCTION PC1.2.1 0x007DB260 XB1.2.1 0x826F7200 PC1.2 0x007EA260 PC1.1 0x00882160 PC1.0 0x00883CF0 XB1.0 ?.
     virtual ~WaterShader();
 
@@ -138,5 +143,29 @@ public:
 
 extern float g_afWaterScrollRate[2];
 extern WaterShader* g_pkWaterShader;
+#ifdef VIBLIVION
+// Screen-space reflections (RHI/Vulkan/VkSSR.cpp), written into the water's own reflection texture before the water
+// samples it, so the water shader's waves, Fresnel term, tint and fog apply to them as to the game's reflection.
+// Main::DrawWorld fills the request around the world draw; WaterShader::SendScreenSpaceReflections sends it once, at
+// the first draw of reflective exterior water (pStatus: why it did not, null when sent). Interior water samples a
+// fixed cube map instead: there the first surface draw sends a march only (bComposite), and Main blends its hits over
+// the water after the world draw.
+struct WaterSSRRequest
+{
+    bool bOn;              // asked for this world draw
+    bool bSent;            // sent, or decided against, this world draw
+    float fIntensity;      // 0..3: the share of the game's reflection the hits replace (capped at 1 per pixel)
+    int iQuality;          // 1..3
+    int iDebug;            // 0..3
+    float fCameraZ;        // the world camera's world z
+    bool bInteriorWater;   // the camera is in an interior cell with water, at fInteriorWaterZ (world z)
+    float fInteriorWaterZ;
+    bool bComposite;       // an interior march was sent: Main composites it after the world draw
+    const char* pStatus;   // why nothing was sent, or null
+};
+extern WaterSSRRequest g_kWaterSSR;
+// The world z of the plane the exterior reflection was last rendered for (TESWaterSystem::RenderWaterGroupStencil).
+extern float g_fWaterReflectionHeight;
+#endif
 
 #endif

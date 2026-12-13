@@ -108,6 +108,19 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
 - [Display] iSunShaftLength=60: how far the beams reach toward the sun, in percent of the distance to it (10-100)
 - [Display] iSunShaftSamples=16: taps per blur pass (4-32; two passes, so 16 gives 256)
 - [Display] iSunShaftDebug=0: 1 shows the shafts alone over black, with a ring at the sun's position (F10 overlay only)
+- [Display] iSSR=0: screen-space reflections on water in percent, 0 = off (F10 overlay: Reflections (water)). What is
+  on screen (docks, ships, rocks, walls, people) is written into the game's own water reflection where it is found,
+  so the water's waves, Fresnel term, tint and fog apply to it as before; it replaces the game's softer reflection
+  there instead of adding a second image. Where the reflected object is off screen or hidden (or behind the weapon
+  in hand), the game's reflection stays, with a soft fade toward the screen's edges. Interior water (whose own
+  reflection is a fixed map) gets the found reflections blended over it by the game's Fresnel term instead. Nothing
+  under water; off with multisampling (iMultiSample)
+- [Display] iSSRQuality=2: how far the reflection search reaches, 1 low, 2 medium, 3 high (32, 64 or 128 steps
+  through a depth pyramid at half resolution)
+- [Display] iSSRDebug=0: 1 tints the water the reflections apply to in cyan (indoors also, red to yellow, what lies
+  in front of the water's height), 2 shows the found reflections alone
+  (black where the search missed), 3 shows the search (red: steps used, green: how far it got, blue: found) (F10
+  overlay only)
 - [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
   hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
   the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
@@ -230,6 +243,6 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
 - `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
   `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
   the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary), as have the contact
-  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog") the volumetric lighting (`gpu_fx_vol`, "volumetric lighting") and the sun shafts (`gpu_fx_shafts`, "sun shafts").
+  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog"), the volumetric lighting (`gpu_fx_vol`, "volumetric lighting"), the sun shafts (`gpu_fx_shafts`, "sun shafts") and the water reflections (`gpu_fx_ssr`, "reflections").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

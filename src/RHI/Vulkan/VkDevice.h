@@ -665,6 +665,7 @@ public:
     void W_ApplyHeightFog(const HeightFogParams& kParams);
     void W_ApplyVolumetric(const VolumetricParams& kParams);
     void W_ApplySunShafts(const SunShaftParams& kParams);
+    void W_ApplyReflections(const ReflectionParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
@@ -923,7 +924,7 @@ public:
     VkShaderModule m_hAOVS = VK_NULL_HANDLE;
     bool m_bAOFailed = false;
     // Full-screen composite pipelines: write the output, multiply the target by it, or blend it by its alpha.
-    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2, kAOVolume = 3, kAOAdd = 4 };
+    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2, kAOVolume = 3, kAOAdd = 4, kAOWriteAll = 5 };
     VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iMode, VkPipelineLayout hLayout);
     void DestroyAOPass();
     VkDescriptorSetLayout m_hGtaoSetLayout = VK_NULL_HANDLE;
@@ -970,6 +971,34 @@ public:
     bool m_bShFailed = false;
     bool EnsureSunShaftPass();
     void DestroySunShaftPass();
+    // Screen-space reflections (VkSSR.cpp): before the water draws, a half-resolution Hi-Z march of the rays the water
+    // plane reflects into RGBA16F (hit colour premultiplied by its confidence), then a blended write of the hits into
+    // the water's reflection texture (pipelines per its format).
+    VkDescriptorSetLayout m_hSsrSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hSsrPipeLayout = VK_NULL_HANDLE;
+    VkSampler m_hSsrLinear = VK_NULL_HANDLE, m_hSsrPoint = VK_NULL_HANDLE;
+    VkShaderModule m_hSsrMarchPS = VK_NULL_HANDLE, m_hSsrCompositePS = VK_NULL_HANDLE;
+    VkPipeline m_hSsrMarchPipe = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kSsrCompositePipes;   // (target format, pipeline): the texture write
+    // Interior water: the march's push constants kept for the composite over the water after the world draw.
+    VkShaderModule m_hSsrOverlayPS = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kSsrOverlayPipes;     // (target format, pipeline)
+    float m_afSsrPendingPC[28] = {};
+    uint64_t m_uiSsrPendingPresent = ~0ull;                         // m_uiPresents of the kept march
+    GpuImage m_kSsrImage;                                           // RGBA16F at half resolution
+    // The march's own min/max chain (RG16F, the depth pyramid's layout) of the depth before the water draws: level 0
+    // from the depth (own compute pass), the levels below with the depth pyramid's down pass.
+    GpuImage m_kSsrPyr;
+    std::vector<VkImageView> m_kSsrPyrViews;
+    VkDescriptorSetLayout m_hSsrPyrSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hSsrPyrPipeLayout = VK_NULL_HANDLE;
+    VkPipeline m_hSsrPyrFirstPipe = VK_NULL_HANDLE;
+    bool m_bSsrFailed = false;
+    bool EnsureReflectionPass();
+    void W_CompositeReflections(const ReflectionParams& kParams);
+    bool EnsureReflectionPyramid(uint32_t uiWidth, uint32_t uiHeight);
+    void DestroyReflectionPyramid();
+    void DestroyReflectionPass();
     // Volumetric lighting (VkVolumetric.cpp): inject and integrate in compute, applied by a blended full-screen pass.
     VkDescriptorSetLayout m_hVolSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_hVolPipeLayout = VK_NULL_HANDLE;
@@ -1345,6 +1374,7 @@ public:
     void ApplyHeightFog(const HeightFogParams& kParams) override;
     void ApplyVolumetric(const VolumetricParams& kParams) override;
     void ApplySunShafts(const SunShaftParams& kParams) override;
+    void ApplyReflections(const ReflectionParams& kParams) override;
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
@@ -1358,7 +1388,7 @@ public:
     void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 14, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 15, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;

@@ -19,6 +19,9 @@
 #include "BSShader/BSShaderAccumulator.h"
 #include "BSShader/BSShaderManager.h"
 #include "BSShader/BSShaderProperty.h"
+#ifdef VIBLIVION
+#include "BSShader/WaterShader.h"
+#endif
 #include "BSShader/DebugShader.h"
 #include "BSShader/HDRShader.h"
 #include "BSShader/TallGrassGroup.h"
@@ -3095,6 +3098,12 @@ SettingT<INISettingCollection> iSunShafts("iSunShafts:Display", 0);             
 SettingT<INISettingCollection> iSunShaftLength("iSunShaftLength:Display", 60);      // percent of the way to the sun
 SettingT<INISettingCollection> iSunShaftSamples("iSunShaftSamples:Display", 16);    // taps per blur pass
 SettingT<INISettingCollection> iSunShaftDebug("iSunShaftDebug:Display", 0);         // 1 the shafts alone
+// Screen-space reflections on water (RHI/Vulkan/VkSSR.cpp): what is on screen, reflected in the water, written into the
+// water's own reflection where a ray hits (the game's reflection stays elsewhere); interior water, whose reflection is a
+// fixed map, gets the hits blended over it after the world draw. In the debug overlay and Oblivion.ini.
+SettingT<INISettingCollection> iSSR("iSSR:Display", 0);                   // intensity, percent; 0 = off
+SettingT<INISettingCollection> iSSRQuality("iSSRQuality:Display", 2);     // 1 low, 2 medium, 3 high (march length)
+SettingT<INISettingCollection> iSSRDebug("iSSRDebug:Display", 0);         // 1 plane tint, 2 hits alone, 3 the march
 // Replacement shaders (RHI/Vulkan/VkReplacement.cpp): hand-written versions of original lighting shaders, per class.
 // 0 draws the translated originals. iReplaceCompare 1 draws the replaced shaders through a module that runs both and
 // counts where they differ (shown in the overlay) while showing the original. In the debug overlay and Oblivion.ini.
@@ -3532,7 +3541,14 @@ static rhi::FrameParams s_kFrameParams;                 // the last block sent (
 static float s_afPrevView[16], s_afPrevProj[16], s_afPrevCamera[3];
 static bool s_bHavePrevFrame = false;
 
-// Whether an effect that reads the depth pyramid is on this frame: GTAO or the pyramid's debug view.
+// Screen-space reflections are on: the first reflective water draw of the world draw sends them.
+static bool ReflectionsWanted()
+{
+    return iSSR.uValue.i > 0;
+}
+
+// Whether an effect that reads the depth pyramid is on this frame: GTAO or the pyramid's debug view. (The reflections
+// build their own chain, before the water draws.)
 static bool DepthPyramidWanted()
 {
     return iDepthPyramidDebug.uValue.i > 0 || iSSAOStrength.uValue.i > 0;
@@ -4597,6 +4613,63 @@ static const char* VolumetricStatus()
     return rhi::g_pVolumetricStatus;
 }
 
+static const char* s_pReflectionOff = "off (intensity 0)";
+static const char* ReflectionStatus()
+{
+    if (s_pReflectionOff)
+        return s_pReflectionOff;
+    return rhi::g_pReflectionStatus;
+}
+
+// Screen-space reflections: the request the first reflective water draw sends (WaterShader::SendScreenSpaceReflections),
+// set up before the world draw. The reflected scene is the opaque scene before the occlusion, contact shadows and fog.
+static void RequestReflections(NiCamera* apCamera)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Reflections (water)";
+        overlay::AddInt(kSection, "Intensity", &iSSR.uValue.i, 0, 300, "%d%%");
+        overlay::AddInt(kSection, "Quality", &iSSRQuality.uValue.i, 1, 3, "%d");
+        overlay::AddInt(kSection, "Debug view", &iSSRDebug.uValue.i, 0, 3, "%d");
+        overlay::AddText(kSection, ReflectionStatus);
+    }
+    WaterSSRRequest& r = g_kWaterSSR;
+    r.bOn = ReflectionsWanted() && apCamera;
+    r.bSent = false;
+    r.pStatus = "idle (no reflective water drawn)";
+    r.fIntensity = Clamp(iSSR.uValue.i, 0, 300) / 100.0f;
+    r.iQuality = Clamp(iSSRQuality.uValue.i, 1, 3);
+    r.iDebug = Clamp(iSSRDebug.uValue.i, 0, 3);
+    r.fCameraZ = apCamera ? apCamera->GetWorldTranslate().z : 0.0f;
+    r.bComposite = false;
+    TESObjectCELL* pInterior = tes ? tes->GetInterior() : 0;
+    r.bInteriorWater = pInterior && pInterior->GetWaterHeight() > -1e30f;
+    r.fInteriorWaterZ = pInterior ? pInterior->GetWaterHeight() : 0.0f;
+}
+
+// After the world draw: what the overlay shows when nothing was sent.
+static void FinishReflections()
+{
+    g_kWaterSSR.bOn = false;
+    s_pReflectionOff = !ReflectionsWanted() ? "off (intensity 0)" : g_kWaterSSR.pStatus;
+}
+
+// Interior water: its hits blended over the water pixels, after the occlusion and contact shadows and before the fog
+// (the water and its reflection are fogged alike).
+static void CompositeReflections()
+{
+    if (!g_kWaterSSR.bComposite || !rhi::g_pActiveDevice)
+        return;
+    g_kWaterSSR.bComposite = false;
+    rhi::ReflectionParams k = {};
+    k.iMode = rhi::kReflectComposite;
+    k.fIntensity = g_kWaterSSR.fIntensity;
+    k.iDebug = g_kWaterSSR.iDebug;
+    rhi::g_pActiveDevice->ApplyReflections(k);
+}
+
 static const char* s_pSunShaftOff = "off (intensity 0)";
 static const char* SunShaftStatus()
 {
@@ -5023,9 +5096,11 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
 #ifdef VIBLIVION
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), true);
     SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), true);
+    RequestReflections(pScene->GetCamera());
 #endif
     NiDrawScene(pScene->GetCamera(), (NiAVObject*)pScene, *pCuller, 0);
 #ifdef VIBLIVION
+    FinishReflections();
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), false);
     SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), false);
 #endif
@@ -5040,6 +5115,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         rhi::g_pActiveDevice->BuildDepthPyramid();
     ApplyAmbientOcclusion(pRenderer);
     ApplyContactShadows(pRenderer);
+    CompositeReflections();
     // The volume replaces height fog's analytic pass (the two are exclusive, so their order does not matter).
     s_bVolumetricRunning = false;
     ApplyHeightFog(pRenderer, ApplyVolumetric(pRenderer));

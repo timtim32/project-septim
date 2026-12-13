@@ -311,6 +311,9 @@ VkPipeline VulkanDevice::AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iM
         kAtt.alphaBlendOp = VK_BLEND_OP_ADD;
         kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
     }
+    else if (iMode == kAOWriteAll)
+        kAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                              VK_COLOR_COMPONENT_A_BIT;   // write the output with its alpha
     else
         kAtt.colorWriteMask = eFormat == VK_FORMAT_R8_UNORM
                                   ? VK_COLOR_COMPONENT_R_BIT

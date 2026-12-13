@@ -1284,6 +1284,9 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
         fHeight = pCell->GetWaterHeight();
         fLastWaterHeight = fHeight;
     }
+#ifdef VIBLIVION
+    g_fWaterReflectionHeight = fHeight;   // the screen-space reflections' water plane
+#endif
 
     NiPlane kWaterPlane(NiPoint3(0.0f, 0.0f, 1.0f), NiPoint3(0.0f, 0.0f, fHeight));
 
