@@ -3092,6 +3092,11 @@ SettingT<INISettingCollection> iVolumetricLocalLights("iVolumetricLocalLights:Di
 SettingT<INISettingCollection> bVolumetricTemporal("bVolumetricTemporal:Display", true);   // jitter + history
 SettingT<INISettingCollection> iVolumetricDebug("iVolumetricDebug:Display", 0);    // 1 light alone, 2 one slice
 SettingT<INISettingCollection> iVolumetricDebugSlice("iVolumetricDebugSlice:Display", 8);
+// Screen-space sun shafts: the cheap option for the lower presets (off while volumetric lighting runs).
+SettingT<INISettingCollection> iSunShafts("iSunShafts:Display", 0);                 // intensity, percent; 0 = off
+SettingT<INISettingCollection> iSunShaftLength("iSunShaftLength:Display", 60);      // percent of the way to the sun
+SettingT<INISettingCollection> iSunShaftSamples("iSunShaftSamples:Display", 16);    // taps per blur pass
+SettingT<INISettingCollection> iSunShaftDebug("iSunShaftDebug:Display", 0);         // 1 the shafts alone
 // Replacement shaders (RHI/Vulkan/VkReplacement.cpp): hand-written versions of original lighting shaders, per class.
 // 0 draws the translated originals. iReplaceCompare 1 draws the replaced shaders through a module that runs both and
 // counts where they differ (shown in the overlay) while showing the original. In the debug overlay and Oblivion.ini.
@@ -4594,11 +4599,51 @@ static const char* VolumetricStatus()
     return rhi::g_pVolumetricStatus;
 }
 
+static const char* s_pSunShaftOff = "off (intensity 0)";
+static const char* SunShaftStatus()
+{
+    if (s_pSunShaftOff)
+        return s_pSunShaftOff;
+    return rhi::g_pSunShaftStatus;
+}
+
+// Screen-space sun shafts after height fog or the volume (so occlusion does not darken them), before the first-person
+// view. The backend projects the sun and records nothing while it is off the screen or below the horizon.
+static void ApplySunShafts(NiD3DRenderer* apRenderer, bool abVolumetric)
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Sun shafts";
+        overlay::AddInt(kSection, "Intensity", &iSunShafts.uValue.i, 0, 300, "%d%%");
+        overlay::AddInt(kSection, "Length", &iSunShaftLength.uValue.i, 10, 100, "%d%%");
+        overlay::AddInt(kSection, "Samples per pass", &iSunShaftSamples.uValue.i, 4, 32, "%d");
+        overlay::AddInt(kSection, "Debug view", &iSunShaftDebug.uValue.i, 0, 1, "%d");
+        overlay::AddText(kSection, SunShaftStatus);
+    }
+    const rhi::FrameParams& f = s_kFrameParams;
+    s_pSunShaftOff = nullptr;
+    if (iSunShafts.uValue.i <= 0)
+        s_pSunShaftOff = "off (intensity 0)";
+    else if (abVolumetric)
+        s_pSunShaftOff = "off (replaced by volumetric lighting)";
+    else if (f.bInterior)
+        s_pSunShaftOff = "off (interior)";
+    if (s_pSunShaftOff || !rhi::g_pActiveDevice || apRenderer->GetD3DProj()[11] == 0.0f)
+        return;
+    rhi::SunShaftParams k;
+    k.fIntensity = Clamp(iSunShafts.uValue.i, 0, 300) / 100.0f;
+    k.fLength = Clamp(iSunShaftLength.uValue.i, 10, 100) / 100.0f;
+    k.iSamples = Clamp(iSunShaftSamples.uValue.i, 4, 32);
+    k.iDebug = iSunShaftDebug.uValue.i == 1;
+    rhi::g_pActiveDevice->ApplySunShafts(k);
+}
+
 // Volumetric lighting after the world draw, at the height fog point, in exteriors with the weather's fog and in
 // interiors; the medium is a quarter of the height fog's layer plus a haze that follows the hour (exteriors), or a
 // thin haze alone (interiors).
-// True while the volume ran this frame: the screen-space sun shafts (add-sun-shafts, not built yet) must check it and
-// stay off.
+// True while the volume ran this frame: the screen-space sun shafts stay off.
 static bool s_bVolumetricRunning;
 
 // Returns whether the volume runs this frame (then height fog's analytic pass and the screen-space sun shafts stay off).
@@ -5000,6 +5045,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     // The volume replaces height fog's analytic pass (the two are exclusive, so their order does not matter).
     s_bVolumetricRunning = false;
     ApplyHeightFog(pRenderer, ApplyVolumetric(pRenderer));
+    ApplySunShafts(pRenderer, s_bVolumetricRunning);
 #endif
 
     // The first person player is drawn last with its own shadow pass.

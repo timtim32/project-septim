@@ -161,6 +161,13 @@ MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivi
   0 shows the raw volume (F10 overlay only)
 - [Display] iVolumetricDebug=0: 1 shows the volume's light alone, 2 one slice of it (iVolumetricDebugSlice, F10
   overlay) (Video menu: Volumetric Debug)
+- [Display] iSunShafts=0: screen-space sun shafts in percent, 0 = off (Video menu: Sun Shafts). Beams radiate from
+  the sun through gaps in trees, buildings and clouds, in the sun's colour; they fade as the sun leaves the screen or
+  nears the horizon and are off at night, in interiors and while volumetric lighting runs (the cheaper option for
+  lower settings; it only works with the sun on or near the screen)
+- [Display] iSunShaftLength=60: how far the beams reach toward the sun, in percent of the distance to it (10-100)
+- [Display] iSunShaftSamples=16: taps per blur pass (4-32; two passes, so 16 gives 256)
+- [Display] iSunShaftDebug=0: 1 shows the shafts alone over black, with a ring at the sun's position (F10 overlay only)
 - [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
   hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
   the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
@@ -283,6 +290,6 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
 - `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
   `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
   the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary), as have the contact
-  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog") and the volumetric lighting (`gpu_fx_vol`, "volumetric lighting").
+  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog") the volumetric lighting (`gpu_fx_vol`, "volumetric lighting") and the sun shafts (`gpu_fx_shafts`, "sun shafts").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.

@@ -662,6 +662,7 @@ public:
     void W_ApplyContactShadows(const ContactShadowParams& kParams);
     void W_ApplyHeightFog(const HeightFogParams& kParams);
     void W_ApplyVolumetric(const VolumetricParams& kParams);
+    void W_ApplySunShafts(const SunShaftParams& kParams);
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
@@ -919,7 +920,7 @@ public:
     VkShaderModule m_hAOVS = VK_NULL_HANDLE;
     bool m_bAOFailed = false;
     // Full-screen composite pipelines: write the output, multiply the target by it, or blend it by its alpha.
-    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2, kAOVolume = 3 };
+    enum { kAOWrite = 0, kAOMultiply = 1, kAOBlend = 2, kAOVolume = 3, kAOAdd = 4 };
     VkPipeline AOPipeline(VkShaderModule hPS, VkFormat eFormat, int iMode, VkPipelineLayout hLayout);
     void DestroyAOPass();
     VkDescriptorSetLayout m_hGtaoSetLayout = VK_NULL_HANDLE;
@@ -955,6 +956,17 @@ public:
     bool m_bHfFailed = false;
     bool EnsureHeightFogPass();
     void DestroyHeightFogPass();
+    // Sun shafts (VkSunShafts.cpp): a half-resolution sky mask, two radial blur passes and an additive composite.
+    VkDescriptorSetLayout m_hShSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hShPipeLayout = VK_NULL_HANDLE;
+    VkSampler m_hShLinear = VK_NULL_HANDLE, m_hShPoint = VK_NULL_HANDLE;
+    VkShaderModule m_hShMaskPS = VK_NULL_HANDLE, m_hShBlurPS = VK_NULL_HANDLE, m_hShAddPS = VK_NULL_HANDLE;
+    VkPipeline m_hShMaskPipe = VK_NULL_HANDLE, m_hShBlurPipe = VK_NULL_HANDLE;
+    std::vector<std::pair<int, VkPipeline>> m_kShAddPipes;   // (target format x 2 + debug, pipeline)
+    GpuImage m_akShaft[2];                                    // R16F at half resolution: mask, then blur ping-pong
+    bool m_bShFailed = false;
+    bool EnsureSunShaftPass();
+    void DestroySunShaftPass();
     // Volumetric lighting (VkVolumetric.cpp): inject and integrate in compute, applied by a blended full-screen pass.
     VkDescriptorSetLayout m_hVolSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_hVolPipeLayout = VK_NULL_HANDLE;
@@ -1326,6 +1338,7 @@ public:
     void ApplyContactShadows(const ContactShadowParams& kParams) override;
     void ApplyHeightFog(const HeightFogParams& kParams) override;
     void ApplyVolumetric(const VolumetricParams& kParams) override;
+    void ApplySunShafts(const SunShaftParams& kParams) override;
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
@@ -1339,7 +1352,7 @@ public:
     void DrawDebugView(const DebugViewParams& kParams) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 13, kProfOther = 4, kProfQueries = 256 };
+    enum { kProfCategories = 14, kProfOther = 4, kProfQueries = 256 };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;

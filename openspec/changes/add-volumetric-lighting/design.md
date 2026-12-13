@@ -170,8 +170,8 @@ walls follows the palette lock and is left for the user's check in task 3.2.
 The volume runs before height fog in the frame and reports whether it ran; while it does, height fog's analytic pass
 records nothing and its overlay status reads "off (replaced by volumetric lighting)". When the backend failed or
 skipped the volume (its last status starts with "failed" or "skipped"), height fog stays the fallback. The two passes
-are exclusive, so their order does not matter. The screen-space sun shafts (add-sun-shafts) are not built yet; the flag
-`s_bVolumetricRunning` in Main.cpp is the switch they must check when they land.
+are exclusive, so their order does not matter. The screen-space sun shafts (add-sun-shafts, built after this task) check
+the flag `s_bVolumetricRunning` in Main.cpp and stay off while the volume runs.
 
 Check (measured; Dragonclaw Rock, 18:00, clear, height fog 96%, sun shadows High, one run, 60 fps cap, sound off,
 camera frozen; volume off, High, off in 8 s windows):

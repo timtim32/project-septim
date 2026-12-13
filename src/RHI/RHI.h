@@ -39,6 +39,7 @@ struct AmbientOcclusionParams;
 struct ContactShadowParams;
 struct HeightFogParams;
 struct VolumetricParams;
+struct SunShaftParams;
 struct PostProcessParams;
 struct TonemapParams;
 struct BloomParams;
@@ -306,6 +307,7 @@ public:
     // Height fog over the world depth, on top of the engine's distance fog (FrameParams fog colour and distances).
     virtual void ApplyHeightFog(const HeightFogParams& kParams) { (void)kParams; }
     virtual void ApplyVolumetric(const VolumetricParams& kParams) { (void)kParams; }
+    virtual void ApplySunShafts(const SunShaftParams& kParams) { (void)kParams; }
     // Replacement shaders: bit (ReplacementClass - 1) of uiMask draws that class with its hand-written shaders instead
     // of the translated originals, from the next draw on. iCompare 1 draws every replaced shader through a module that
     // runs both and counts where they differ (g_pReplacementStatus), while showing the original.
@@ -491,6 +493,21 @@ struct VolumetricParams
     int iDebug;             // 1: the in-scattered light alone; 2: one slice of the inject volume (with history:
                             // the blended one)
     int iDebugSlice;
+};
+
+// What the last sun shaft pass did, for the debug overlay (set by the render thread).
+extern const char* volatile g_pSunShaftStatus;
+
+// Screen-space sun shafts (VkSunShafts.cpp): a radial blur from the sun's screen position over the sky pixels of the
+// world depth, added to the scene at the ambient occlusion point (before HDR). The backend projects FrameParams'
+// afSunDiscDir and fades the shafts as the sun leaves the screen or nears the horizon; it records nothing when the
+// sun is not visible.
+struct SunShaftParams
+{
+    float fIntensity;   // > 0; multiplies the sun's colour
+    float fLength;      // 0..1: how far toward the sun each pixel gathers (share of the distance to it)
+    int iSamples;       // per blur pass (two passes: iSamples^2 effective)
+    int iDebug;         // 1: the shafts alone over black, with a dot at the sun's position
 };
 
 // Replacement shader classes (bit c - 1 of SetReplacementShaders' mask).
