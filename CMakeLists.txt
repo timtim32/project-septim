@@ -39,6 +39,18 @@ set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)
 set(VIBLIVION_DEFINES VIBLIVION VIBLIVION_OBSE VIBLIVION_SDL)
 set(VIBLIVION_INCLUDES ${SRC} ${DEPS}/minimp3-48e3a08)
 
+# Development tools (src/DevTools): the vibctl control channel, events, shader reload, the status line. Release
+# packages are built without them (package_release.py refuses a build that has them); the Switch never has them.
+option(VIBLIVION_DEV_TOOLS "Live control channel (vibctl), events and shader reload" ON)
+if(NX)
+    set(VIBLIVION_DEV_TOOLS OFF CACHE BOOL "" FORCE)
+endif()
+if(VIBLIVION_DEV_TOOLS)
+    list(APPEND VIBLIVION_DEFINES VIBLIVION_DEV_TOOLS)
+    file(GLOB VIBLIVION_DEVTOOLS_SOURCES CONFIGURE_DEPENDS ${SRC}/DevTools/*.cpp)
+    list(APPEND Oblivion_SOURCES ${VIBLIVION_DEVTOOLS_SOURCES})
+endif()
+
 if(WIN32)
     set(SDL_DIR ${DEPS}/SDL2-2.30.12)
     set(OAL_DIR ${DEPS}/openal-soft-1.25.2-bin)

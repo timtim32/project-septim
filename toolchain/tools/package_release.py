@@ -151,6 +151,20 @@ def anonymous(info):
     return info
 
 
+def check_no_dev_tools(build):
+    """A release has no development tools (the vibctl listener, shader reload): refuse a CMake build that has them.
+    The Windows build (build_x64.py) never compiles them."""
+    cache = os.path.join(build, 'CMakeCache.txt')
+    if not os.path.exists(cache):
+        sys.exit(f'missing {cache}: configure the build with -DVIBLIVION_DEV_TOOLS=OFF')
+    for line in open(cache, encoding='utf-8', errors='replace'):
+        if line.startswith('VIBLIVION_DEV_TOOLS:'):
+            if line.split('=', 1)[1].strip().upper() in ('OFF', '0', 'FALSE', 'NO'):
+                return
+            break
+    sys.exit(f'{build} is built with the development tools: reconfigure with -DVIBLIVION_DEV_TOOLS=OFF and rebuild')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('platform', choices=PLATFORMS)
@@ -188,6 +202,7 @@ def main():
                             os.path.join(lic, 'openal-soft-COPYING.txt'))
         else:
             build = os.path.join(ROOT, 'build', 'linux' if a.platform.startswith('linux') else 'macos')
+            check_no_dev_tools(build)
             ffmpeg = os.path.join(TC, 'ffmpeg-' + a.platform)
             soname = r'lib\w+\.so\.\d+' if a.platform.startswith('linux') else r'lib\w+\.\d+\.dylib'
             files = [os.path.join(build, 'Oblivion')]

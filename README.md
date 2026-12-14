@@ -32,6 +32,10 @@ Build steps for every platform, plus debugging and lint, are in the wiki's
 [Building the project](https://github.com/new-coke/viblivion/wiki/Building-the-project). Code conventions are in the
 [Developer Style Guide](https://github.com/new-coke/viblivion/wiki/Developer-Style-Guide).
 
+The CMake option VIBLIVION_DEV_TOOLS (default ON) builds the development tools: the live control channel (vibctl) and
+shader reload. Release packages are built with -DVIBLIVION_DEV_TOOLS=OFF; package_release.py refuses a Linux or macOS
+build that has them, and the Switch and the Windows build (build_x64.py) never do.
+
 ## Running
 
 Download your platform's archive from [Releases](https://github.com/new-coke/viblivion/releases). Each has a

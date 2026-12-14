@@ -2,7 +2,7 @@
 
 ## 1. Build option and DevTools skeleton
 
-- [ ] 1.1 `VIBLIVION_DEV_TOOLS` CMake option (default ON) with its define and the `src/DevTools/` sources (D18). `package_release.py` passes `-DVIBLIVION_DEV_TOOLS=OFF` and the Switch toolchain forces it off. Verify: `ninja -C build/macos` builds with it ON, and a second build folder configured OFF builds too.
+- [x] 1.1 `VIBLIVION_DEV_TOOLS` CMake option (default ON) with its define and the `src/DevTools/` sources (D18). The release workflow configures `-DVIBLIVION_DEV_TOOLS=OFF`, `package_release.py` refuses a Linux or macOS build that has the option on (macOS releases are built locally), and CMake forces it off for the Switch; the Windows release (build_x64.py) never compiles it. Verify: `ninja -C build/macos` builds with it ON, and a second build folder configured OFF builds too.
 - [ ] 1.2 Event ring (`devtools::Event`, 4096 entries, safe to write from the RHI worker thread; D9), with inline no-ops when the option is off. Verify: a debug log line counts the events of one City Isle run, and the OFF build still links.
 
 ## 2. Shader sources as files (lands as its own commit)
