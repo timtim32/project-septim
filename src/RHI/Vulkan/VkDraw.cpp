@@ -939,6 +939,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         WaitShader(m_pPS->m_kModule);
     db.vs = m_pVS ? SelectReplacement(&m_pVS->m_kModule) : GetFFVertexShader(kFF);
     db.ps = m_pPS ? SelectReplacement(&m_pPS->m_kModule) : GetFFPixelShader(kFF);
+    if (db.ps && db.ps->readsSunVarying && (!m_pVS || db.vs == &m_pVS->m_kModule))
+        db.ps = &m_pPS->m_kModule;   // its vertex shader is the original: no sun term at location 3
     if (!db.vs || !db.ps || !db.vs->module || !db.ps->module)
         return false;
     VkCommandBuffer hCmd = MainCmd();

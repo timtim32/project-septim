@@ -334,6 +334,8 @@ struct ShaderModule
     bool water = false;  // reads the Water block (VkWater.cpp)
     bool writesTag = false;  // writes the receiver tag at location 1 (VulkanDevice::m_kRecvTag)
     bool pointShadow = false; // samples the point-light shadow atlas (s13, s14, the PointShadow block and the slot rows)
+    bool readsSunVarying = false; // pixel: reads the sun's per-vertex term at location 3, which only the replaced vertex
+                                  // shader writes (SpeedTree leaves, design D5); drawn only with that vertex shader
     std::unique_ptr<ShaderModule> repl, cmp;
 };
 

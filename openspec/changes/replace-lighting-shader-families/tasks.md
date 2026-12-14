@@ -32,7 +32,7 @@
 ## 7. Vegetation
 
 - [ ] 7.1 Tallgrass source (GRASS2002–2006, DISTLOD2001 shares GRASS2002): the sun term (t5) takes the cascades, the point term its row; verify the off state exact and grass shadowed under a tree at noon
-- [ ] 7.2 SpeedTree leaf and frond: replacement vertex shaders that hand the sun term over separately, and pixel sources that shadow it (D5, or the recorded fallback); verify the off state exact and leaves in a building's shadow darker
+- [x] 7.2 SpeedTree leaf and frond: replacement vertex shaders that hand the sun term over separately, and pixel sources that shadow it (D5, or the recorded fallback); verify the off state exact and leaves in a building's shadow darker
 
 ## 8. Verification and docs
 

@@ -1777,6 +1777,14 @@ const char kLightColourPatch[] = "";
 // sun's term times its visibility and c2 as point slot 0 (PatchLightColours, bSunTerm).
 const char kGrassPatch[] = "";
 
+// SpeedTree leaves (design D5): leaf.v sums the sun, the ambient and the point light per vertex into T1, and leaf.p
+// multiplies the texture by it. The replacement vertex shader (STLEAF000-003.vso) keeps the original's outputs and
+// also writes the sun's share of T1 to the unused T3: its body runs a second time with the sun's colour c6 at zero
+// (T1 is linear in c6) and T3 is the difference (PatchLeafVertex). The pixel shader (STLEAF2000/2001) reads T1 less
+// the shadowed part of that share (PatchLeafPixel). VkDraw draws it only with the replaced vertex shader.
+const char kLeafVertexPatch[] = "";
+const char kLeafPixelPatch[] = "";
+
 // The translation's shader_main (from "\nvoid shader_main() {" to the entry point) as repl_main: oC0 becomes a local
 // that is returned, and after each multiply by c9 (the sun's colour: the diffuse term, then in the SPECULAR
 // permutations the highlight) the result takes the sun's visibility, computed at the first. Empty when the code has
@@ -1900,6 +1908,87 @@ std::string PatchLightColours(std::string kMain, bool bPointsOnly, bool bSunTerm
            "#ifdef POINT_SHADOWS\n    repl_c.rgb *= psh_tint;\n#endif\n    return repl_c;\n}\n" + kTail;
 }
 
+// The leaf vertex translation (all of it, from #version) with the sun's share of T1 written to T3: shader_main runs
+// as the original, then a copy with vsc.c[6] at zero and its output writes renamed apart; T3 = T1 - the copy's T1.
+// Empty when the code does not read c6 once, writes T3, or has no "out_T3 = vec4(0.0);" in its entry point.
+std::string PatchLeafVertex(const std::string& kGlsl)
+{
+    size_t uiMain = kGlsl.find("\nvoid shader_main() {\n");
+    size_t uiEntry = kGlsl.find("\nvoid main() {");
+    const std::string kZeroT3 = "    out_T3 = vec4(0.0);\n";
+    size_t uiT3 = kGlsl.find(kZeroT3, uiEntry == std::string::npos ? 0 : uiEntry);
+    if (uiMain == std::string::npos || uiEntry == std::string::npos || uiEntry < uiMain || uiT3 == std::string::npos)
+        return std::string();
+    std::string kMain = kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1);
+    size_t uiC6 = kMain.find("vsc.c[6]");
+    if (uiC6 == std::string::npos || kMain.find("vsc.c[6]", uiC6 + 1) != std::string::npos ||
+        kMain.find("oT3") != std::string::npos || kMain.find("oT1") == std::string::npos)
+        return std::string();
+    std::string kCopy = kMain;
+    kCopy.replace(kCopy.find("void shader_main() {"), 20, "void repl_nosun() {");
+    kCopy.replace(kCopy.find("vsc.c[6]"), 8, "vec4(0.0)");
+    // The copy's output writes go to locals of the same names with a repl_n prefix (the outputs are globals).
+    std::string kDecl;
+    static const char* const kOuts[] = {"oPos", "oT0", "oT1", "oT2", "oT4", "oT5", "oT6", "oT7", "oD0", "oD1",
+                                        "oFog", "oPts"};
+    for (const char* pOut : kOuts)
+    {
+        bool bFound = false;
+        size_t n = strlen(pOut);
+        for (size_t i = 0; (i = kCopy.find(pOut, i)) != std::string::npos;)
+        {
+            char cNext = i + n < kCopy.size() ? kCopy[i + n] : ' ';
+            char cPrev = i ? kCopy[i - 1] : ' ';
+            if (isalnum((unsigned char)cNext) || cNext == '_' || isalnum((unsigned char)cPrev) || cPrev == '_')
+            {
+                i += n;
+                continue;
+            }
+            kCopy.replace(i, n, std::string("repl_n") + pOut);
+            i += n + 6;
+            bFound = true;
+        }
+        if (bFound)
+            kDecl += std::string(strcmp(pOut, "oFog") && strcmp(pOut, "oPts") ? "vec4" : "float") + " repl_n" + pOut +
+                     ";\n";
+    }
+    std::string kOut = kGlsl.substr(0, uiMain + 1);
+    kOut += "vec3 repl_sun = vec3(0.0);\n" + kDecl + kCopy;
+    // shader_main: the original body, then the copy, then the sun's share.
+    size_t uiClose = kMain.rfind("\n}\n");
+    if (uiClose == std::string::npos)
+        return std::string();
+    kOut += kMain.substr(0, uiClose + 1) + "    repl_nosun();\n    repl_sun = oT1.xyz - repl_noT1.xyz;\n}\n" +
+            kMain.substr(uiClose + 3);
+    std::string kEntry = kGlsl.substr(uiEntry);
+    size_t uiEntryT3 = kEntry.find(kZeroT3);
+    kEntry.replace(uiEntryT3, kZeroT3.size(), "    out_T3 = vec4(repl_sun, 0.0);\n");
+    return kOut + kEntry;
+}
+
+// The leaf pixel translation's shader_main as repl_main reading T1 as T1 + sun * (visibility - 1), the sun's share
+// from the replaced vertex shader at location 3. Exact with the sun shadows off (visibility 1). Empty without t1.xyz.
+std::string PatchLeafPixel(std::string kMain)
+{
+    size_t uiClose = kMain.rfind("\n}\n");
+    if (kMain.rfind("void shader_main() {\n", 0) != 0 || uiClose == std::string::npos ||
+        kMain.find("t1.xyz") == std::string::npos)
+        return std::string();
+    std::string kBody = kMain.substr(21, uiClose + 1 - 21);
+    std::string kTail = kMain.substr(uiClose + 3);
+    for (size_t i = 0; (i = kBody.find("t1.xyz", i)) != std::string::npos; i += 7)
+        kBody.replace(i, 6, "repl_t1");
+    for (size_t i = 0; (i = kBody.find("oC0", i)) != std::string::npos; i += 6)
+        kBody.replace(i, 3, "repl_c");
+    for (size_t i = 0; (i = kBody.find("return;", i)) != std::string::npos; i += 14)
+        kBody.replace(i, 7, "return repl_c;");
+    return "#ifdef SUN_SHADOWS\nlayout(location = 3) in vec4 repl_inSun;\n#endif\n"
+           "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n    vec3 repl_t1 = t1.xyz;\n"
+           "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n"
+           "    repl_t1 += repl_inSun.xyz * vec3(ssh_sun_visibility_for(repl_inSun.xyz) - 1.0);\n#endif\n" +
+           kBody + "#ifdef SUN_SHADOWS\n    repl_c.rgb *= ssh_tint;\n#endif\n    return repl_c;\n}\n" + kTail;
+}
+
 // The hand-written sources still in use, by package entry: the generated row gives the hash, sampler mask and
 // constant count, this table the source, its defines and hooks. The family sources (FamilyRow) replace them.
 struct HandRow
@@ -1951,6 +2040,13 @@ bool FamilyRow(const GeneratedShader& g, ReplacementEntry& e)
     {
         e.pSource = kLightColourPatch;
         e.uiHooks = kHookSun | kHookNoTag;
+        return true;
+    }
+    if (!strcmp(g.pFamily, "leaf"))
+    {
+        bool bVertex = strstr(g.pName, ".vso") != nullptr;
+        e.pSource = bVertex ? kLeafVertexPatch : kLeafPixelPatch;
+        e.uiHooks = bVertex ? 0 : kHookSun | kHookNoTag;
         return true;
     }
     if (!strncmp(g.pFamily, "highDetail", 10) && !strstr(g.pMacros, "SHADOWMAP"))
@@ -2008,7 +2104,8 @@ const std::vector<ReplacementEntry>& Entries()
         {
             if (Seen(g.uiCode))
                 continue;
-            ReplacementEntry e = {g.uiCode, true, ClassOf(g), g.pName, g.pMacros, g.uiSamplers, g.uiConsts, nullptr, 0};
+            bool bPixel = strstr(g.pName, ".pso") != nullptr;
+            ReplacementEntry e = {g.uiCode, bPixel, ClassOf(g), g.pName, g.pMacros, g.uiSamplers, g.uiConsts, nullptr, 0};
             for (const HandRow& h : kHandRows)
                 if (!strcmp(h.pName, g.pName))
                 {
@@ -2090,6 +2187,43 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     const ReplacementEntry* e = Find(m.codeHash, m.pixel);
     if (!e)
         return;
+    if (!m.pixel)
+    {
+        // Vertex rows (the SpeedTree leaves, design D5): the patched translation, no comparison module.
+        std::string kVs = e->pSource == kLeafVertexPatch ? PatchLeafVertex(kGlsl) : std::string();
+        if (kVs.empty())
+        {
+            Log("Vulkan: replacement for %s (%016llx) not used, original kept: %s", e->pName,
+                (unsigned long long)m.codeHash,
+                e->pSource == kLeafVertexPatch ? "the translation does not read c6 once into T1 with T3 free"
+                                               : "no vertex source");
+            s_uiFailed++;
+            return;
+        }
+        std::unique_ptr<ShaderModule> r(new ShaderModule);
+        r->info = m.info;
+        r->pixel = false;
+        r->owner = m.owner;
+        r->ownerTryAddRef = m.ownerTryAddRef;
+        r->codeHash = m.codeHash;
+        r->replClass = e->uiClass;
+        char acVsName[64];
+        snprintf(acVsName, sizeof(acVsName), "vs_%016llx_repl", (unsigned long long)m.codeHash);
+        bool bVsShared = ShareModule(*r, HashBytes(kVs.data(), kVs.size()));
+        if (!bVsShared && !CompileModule(kVs, false, acVsName, *r, bCount))
+        {
+            Log("Vulkan: replacement for %s (%016llx) failed to compile, original kept", e->pName,
+                (unsigned long long)m.codeHash);
+            s_uiFailed++;
+            return;
+        }
+        if (!bVsShared && RegisterModule(*r, true))
+            PrecompileShaderLibrary(r->module, false);
+        m.repl = std::move(r);
+        m.replClass = e->uiClass;
+        s_uiBuilt++;
+        return;
+    }
     size_t uiMain = kGlsl.find("\nvoid shader_main() {");
     size_t uiEntry = kGlsl.find("\nvoid main() {");
     std::string kSource = e->pSource ? e->pSource : "";
@@ -2097,6 +2231,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         uiEntry > uiMain)
         kSource = PatchSm3Lighting(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
                                    strstr(e->pDefines, "FACEGENBLEND") ? 1 : 0);
+    if (e->pSource == kLeafPixelPatch && uiMain != std::string::npos && uiEntry != std::string::npos && uiEntry > uiMain)
+        kSource = PatchLeafPixel(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1));
     if (e->pSource == kGrassPatch && uiMain != std::string::npos && uiEntry != std::string::npos && uiEntry > uiMain)
         kSource = PatchLightColours(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1), true, true);
     if (e->pSource == kLightColourPatch && uiMain != std::string::npos && uiEntry != std::string::npos &&
@@ -2109,6 +2245,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     {
         if (e->pSource == kSm3LightingPatch)
             snprintf(acWhy, sizeof(acWhy), "no sun term (c9 multiply) in the translation");
+        else if (e->pSource == kLeafPixelPatch)
+            snprintf(acWhy, sizeof(acWhy), "the translation reads no light (t1)");
         else if (e->pSource == kGrassPatch)
             snprintf(acWhy, sizeof(acWhy), "the translation reads no sun term (t5)");
         else if (e->pSource == kLightColourPatch)
@@ -2116,8 +2254,6 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         else
             snprintf(acWhy, sizeof(acWhy), "no source for class %u", (unsigned)e->uiClass);
     }
-    else if (!m.pixel)
-        snprintf(acWhy, sizeof(acWhy), "vertex shader replacements are not supported yet");
     else if (m.info.samplerMask != e->uiSamplers)
         snprintf(acWhy, sizeof(acWhy), "sampler mask 0x%X, the replacement expects 0x%X", m.info.samplerMask,
                  e->uiSamplers);
@@ -2200,6 +2336,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         r->water = bWater;
         r->writesTag = bTag;
         r->pointShadow = bPointShadow;
+        r->readsSunVarying = e->pSource == kLeafPixelPatch && bSunShadow;
         return r;
     };
     char acName[64];

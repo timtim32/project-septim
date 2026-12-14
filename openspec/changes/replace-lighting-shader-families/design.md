@@ -216,3 +216,16 @@ revert; no data changes.
   vegetation 4)"; GRASS2002 0.000000 with the features off, and with them on it looks up the cascades on every draw
   but differs nowhere: what draws there is the distant LOD grass, beyond the cascades [measured]. Grass under a tree
   is not yet checked.
+- **SpeedTree leaves** (task 7.2, D5 as designed): the registry takes vertex rows (STLEAF000–003.vso and
+  STFROND000–003.vso from the generator; 179 entries). The backend now replaces vertex shaders: the leaf vertex
+  shader is the translation with its body run a second time with the sun's colour c6 at zero (T1 is linear in c6,
+  which it reads once) and the difference, the sun's share of T1, written to the unused T3 (`PatchLeafVertex`); the
+  original outputs come from the unchanged code. The leaf pixel shader reads T1 + sun × (visibility − 1)
+  (`PatchLeafPixel`), and VkDraw draws it only with the replaced vertex shader (`readsSunVarying`), so a vertex
+  replacement that fails cannot pair it with the original. Fronds: their 2.x pixel shader reads t1 as the fog colour,
+  not as the frond vertex shader's light, and no frond drew in any run, so they are registered for the vertex side
+  only and stay unverified.
+  - Run `rlsf9` (quicksave, Market District, 16:30): registry "140 rows (..., vegetation 10) from 179"; STLEAF2001
+    0.000000 with the features off, and with the sun shadows on every leaf draw looks the cascades up (max diff 0.48
+    where the shadows fall) [measured]; the receiver audit has no STLEAF gap any more. The vertex outputs' identity
+    with the original is by construction (the comparison compares pixel shaders on the same vertex outputs).
