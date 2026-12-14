@@ -32,8 +32,8 @@ context: |
   improve-ambient-occlusion (GTAO at half resolution), add-contact-shadows, add-height-fog,
   add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows (its exterior actor-shadow
   switch-off waits for extend-replacement-shaders, the terrain replacement class), add-sky-ambient,
-  add-volumetric-lighting (froxel volume, needs the sun cascades), add-sun-shafts (cheap option for lower presets), then later add-screen-space-reflections, add-depth-of-field, add-motion-blur.
-  Post stage order: AA, motion blur, depth of field, grading, sharpening, lens effects.
+  add-volumetric-lighting (froxel volume, needs the sun cascades), add-sun-shafts (cheap option for lower presets), then later add-screen-space-reflections, add-depth-of-field.
+  Post stage order: AA, depth of field, grading, sharpening, lens effects.
 
   Rendering research rules (docs/rendering-research/): label every number as measured, verified,
   published, estimate or assumption; measure with the benchmark suite on this Mac; keep the
