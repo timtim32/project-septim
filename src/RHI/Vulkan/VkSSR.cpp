@@ -685,6 +685,12 @@ void VulkanDevice::W_ApplyReflections(const ReflectionParams& k)
         kPC.afSize[1] = (float)kRefl.height;
         Draw(kRefl, hReflView, {{0, 0}, {kRefl.width, kRefl.height}}, true, hComposite, m_kSsrImage.sampledView);
         Transition(hCmd, kRefl, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        // The chain, built from the opaque depth before the water, is the water's object foam source this frame.
+        m_uiWaterChainPresent = m_uiPresents;
+        m_afWaterChain[0] = P[10];
+        m_afWaterChain[1] = P[14];
+        m_afWaterChain[2] = fFar;
+        m_bWaterBlockDirty = true;
         snprintf(s_acStatus, sizeof(s_acStatus), "running, %dx%d march, %d iterations, into %dx%d", (int)uiHW,
                  (int)uiHH, (int)kPC.afMisc[0], (int)kRefl.width, (int)kRefl.height);
     }

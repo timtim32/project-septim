@@ -352,6 +352,12 @@ SettingT<INISettingCollection> TESWaterSystem::bUseWaterReflectionsMisc("bUseWat
 // DEST PC1.2.1 0x00A1A5D0 XB1.2.1 ? PC1.2 0x00A1A2F0 PC1.1 0x009F0EE0 PC1.0 0x009DF860 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B070E8 XB1.2.1 ? PC1.2 0x00B070E8 PC1.1 0x00AF0990 PC1.0 0x00AD97D8 XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> TESWaterSystem::iDepthRange("uDepthRange:Water", (SInt32)0x0000007D);
+#ifdef VIBLIVION
+SInt32 TESWaterSystem::GetDepthRange()
+{
+    return iDepthRange.uValue.i;
+}
+#endif
 
 // Sky accessors emitted in this file.
 

@@ -21,6 +21,7 @@
 #include "BSShader/BSShaderProperty.h"
 #ifdef VIBLIVION
 #include "BSShader/WaterShader.h"
+#include "BSShader/WaterShaderHeightMap.h"
 #endif
 #include "BSShader/DebugShader.h"
 #include "BSShader/HDRShader.h"
@@ -3386,6 +3387,31 @@ SettingT<INISettingCollection> iSSRDebug("iSSRDebug:Display", 0);         // 1 p
 // counts where they differ (shown in the overlay) while showing the original. In the debug overlay and Oblivion.ini.
 SettingT<INISettingCollection> bReplaceSLS("bReplaceSLS:Display", true);           // SLS2xxx exterior first pass
 SettingT<INISettingCollection> bReplaceLand("bReplaceLand:Display", true);         // terrain (land.p, landlighting.p)
+SettingT<INISettingCollection> bReplaceWater("bReplaceWater:Display", true);       // water surface (water.p)
+// The water surface style (improve-water-shading): 0 the original, 1 multi-scale, 2 hex tiling. Drawn by the replaced
+// water shaders, so it needs bReplaceWater; with it off the water is the original whatever the style. The defaults of
+// the style and its tuning are the values approved in game (2026-12-14).
+SettingT<INISettingCollection> iWaterStyle("iWaterStyle:Display", 2);
+// Water style tuning (styles 1 and 2; integers for the overlay). Octaves: the second and third octave's scale in
+// percent of the first and their rotation in degrees; variation: its scale in thousandths of a normal-map tile and
+// the low and high wave strength in percent; glint: roughness at no wind in hundredths, per unit of wind velocity in
+// thousandths, strength in percent; foam: band past the waterline in hundredths of the depth range (uDepthRange),
+// strength in percent; hex cell in
+// percent of a normal-map tile.
+SettingT<INISettingCollection> iWaterOctave2("iWaterOctave2:Display", 82);
+SettingT<INISettingCollection> iWaterOctave3("iWaterOctave3:Display", 89);
+SettingT<INISettingCollection> iWaterOctaveAngle("iWaterOctaveAngle:Display", 10);
+SettingT<INISettingCollection> iWaterVariationScale("iWaterVariationScale:Display", 127);
+SettingT<INISettingCollection> iWaterVariationLow("iWaterVariationLow:Display", 49);
+SettingT<INISettingCollection> iWaterVariationHigh("iWaterVariationHigh:Display", 88);
+SettingT<INISettingCollection> iWaterRoughness("iWaterRoughness:Display", 17);
+SettingT<INISettingCollection> iWaterRoughnessWind("iWaterRoughnessWind:Display", 31);
+SettingT<INISettingCollection> iWaterGlint("iWaterGlint:Display", 99);
+SettingT<INISettingCollection> iWaterFoamBand("iWaterFoamBand:Display", 29);
+SettingT<INISettingCollection> iWaterFoam("iWaterFoam:Display", 85);
+SettingT<INISettingCollection> iWaterHexCell("iWaterHexCell:Display", 125);
+// The shore foam's look (styles 1 and 2): 0 off, 1 soft line, 2 edge, 3 lace, 4 lapping.
+SettingT<INISettingCollection> iWaterFoamStyle("iWaterFoamStyle:Display", 4);
 SettingT<INISettingCollection> iReplaceCompare("iReplaceCompare:Display", 0);
 // Survey: draws per original pixel shader over the run, written to RHI.log at exit.
 SettingT<INISettingCollection> bShaderUsageLog("bShaderUsageLog:Display", false);
@@ -4337,10 +4363,86 @@ static const char* ReplacementStatusText()
     if (iReplaceCompare.uValue.i && k.uiPixels)
     {
         n = (int)strlen(s_ac);
-        snprintf(s_ac + n, sizeof(s_ac) - n, "\nshaded per screen pixel: SLS %.2f, terrain %.2f",
-                 k.afShaded[rhi::kReplaceSLS - 1], k.afShaded[rhi::kReplaceLand - 1]);
+        snprintf(s_ac + n, sizeof(s_ac) - n, "\nshaded per screen pixel: SLS %.2f, terrain %.2f, water %.2f",
+                 k.afShaded[rhi::kReplaceSLS - 1], k.afShaded[rhi::kReplaceLand - 1],
+                 k.afShaded[rhi::kReplaceWater - 1]);
     }
     return s_ac;
+}
+
+// The water style and the current water type's wind, for the replaced water shaders (before the world draws).
+static const char* WaterStyleText()
+{
+    static char s_ac[160];
+    snprintf(s_ac, sizeof(s_ac), "wind %.1f, direction %.0f deg%s", WaterShaderHeightMap::fWindVelocity,
+             WaterShaderHeightMap::fWindDirection,
+             bReplaceWater.uValue.b ? "" : "\n(Replacement shaders: Water is off, the water is the original)");
+    return s_ac;
+}
+
+static void SetWaterStyle()
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char kSection[] = "Water & sky/Water";
+        static const char* const kapStyle[] = {"Original", "Multi-scale", "Hex tiling"};
+        overlay::AddChoice(kSection, "Style", &iWaterStyle.uValue.i, kapStyle, 3);
+        overlay::AddText(kSection, WaterStyleText);
+        overlay::AddInt(kSection, "Octave 2 scale", &iWaterOctave2.uValue.i, 10, 400, "%d%%");
+        overlay::AddInt(kSection, "Octave 3 scale", &iWaterOctave3.uValue.i, 10, 400, "%d%%");
+        overlay::AddInt(kSection, "Octave angle", &iWaterOctaveAngle.uValue.i, 0, 45, "%d deg");
+        overlay::AddInt(kSection, "Variation scale", &iWaterVariationScale.uValue.i, 5, 500, "%d / 1000 tile");
+        overlay::AddInt(kSection, "Variation low", &iWaterVariationLow.uValue.i, 0, 200, "%d%%");
+        overlay::AddInt(kSection, "Variation high", &iWaterVariationHigh.uValue.i, 0, 300, "%d%%");
+        overlay::AddInt(kSection, "Glint roughness", &iWaterRoughness.uValue.i, 1, 50, "%d / 100");
+        overlay::AddInt(kSection, "Roughness per wind", &iWaterRoughnessWind.uValue.i, 0, 100, "%d / 1000");
+        overlay::AddInt(kSection, "Glint strength", &iWaterGlint.uValue.i, 0, 800, "%d%%");
+        static const char* const kapFoam[] = {"Off", "Soft line", "Edge", "Lace", "Lapping"};
+        overlay::AddChoice(kSection, "Foam style", &iWaterFoamStyle.uValue.i, kapFoam, 5);
+        overlay::AddInt(kSection, "Foam band", &iWaterFoamBand.uValue.i, 2, 60, "%d / 100 depth range");
+        overlay::AddInt(kSection, "Foam strength", &iWaterFoam.uValue.i, 0, 100, "%d%%");
+        overlay::AddInt(kSection, "Hex cell", &iWaterHexCell.uValue.i, 25, 400, "%d%% tile");
+    }
+    if (!rhi::g_pActiveDevice)
+        return;
+    rhi::WaterParams k = {};
+    k.iStyle = iWaterStyle.uValue.i < 0 ? 0 : iWaterStyle.uValue.i > 2 ? 2 : iWaterStyle.uValue.i;
+    k.fWindVelocity = WaterShaderHeightMap::fWindVelocity;
+    k.fWindDirection = WaterShaderHeightMap::fWindDirection;
+    SInt32 iRange = TESWaterSystem::GetDepthRange();
+    k.fDepthWaterline = iRange > 0 ? 50.0f / (float)iRange : 0.4f;
+    k.afTune[0] = iWaterOctave2.uValue.i * 0.01f;
+    k.afTune[1] = iWaterOctave3.uValue.i * 0.01f;
+    k.afTune[2] = iWaterOctaveAngle.uValue.i * 0.0174532925f;
+    k.afTune[3] = iWaterVariationScale.uValue.i * 0.001f;
+    k.afTune[4] = iWaterVariationLow.uValue.i * 0.01f;
+    k.afTune[5] = iWaterVariationHigh.uValue.i * 0.01f;
+    k.afTune[6] = iWaterRoughness.uValue.i * 0.01f;
+    k.afTune[7] = iWaterRoughnessWind.uValue.i * 0.001f;
+    k.afTune[8] = iWaterFoamBand.uValue.i * 0.01f;
+    k.afTune[9] = iWaterFoam.uValue.i * 0.01f;
+    k.afTune[10] = iWaterGlint.uValue.i * 0.01f;
+    k.afTune[11] = (iWaterHexCell.uValue.i > 0 ? iWaterHexCell.uValue.i : 100) * 0.01f;
+    k.iFoamStyle = iWaterFoamStyle.uValue.i < 0 ? 0 : iWaterFoamStyle.uValue.i > 4 ? 4 : iWaterFoamStyle.uValue.i;
+    // The lace and lapping foam (WaterParams::afFoamTune) and the foam around objects, as tuned in game (2026-12-14):
+    // cells and bubbles per normal-map tile, hole radius, opacity; crests per band, their speed (bands per second),
+    // crest width, swash reach; rim width, swash speed (radians per second), drift, crest breakup.
+    static const float kafFoamTune[12] = {13.0f, 31.0f, 1.02f, 0.45f, 0.8f, 0.15f, 0.27f, 0.09f, 0.11f, 0.66f, 0.0f, 0.32f};
+    memcpy(k.afFoamTune, kafFoamTune, sizeof(kafFoamTune));
+    k.fObjectFoam = 55.0f;   // world units along the view ray
+    // Real seconds, wrapped so the shader keeps its precision (the foam jumps once every 17 minutes).
+    static const auto s_kStart = std::chrono::steady_clock::now();
+    k.fTime = (float)fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - s_kStart).count(), 1024.0);
+    static rhi::WaterParams s_kLogged = {-1};
+    if (k.iStyle != s_kLogged.iStyle || k.fWindVelocity != s_kLogged.fWindVelocity ||
+        k.fWindDirection != s_kLogged.fWindDirection)
+    {
+        rhi::Log("Water style %d (wind %.1f, direction %.0f)", k.iStyle, k.fWindVelocity, k.fWindDirection);
+        s_kLogged = k;
+    }
+    rhi::g_pActiveDevice->SetWaterParams(k);
 }
 
 // Before the world draws: which replacement classes draw this frame.
@@ -4354,13 +4456,15 @@ static void SetReplacementShaders()
         static const char* const kapCompare[] = {"Off", "Count differences", "Negative control (1/512)"};
         overlay::AddBool(kSection, "SLS exterior lighting", &bReplaceSLS.uValue.b);
         overlay::AddBool(kSection, "Terrain", &bReplaceLand.uValue.b);
+        overlay::AddBool(kSection, "Water", &bReplaceWater.uValue.b);
         overlay::AddChoice(kSection, "Comparison", &iReplaceCompare.uValue.i, kapCompare, 3);
         overlay::AddText(kSection, ReplacementStatusText);
     }
     if (!rhi::g_pActiveDevice)
         return;
     uint32_t uiMask = (bReplaceSLS.uValue.b ? 1u << (rhi::kReplaceSLS - 1) : 0) |
-                      (bReplaceLand.uValue.b ? 1u << (rhi::kReplaceLand - 1) : 0);
+                      (bReplaceLand.uValue.b ? 1u << (rhi::kReplaceLand - 1) : 0) |
+                      (bReplaceWater.uValue.b ? 1u << (rhi::kReplaceWater - 1) : 0);
     static uint32_t s_uiLogged = ~0u;
     static int s_iLoggedCompare = -1;
     if (uiMask != s_uiLogged || iReplaceCompare.uValue.i != s_iLoggedCompare)
@@ -5230,6 +5334,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
 {
 #ifdef VIBLIVION
     SetReplacementShaders();
+    SetWaterStyle();
 #endif
     // Refraction and reflection of the water the camera sees.
     TESObjectCELL* pInterior = tes->GetInterior();

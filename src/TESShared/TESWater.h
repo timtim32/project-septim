@@ -53,6 +53,12 @@ public:
 // CLASS TESWaterSystem. Name src: OR PDB
 class TESWaterSystem
 {
+#ifdef VIBLIVION
+public:
+    // [Water] uDepthRange: the depth map's range in world units (the replaced water shaders' shore, Main::SetWaterStyle).
+    static SInt32 GetDepthRange();
+private:
+#endif
     // GLOBAL PC1.2.1 0x00B070E8 XB1.2.1 ? PC1.2 0x00B070E8 PC1.1 0x00AF0990 PC1.0 0x00AD97D8 XB1.0 ?. Name src: OR PDB
     static SettingT<INISettingCollection> iDepthRange;
     // GLOBAL PC1.2.1 0x00B070E0 XB1.2.1 ? PC1.2 0x00B070E0 PC1.1 0x00AF093C PC1.0 0x00AD9784 XB1.0 ?. Name src: OR PDB

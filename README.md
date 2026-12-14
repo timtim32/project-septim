@@ -133,6 +133,11 @@ the port:
   the originals (debug overlay: Replacement shaders)
 - [Display] bReplaceLand=1: the same for the terrain (land.p first pass and texture layers, landlighting.p point-light
   passes); exact like bReplaceSLS, and the base for sun shadows on the ground. 0 draws the originals
+- [Display] bReplaceWater=1: the same for the water surface (water.p with the wave normal map: open water, water
+- [Display] iWaterStyle=2: the water surface style, drawn by the replaced water shaders (needs bReplaceWater=1): 0 the original, 1 multi-scale (three rotated octaves of the wave map and a large-scale variation of the wave strength, so the pattern stops repeating), 2 hex tiling (the wave map in randomly offset hex cells). Styles 1 and 2 add a GGX sun glint and shore foam. Also in the F10 overlay under Water & sky / Water, with the tuning rows (iWaterOctave2, iWaterOctave3, iWaterOctaveAngle, iWaterVariationScale/Low/High, iWaterRoughness, iWaterRoughnessWind, iWaterGlint, iWaterFoamBand, iWaterFoam, iWaterHexCell); their defaults are the values approved in game.
+- [Display] iWaterFoamStyle=4: the shore foam's look in styles 1 and 2: 0 off, 1 soft line, 2 edge (a rim and a detached line), 3 lace (a foam mass whose holes grow away from the shore), 4 lapping (lace with crests rolling in and a swash running up and back). Styles 2-4 keep water under their thinning edge. The shore foam follows the terrain depth map; objects that cut the water (rocks, posts, piers) get foam too when the screen-space reflections are on (iSSR above 0, exterior water), from the depth those build. Also in the overlay as Foam style
+  over the shore depth map, wading); exact like bReplaceSLS. 0 draws the originals. LOD and interior water keep the
+  originals
 - [Display] iReplaceCompare=0: 1 runs every replaced shader next to its original on the same pixels and shows the
   original; the overlay and the log (every 300 frames, per permutation) report how many pixels differ and by how
   much, and per class how many pixels it shaded per screen pixel. 2 is the negative control: every replacement is

@@ -115,6 +115,12 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     else
         Log("Vulkan: sky ambient unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
     m_bSkyMarkReady = m_bSkyAmbientReady && m_bRecvTagReady;
+    // The replacement water shaders' style block; without it they draw style 0 only.
+    m_bWaterReady = kBindings.size() + 1 <= m_uiMaxPushDescriptors;
+    if (m_bWaterReady)
+        kBindings.push_back({kBindingWater, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+    else
+        Log("Vulkan: water styles unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
     if (!m_bSkyMarkReady && m_bSkyAmbientReady)
         Log("Vulkan: occlusion on the sky ambient unavailable: the whole image keeps the occlusion multiply");
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -939,6 +945,12 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         }
         uiSamplerMask |= 1u << kSkyAOSlot;
     }
+    if (db.ps->water && m_bWaterReady)
+    {
+        BindWaterDepth(hCmd, akBound[kWaterDepthSlot].view, akBound[kWaterDepthSlot].sampler,
+                       akBound[kWaterDepthSlot].layout);
+        uiSamplerMask |= 1u << kWaterDepthSlot;
+    }
 
     BeginRenderingIfNeeded();
 
@@ -1406,6 +1418,8 @@ SkipDynamic:
         PushSunShadowBlock(hCmd);
     if (db.ps->skyAmbient && m_bSkyAmbientReady)
         PushSkyAmbientBlock(hCmd);
+    if (db.ps->water && m_bWaterReady)
+        PushWaterBlock(hCmd);
     return true;
 }
 

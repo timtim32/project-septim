@@ -215,6 +215,9 @@ void VulkanDevice::DestroyFrameDataPass()
     if (m_hSkyAOSampler)
         vkDestroySampler(m_hDevice, m_hSkyAOSampler, 0);
     m_hSkyAOSampler = VK_NULL_HANDLE;
+    if (m_hWaterDepthSampler)
+        vkDestroySampler(m_hDevice, m_hWaterDepthSampler, 0);
+    m_hWaterDepthSampler = VK_NULL_HANDLE;
 }
 
 bool VulkanDevice::EnsurePyramidPass()

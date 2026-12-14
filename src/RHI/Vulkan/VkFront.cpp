@@ -926,6 +926,15 @@ void VulkanDevice::SetSkyAmbient(const SkyAmbientParams& kParams)
     });
 }
 
+void VulkanDevice::SetWaterParams(const WaterParams& kParams)
+{
+    EmitData(&kParams, sizeof(kParams), [this](const void* d) {
+        WaterParams k;
+        memcpy(&k, d, sizeof(k));
+        W_SetWaterParams(k);
+    });
+}
+
 void VulkanDevice::DrawDebugView(const DebugViewParams& kParams)
 {
     if (kParams.iPyramid <= 0 && !kParams.bFrameData && kParams.iSkyAmbient <= 0)
