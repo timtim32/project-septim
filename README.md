@@ -315,3 +315,14 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
   shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog"), the volumetric lighting (`gpu_fx_vol`, "volumetric lighting"), the sun shafts (`gpu_fx_shafts`, "sun shafts") and the water reflections (`gpu_fx_ssr`, "reflections").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.
+
+To look at one spot: in game, F10 > Cheats > Teleport > Mark spot appends the spot to Viblivion-marks.txt in the game
+folder (the free camera's when tfc is on, else the player's; with the cell or worldspace and the game hour). Rename a
+mark in that file, list them with `bench.py marks`, and run one with `--mark NAME` instead of `--scenes`: the save
+(`--save`, default quicksave) loads, the camera goes to the mark at its hour (`--hour` overrides), and `--console
+"30:command;31:command"` adds timed console commands (seconds after the harness starts). The harness's own `FlyCam x y z
+heading pitch` line puts the free camera anywhere.
+
+```bash
+python3 -I toolchain/tools/bench/bench.py run --game-dir ~/games/oblivion --mark Hair-shadow --configs known-good --shots 14
+```
