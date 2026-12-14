@@ -575,6 +575,7 @@ vec4 repl_main() {
 //   DEPTH   the depth map: no water at the shore, alpha ramps in over the shallows
 //   WADING  the normal mixes in the displacement disc's, and the surface ends at the disc's edge
 // The expression shape follows each translation (the multiply-add grouping and operand order).
+// Split into two literals (concatenated, the same text): MSVC rejects one literal over 16380 characters (C2026).
 const char kWaterPS[] = R"glsl(
 #if defined(WADING)
 #define KC2 c15_def.x
@@ -775,7 +776,8 @@ vec4 water_styled() {
     vec2 p = t7.zw + psc.c[0].xy;
 #else
     vec2 p = t6.xy + psc.c[0].xy;
-#endif
+#endif)glsl"
+                        R"glsl(
     float pw = length(fwidth(p));
     // The wave normal: octaves (style 1) or a hex-tiled base octave (style 2), times a large-scale variation.
     float kept = 0.0, lost = 0.0, total;
