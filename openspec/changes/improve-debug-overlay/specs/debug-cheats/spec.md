@@ -63,13 +63,21 @@ effect as the console's force-weather command.
 - **THEN** it rains right after the first click, without a slow blend, and the sky is clear right after the second
 
 ### Requirement: Console toggles
-The overlay SHALL offer buttons for the console toggles God mode, Collision, Free camera, HUD, AI and Combat AI, and for
-the render toggles Grass, Trees, Leaves, Sky, Water, Distant land, Wireframe and Occlusion. Each click SHALL flip the
-state as typing the console command does.
+The overlay SHALL offer checkboxes for the console toggles God mode, Collision, Free camera, HUD, AI and Combat AI, and
+for the render toggles Grass, Trees, Leaves, Sky, Water, Distant land, Wireframe and Occlusion. Each checkbox SHALL show
+whether the feature is on, and a click SHALL flip it as typing the console command does.
+
+#### Scenario: God mode state
+- **WHEN** the player opens the Cheats tab with god mode off and clicks God mode
+- **THEN** the God mode box is empty before the click and ticked after it, and `tgm` in the console clears it again
+
+#### Scenario: Collision follows the teleports
+- **WHEN** the player clicks *Sunset glint*
+- **THEN** the Collision box is empty (no-collision fly), and after *Pier* it is ticked
 
 #### Scenario: Hide the HUD for a comparison shot
 - **WHEN** the player clicks HUD, closes the overlay, and later clicks HUD again
-- **THEN** the game's HUD is hidden after the first click and shown again after the second
+- **THEN** the game's HUD is hidden and the box empty after the first click, and both are back after the second
 
 #### Scenario: Water off
 - **WHEN** the player clicks Water at Lake Rumare

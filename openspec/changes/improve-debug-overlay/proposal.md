@@ -17,7 +17,7 @@ for each viewpoint, which is slow and easy to get wrong.
   *Lighting* (ambient occlusion, contact shadows, sun shadows, sky ambient, replacement shaders), *Water & sky*
   (water reflections, height fog, sun shafts, volumetric lighting), *Debug* (frame data, depth pyramid) and *Cheats*. A
   section that names no tab lands in a last tab, *Other*, so a section added on another branch still shows up.
-- **Button rows.** A labelled button that runs an action when clicked. The click is queued and the action runs on the
+- **Button and toggle rows.** A labelled button, or a checkbox showing a live state, that runs an action when clicked. The click is queued and the action runs on the
   main thread at the start of the next game frame, not while the overlay is being drawn.
 - **Cheats tab** with five sections of buttons:
   - **Teleport**: one button per named viewpoint, from a table where a new viewpoint is one line. Lake Rumare spots
@@ -28,8 +28,10 @@ for each viewpoint, which is slow and easy to get wrong.
   - **Time**: 0:00, 3:00, 6:00, 9:00, 13:00, 15:00, 18:00, 20:00 and 23:00; "Time scale 1", which makes the clock run
     nearly still, and "Time scale 30" (the game's default) to let it run again.
   - **Weather**: Clear, Cloudy, Overcast, Fog, Rain, Storm and Snow, forced at once as with the console's `fw`.
-  - **Player and camera (toggles)**: God mode, Collision, Free camera, HUD, AI, Combat AI.
-  - **Render (toggles)**: Grass, Trees, Leaves, Sky, Water, Distant land, Wireframe, Occlusion.
+  - **Player and camera**: God mode, Collision, Free camera, HUD, AI, Combat AI.
+  - **Render**: Grass, Trees, Leaves, Sky, Water, Distant land, Wireframe, Occlusion.
+  - The player, camera and render toggles are checkboxes that show whether each is on; a click flips it, as the
+    console command does.
 - The cheat actions run as console lines through the game's own script compiler, the same path the benchmark harness
   already uses (`sHarnessConsole`), so they behave exactly like typing the command.
 - No new ini settings: the overlay layout and the cheats store nothing. Existing settings keep their keys and values.

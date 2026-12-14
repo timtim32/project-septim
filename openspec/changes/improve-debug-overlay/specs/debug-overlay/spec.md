@@ -47,3 +47,12 @@ at the start of the next game frame, and not while the overlay is being drawn.
 #### Scenario: Several clicks in one frame
 - **WHEN** two buttons are clicked before the next game frame starts
 - **THEN** both actions run in the order they were clicked
+
+### Requirement: Toggle rows show their state
+Overlay sections SHALL be able to show toggles: a checkbox that shows a state read every frame, and whose click runs an
+action at the same safe point as a button. The checkbox SHALL show the state as it is, also when it was changed
+elsewhere (the console, another button).
+
+#### Scenario: State changed from the console
+- **WHEN** a toggle's state is changed by typing its console command while the overlay is closed
+- **THEN** the checkbox shows the new state when the overlay is opened again

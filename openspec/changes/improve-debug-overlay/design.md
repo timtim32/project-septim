@@ -149,8 +149,15 @@ Presets without a heading (interiors, the Oblivion plane) keep the facing `coc` 
 `CheatLine { name, console lines, new row }` tables: time (0, 3, 6, 9, 13, 15, 18, 20, 23 hours, time scale 1 and 30),
 weather (Clear `38eee`, Cloudy `38ef0`, Overcast `38eec`, Fog `38eef`, Rain `38ef2`, Storm `38ef1`, Snow `38eed`),
 player and camera toggles (`tgm`, `tcl`, `tfc`, `tm`, `tai`, `tcai`) and render toggles (`tg`, `tt`, `tlv`, `ts`, `tws`,
-`tll`, `twf`, `tocc`). The toggles are plain console toggles: the overlay does not show their state, as the console
-does not either; a click flips it.
+`tll`, `twf`, `tocc`). The toggles are console toggles shown as checkboxes (`overlay::AddToggle`, a `TOGGLE` row): each
+row has a state getter that reads the flag the console command flips (`PlayerCharacter::IsGodMode`,
+`TES::QCollisionDisableFlag`, `PlayerCharacter::IsFlyCam` (new inline getter for `bUFOMode`), `bMenusOn`,
+`g_processManager.bRunScheduals`, `CombatController::IsCombatAIOn` (new inline getter for `bProcessCombat`), the grass
+node's app-cull flag, `BSTreeManager::AreTreesVisible`/`AreLeavesVisible`, `g_bSkyHidden`,
+`TESWaterSystem::GetWaterEnabled`, `BSShaderManager::bDisplayLODLand`, `g_bWireframe`, `BSShaderManager::bOcclusionQuery`).
+A click queues the command like a button; the box follows the real state, so a change from the console shows too.
+Reading the flags in `BuildPanel` is safe: they are plain bools, and getters that need the world (trees, leaves, fly
+camera) return false outside it.
 
 `fw` without the override argument, as the user uses it: the chosen weather holds until the region picks its next
 weather, which with time scale 1 is many real minutes away, and nothing is left behind in the save. Time scale 1 makes
@@ -159,7 +166,7 @@ the clock run at real time, slow enough to look still while comparing; Time scal
 ### 7. The Cheats tab, registered from the main loop
 
 The buttons go in five sections of the *Cheats* tab: `"Cheats/Teleport"`, `"Cheats/Time"`, `"Cheats/Weather"`,
-`"Cheats/Player and camera (toggles)"` and `"Cheats/Render (toggles)"`; each table row says whether it starts a new
+`"Cheats/Player and camera"` and `"Cheats/Render"`; each table row says whether it starts a new
 row of buttons, so the sections stay narrow.
 They are registered, together with the tab order, the first time `overlay::RunActions` is reached from Main.cpp,
 through a small static `RegisterDebugRows()` with the usual `s_bRegistered` guard, so the tab exists from the main
@@ -174,8 +181,10 @@ Every action first checks that the world is up: `pPlayer && pPlayer->GetParentCe
 
 - [A `coc` preset's heading is applied before the cell's own placement finishes and is overwritten] → The heading
   waits for the cell change; the smoke run measured *Weye shore* at heading 90 after arrival.
-- [Toggle buttons do not show whether a toggle is on] → Same as the console; the game prints the new state to the
-  console ("Sky -> Off"). Showing it would need per-toggle state reads and is left out to keep the change small.
+- [A checkbox shows the new state one frame after the click, since the command runs at the next frame start] →
+  Invisible at 60 fps.
+- [`tll` flips both `bDisplayLODLand` and the terrain LOD manager's flag, which could drift apart] → The box shows
+  `bDisplayLODLand`, the setting the renderer reads.
 - [A merge with the water-shading branch, which also adds a section in Main.cpp] → The section-name changes are on the
   `static const char k...[]` lines of the existing features, which that branch does not change; its own *Water*
   section shows under *Other* until it is renamed `"Water & sky/Water"` (one string, in that branch or after the

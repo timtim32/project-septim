@@ -2504,25 +2504,71 @@ static const CheatLine kaWeatherCheats[] = {   // Oblivion.esm weathers
     {"Storm", "fw 38ef1", false},
     {"Snow", "fw 38eed", false},
 };
-// Console toggles: each click flips the state, as typing the command does.
-static const CheatLine kaPlayerCheats[] = {
-    {"God mode", "tgm", true},
-    {"Collision", "tcl", false},
-    {"Free camera", "tfc", false},
-    {"HUD", "tm", true},
-    {"AI", "tai", false},
-    {"Combat AI", "tcai", false},
+// Console toggles, shown as checkboxes with the game's current state; a click runs the command, which flips it.
+extern bool bMenusOn;       // TESScriptFunctions.cpp: tm
+extern bool g_bSkyHidden;   // ts
+extern bool g_bWireframe;   // twf
+struct CheatToggle
+{
+    const char* pName;
+    const char* pLines;
+    bool (*pfnState)();
+    bool bNewRow;
 };
-static const CheatLine kaRenderCheats[] = {
-    {"Grass", "tg", true},
-    {"Trees", "tt", false},
-    {"Leaves", "tlv", false},
-    {"Sky", "ts", false},
-    {"Water", "tws", true},
-    {"Distant land", "tll", false},
-    {"Wireframe", "twf", false},
-    {"Occlusion", "tocc", false},
+static bool CheatGodMode() { return PlayerCharacter::IsGodMode(); }
+static bool CheatCollision() { return !TES::QCollisionDisableFlag(); }
+static bool CheatFlyCam() { return pPlayer && pPlayer->IsFlyCam(); }
+static bool CheatHud() { return bMenusOn; }
+static bool CheatAI() { return g_processManager.bRunScheduals; }
+static bool CheatCombatAI() { return CombatController::IsCombatAIOn(); }
+static bool CheatGrass()
+{
+    NiNode* pGrass = TESTerrainLODManager::GetGrassNode();
+    return pGrass && !pGrass->GetAppCulled();
+}
+static bool CheatTrees() { return CheatsInWorld() && BSTreeManager::AreTreesVisible(); }
+static bool CheatLeaves() { return CheatsInWorld() && BSTreeManager::AreLeavesVisible(); }
+static bool CheatSky() { return !g_bSkyHidden; }
+static bool CheatWater() { return TESWaterSystem::GetWaterEnabled(); }
+static bool CheatDistantLand() { return BSShaderManager::bDisplayLODLand; }
+static bool CheatWireframe() { return g_bWireframe; }
+static bool CheatOcclusion() { return BSShaderManager::bOcclusionQuery; }
+static const CheatToggle kaPlayerCheats[] = {
+    {"God mode", "tgm", CheatGodMode, true},
+    {"Collision", "tcl", CheatCollision, false},
+    {"Free camera", "tfc", CheatFlyCam, false},
+    {"HUD", "tm", CheatHud, true},
+    {"AI", "tai", CheatAI, false},
+    {"Combat AI", "tcai", CheatCombatAI, false},
 };
+static const CheatToggle kaRenderCheats[] = {
+    {"Grass", "tg", CheatGrass, true},
+    {"Trees", "tt", CheatTrees, false},
+    {"Leaves", "tlv", CheatLeaves, false},
+    {"Sky", "ts", CheatSky, false},
+    {"Water", "tws", CheatWater, true},
+    {"Distant land", "tll", CheatDistantLand, false},
+    {"Wireframe", "twf", CheatWireframe, false},
+    {"Occlusion", "tocc", CheatOcclusion, false},
+};
+
+static bool CheatToggleState(void* apToggle)
+{
+    return ((const CheatToggle*)apToggle)->pfnState();
+}
+
+static void CheatToggleRun(void* apToggle)
+{
+    if (CheatsInWorld())
+        RunConsoleLines(((const CheatToggle*)apToggle)->pLines);
+}
+
+static void AddCheatToggles(const char* apSection, const CheatToggle* apToggles, size_t auiCount)
+{
+    for (size_t i = 0; i < auiCount; i++)
+        overlay::AddToggle(apSection, apToggles[i].pName, CheatToggleState, CheatToggleRun, (void*)&apToggles[i],
+            !apToggles[i].bNewRow);
+}
 
 static void CheatRunLine(void* apLine)
 {
@@ -2550,9 +2596,8 @@ static void DebugOverlayTick()
             overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
         AddCheatButtons("Cheats/Time", kaTimeCheats, sizeof(kaTimeCheats) / sizeof(kaTimeCheats[0]));
         AddCheatButtons("Cheats/Weather", kaWeatherCheats, sizeof(kaWeatherCheats) / sizeof(kaWeatherCheats[0]));
-        AddCheatButtons("Cheats/Player and camera (toggles)", kaPlayerCheats,
-            sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));
-        AddCheatButtons("Cheats/Render (toggles)", kaRenderCheats, sizeof(kaRenderCheats) / sizeof(kaRenderCheats[0]));
+        AddCheatToggles("Cheats/Player and camera", kaPlayerCheats, sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));
+        AddCheatToggles("Cheats/Render", kaRenderCheats, sizeof(kaRenderCheats) / sizeof(kaRenderCheats[0]));
     }
     overlay::RunActions();
     CheatTeleportTick();

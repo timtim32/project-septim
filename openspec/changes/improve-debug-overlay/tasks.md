@@ -21,6 +21,8 @@
   row drawn with `ImGui::Button` (row index as ImGui ID, `SameLine` when asked); a click appends `{fn, ctx}` to a
   pending list; `RunActions` swaps the list out under the mutex and calls the actions after releasing it; add both to
   the no-SDL stubs. Verify: builds with no new warnings.
+- [x] 3.2 Add `overlay::AddToggle(section, label, state, action, ctx, bSameLine)`: a `TOGGLE` row drawn as a checkbox
+  from `state(ctx)` every frame, whose click queues `action` like a button; add it to the no-SDL stubs. Verify: builds.
 
 ## 4. Cheats tab
 
@@ -33,9 +35,11 @@
   collision state differs; `setpos` + `setangle` in Tamriel; otherwise `positionworld` or `coc`, then `setpos` +
   `setangle` once arrived. Verify: smoke run, `setpos z 300` holds the height over the lake (positionworld alone gave
   z -243) and `coc WeyeExterior` + `setangle z 90` faces east.
-- [x] 4.3 Add the time, weather, player-and-camera and render-toggle tables and register them as `Cheats/Time`,
-  `Cheats/Weather`, `Cheats/Player and camera (toggles)` and `Cheats/Render (toggles)`, with a new-row flag per entry.
-  Verify: smoke run, every line compiles and runs (Harness.log shows each, the toggles print their new state).
+- [x] 4.3 Add the time, weather, player-and-camera and render tables and register them as `Cheats/Time`,
+  `Cheats/Weather`, `Cheats/Player and camera` and `Cheats/Render`, with a new-row flag per entry; the toggles as
+  `AddToggle` rows with a state getter each (design.md decision 6; inline getters `PlayerCharacter::IsFlyCam` and
+  `CombatController::IsCombatAIOn`). Verify: smoke run, every line compiles and runs (Harness.log shows each, the
+  toggles print their new state); builds and links with the getters.
 
 ## 5. Check and document
 
@@ -47,8 +51,8 @@
   inside, a slider in each tab still changes its effect. Verify: every step behaves as in the debug-overlay spec.
 - [ ] 5.4 In-game check of the Cheats tab on the ultrawide window, by clicking: Pier from City Isle and from an
   interior; Sunset glint twice (collision stays off), then Pier (collision on, standing); Weye shore and Vilverin;
-  18:00 + Time scale 1 (dusk holds); Rain then Clear (immediate); HUD twice; Water twice. Verify: every step behaves as
-  in the debug-cheats spec.
+  18:00 + Time scale 1 (dusk holds); Rain then Clear (immediate); HUD twice; Water twice; every toggle's box matches its
+  state, also after `tgm` typed in the console. Verify: every step behaves as in the debug-cheats spec.
 - [x] 5.5 Update the F10 paragraph in README.md: the panel's tabs, the Cheats tab (teleport viewpoints, time of day,
   weather, toggles), where the preset table lives, and that a section name's `Tab/` prefix picks its tab. Verify:
   README names the tabs and the Cheats tab.

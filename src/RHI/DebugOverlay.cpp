@@ -20,7 +20,7 @@ namespace
 {
 struct Row
 {
-    enum Kind { INT, BOOL, TEXT, CHOICE, BUTTON } eKind;
+    enum Kind { INT, BOOL, TEXT, CHOICE, BUTTON, TOGGLE } eKind;
     const char* pLabel;
     int* pInt;
     bool* pBool;
@@ -31,6 +31,7 @@ struct Row
     void (*pfnAction)(void*);
     void* pContext;
     bool bSameLine;
+    bool (*pfnState)(void*);
 };
 struct Section
 {
@@ -255,6 +256,15 @@ void BuildRows(Section& s)
             if (ImGui::Button(r.pLabel))
                 s_kPending.push_back(Action{r.pfnAction, r.pContext});
             break;
+        case Row::TOGGLE:
+        {
+            if (r.bSameLine && iRow > 1)
+                ImGui::SameLine();
+            bool bOn = r.pfnState && r.pfnState(r.pContext);
+            if (ImGui::Checkbox(r.pLabel, &bOn))
+                s_kPending.push_back(Action{r.pfnAction, r.pContext});
+            break;
+        }
         }
         ImGui::PopID();
     }
@@ -515,6 +525,15 @@ void AddButton(const char* apSection, const char* apLabel, void (*apfnAction)(vo
     FindSection(apSection).kRows.push_back(r);
 }
 
+void AddToggle(const char* apSection, const char* apLabel, bool (*apfnState)(void*), void (*apfnAction)(void*),
+    void* apContext, bool abSameLine)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    Row r = {Row::TOGGLE, apLabel, nullptr, nullptr, 0, 0, nullptr, nullptr, nullptr, apfnAction, apContext, abSameLine,
+        apfnState};
+    FindSection(apSection).kRows.push_back(r);
+}
+
 void AddTab(const char* apName)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
@@ -556,6 +575,7 @@ void AddBool(const char*, const char*, bool*) {}
 void AddChoice(const char*, const char*, int*, const char* const*, int) {}
 void AddText(const char*, const char* (*)()) {}
 void AddButton(const char*, const char*, void (*)(void*), void*, bool) {}
+void AddToggle(const char*, const char*, bool (*)(void*), void (*)(void*), void*, bool) {}
 void AddTab(const char*) {}
 void RunActions() {}
 }

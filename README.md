@@ -57,8 +57,8 @@ sliders for the render effects; Esc or F10 closes it, and changes are kept like 
 window and groups its sections in tabs (Image, Lighting, Water & sky, Debug, Cheats); a section's name picks its tab
 with a `Tab/` prefix (`"Lighting/Sun shadows"`), and sections without one show under Other. The Cheats tab has buttons
 that teleport to test viewpoints (Lake Rumare from City Isle and the benchmark scenes), set the hour or the time scale,
-force a weather, and flip the console's player, camera and render toggles (god mode, collision, free camera, HUD, AI,
-grass, trees, sky, water, wireframe, ...); the viewpoints are a table (`kaTeleports`) in src/Oblivion/Misc/Main.cpp. Ambient
+force a weather, and checkboxes for the console's player, camera and render toggles that show whether each is on (god mode,
+collision, free camera, HUD, AI, grass, trees, sky, water, wireframe, ...); the viewpoints are a table (`kaTeleports`) in src/Oblivion/Misc/Main.cpp. Ambient
 occlusion needs MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivion.ini keys added by
 the port:
 
