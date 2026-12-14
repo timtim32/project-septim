@@ -497,6 +497,142 @@ vec4 repl_main() {
 }
 )glsl";
 
+// ShadowLightShader ambient pass with specular and one point light, ADTS.p SPECULAR LIGHTS=2 (SLS2021, package 010,
+// ps_2_x; interiors). Inputs: t0.xy base and normal map coordinates, t1.xyz sun direction, t2.xyz point light
+// direction, t3.xyz and t4.xyz the sun's and the point light's half vectors, t5 attenuation map coordinates (xy and zw),
+// v0 vertex colour, v1 fog colour and amount. Constants: c1 AmbientColor (a = material alpha), c2 the sun's colour, c3
+// the point light's (light slot 1), c7 Toggles. Samplers: s0 BaseMap, s1 NormalMap (a = gloss), s5 AttenuationMap.
+// The expression shape follows the translation (its c0_def and c4_def stay).
+const char kSlsPointSpecPS[] = R"glsl(
+vec3 sls_normalize(vec3 v) {
+    return v * vec3(min(inversesqrt(dot(v, v)), FLT_MAX));
+}
+
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    ssh_sun_prepare();
+#endif
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
+    vec4 nmap = texture(s1, t0.xy);
+    vec3 hp = sls_normalize(t4.xyz);
+    vec3 nb = nmap.xyz + c0_def.xxx;
+    nb = nb + nb;
+    vec3 n = sls_normalize(nb);
+    float specP = nmap.w * d3d_pow(clamp(dot(n, hp), 0.0, 1.0), psc.c[7].z);
+    vec3 lp = sls_normalize(t2.xyz);
+    float ndlP = dot(n, lp);
+    float edgeP = specP * max(ndlP + c0_def.z, c0_def.w);
+    float sP = (-ndlP + c0_def.y >= 0.0) ? edgeP : specP;
+    vec3 specPoint = vec3(sP) * psc.c[3].xyz;
+    float atten = clamp(-texture(s5, t5.zw).x + (-texture(s5, t5.xy).x + c4_def.x), 0.0, 1.0);
+    vec4 base = texture(s0, t0.xy);
+    vec3 hs = sls_normalize(t3.xyz);
+    float specS = nmap.w * d3d_pow(clamp(dot(n, hs), 0.0, 1.0), psc.c[7].z);
+    float ndlS = dot(n, t1.xyz);
+    float edgeS = specS * max(ndlS + c0_def.z, c0_def.w);
+    float sS = (-ndlS + c0_def.y >= 0.0) ? edgeS : specS;
+    vec3 pointSpec = clamp(specPoint * vec3(atten), 0.0, 1.0);
+    vec3 sunSpec = clamp(vec3(sS) * psc.c[2].xyz, 0.0, 1.0);
+    vec3 albedo = psc.c[7].x <= 0.0 ? base.xyz : base.xyz * v0.xyz;
+    vec3 point = vec3(clamp(ndlP, 0.0, 1.0)) * psc.c[3].xyz;
+    point = vec3(atten) * point;
+    vec3 sun = psc.c[2].xyz * vec3(clamp(ndlS, 0.0, 1.0));
+#ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility_for(sun + sunSpec);
+    sun *= sunVis;
+    sunSpec *= sunVis;
+#endif
+#ifdef POINT_SHADOWS
+    float pointVis = psh_visibility_for(point + pointSpec, 1);
+    point *= pointVis;
+    pointSpec *= pointVis;
+#endif
+    vec3 specular = pointSpec + sunSpec;
+    vec3 ambientBase = psc.c[1].xyz;
+#ifdef SKY_AMBIENT
+    ambientBase = sky_ambient(ambientBase);
+#endif
+    vec3 light = max((sun + point) + ambientBase, c0_def.www);
+    vec3 lit = light * albedo + specular;
+    vec3 color = psc.c[7].y <= 0.0 ? lit : mix(lit, v1.xyz, v1.www);
+#ifdef SUN_SHADOWS
+    color *= ssh_tint;
+#endif
+#ifdef POINT_SHADOWS
+    color *= psh_tint;
+#endif
+#ifdef SUN_RECORD
+    ssh_record(sun, light, sunVis, false);
+#endif
+#ifdef SKY_AMBIENT
+    sky_mark(base.w * psc.c[1].w, false);
+#endif
+    return vec4(color, base.w * psc.c[1].w);
+}
+)glsl";
+
+// ShadowLightShader lighting pass with two point lights, AD.p LIGHTS=3 (SLS2031, package 010, ps_2_x; interiors): the
+// light only, the texture multiplies in a later pass. Inputs: t0.xy normal map coordinates, t1.xyz sun direction, t2.xyz
+// and t3.xyz the two point lights' directions, t4 and t5 their attenuation map coordinates (xy and zw). Constants: c1
+// AmbientColor, c2 the sun's colour, c3 and c4 the point lights' (light slots 1 and 2). Samplers: s0 BaseMap (alpha
+// only), s1 NormalMap, s4 AttenuationMap. The expression shape follows the translation (its c0_def stays).
+const char kSlsAmbDiffPS[] = R"glsl(
+vec3 sls_normalize(vec3 v) {
+    return v * vec3(min(inversesqrt(dot(v, v)), FLT_MAX));
+}
+
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    ssh_sun_prepare();
+#endif
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
+    float atten1 = clamp(-texture(s4, t4.zw).x + (-texture(s4, t4.xy).x + c0_def.y), 0.0, 1.0);
+    vec4 nmap = texture(s1, t0.xy);
+    float atten2 = clamp(-texture(s4, t5.zw).x + (-texture(s4, t5.xy).x + c0_def.y), 0.0, 1.0);
+    vec4 base = texture(s0, t0.xy);
+    vec3 l1 = sls_normalize(t2.xyz);
+    vec3 nb = nmap.xyz + c0_def.xxx;
+    nb = nb + nb;
+    vec3 n = sls_normalize(nb);
+    vec3 point1 = vec3(clamp(dot(n, l1), 0.0, 1.0)) * psc.c[3].xyz;
+    point1 = vec3(atten1) * point1;
+    vec3 sun = psc.c[2].xyz * vec3(clamp(dot(n, t1.xyz), 0.0, 1.0));
+    vec3 l2 = sls_normalize(t3.xyz);
+    vec3 point2 = vec3(clamp(dot(n, l2), 0.0, 1.0)) * psc.c[4].xyz;
+    point2 = point2 * vec3(atten2);
+#ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility_for(sun);
+    sun *= sunVis;
+#endif
+#ifdef POINT_SHADOWS
+    point1 *= psh_visibility_for(point1, 1);
+    point2 *= psh_visibility_for(point2, 2);
+#endif
+    vec3 ambientBase = psc.c[1].xyz;
+#ifdef SKY_AMBIENT
+    ambientBase = sky_ambient(ambientBase);
+#endif
+    vec3 light = (point2 + (sun + point1)) + ambientBase;
+#ifdef SUN_SHADOWS
+    light *= ssh_tint;
+#endif
+#ifdef POINT_SHADOWS
+    light *= psh_tint;
+#endif
+#ifdef SUN_RECORD
+    ssh_record(sun, light, sunVis, false);
+#endif
+#ifdef SKY_AMBIENT
+    sky_mark(base.w, false);
+#endif
+    return vec4(light, base.w);
+}
+)glsl";
+
 // Terrain, land.p (package 010, ps_2_b): the first pass and the alpha-blended texture layers. Inputs, from the land
 // vertex shaders: t0.xy base map coordinates, t1.xy normal map coordinates, t2 vertex colour (rgb; LANDLO: a = alpha),
 // t3.xyz the sun direction in tangent space (packed to 0..1 unless LIGHT_UNPACKED), t4 the canopy shadow map (xy)
@@ -1102,6 +1238,11 @@ const ReplacementEntry kEntries[] = {
     {0x4e18460f8526df27ull, true, kReplaceSLS, "SLS2006.pso", "SUN_SCALE=0.85", 0x03, 8},
     {0xa1743b488e3b5c9eull, true, kReplaceSLS, "SLS2012.pso", "SHADOW_MAP POINT_LIGHT", 0xE3, 8},
     {0xd4e10c7441c338b0ull, true, kReplaceSLS, "SLS2018.pso", "SHADOW_MAP SPECULAR", 0xC3, 8},
+    // Interior passes with point lights (add-point-light-shadows survey, Vilverin): sun and one point light, the same
+    // with specular, and the lighting-only pass with two point lights.
+    {0xd9b5311ad6f3ee4dull, true, kReplaceSLS, "SLS2009.pso", "POINT_LIGHT", 0x23, 8},
+    {0xe48492c5f597f7d7ull, true, kReplaceSLS, "SLS2021.pso", "", 0x23, 8, kSlsPointSpecPS},
+    {0xcc549554898b5335ull, true, kReplaceSLS, "SLS2031.pso", "", 0x13, 5, kSlsAmbDiffPS},
     // Terrain (package 010 hashes; the 002-009 packages hold other bytecode for the same entries). The permutations
     // that drew in the survey (extend-replacement-shaders design); SI, the ambient-free land passes and the specular
     // and shadowed landlighting passes never drew, so they keep their translations.

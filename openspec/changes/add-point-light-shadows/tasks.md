@@ -6,10 +6,10 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 
 ## 1. Receivers that light with point lights
 
-- [ ] 1.1 Register SLS2009 (ADTS LIGHTS=2) as an SLS entry with `POINT_LIGHT`; verify its interface (samplers 0x23, 8 constants) is accepted (no "interface differs" log) and comparison mode shows 0.000000 for it in Vilverin
-- [ ] 1.2 Add a class source for ADTS SPECULAR LIGHTS=2 (SLS2021: sun and one point light, each with specular) that keeps the translation's expression shape; verify comparison mode 0.000000 in Vilverin
-- [ ] 1.3 Add a class source for AD LIGHTS=3 (SLS2031: sun and two points, no texture); verify comparison mode 0.000000 in Vilverin
-- [ ] 1.4 Document the new entries in the registry comment and in design.md (survey table, comparison results)
+- [x] 1.1 Register SLS2009 (ADTS LIGHTS=2) as an SLS entry with `POINT_LIGHT`; verify its interface (samplers 0x23, 8 constants) is accepted (no "interface differs" log) and comparison mode shows 0.000000 for it in Vilverin
+- [x] 1.2 Add a class source for ADTS SPECULAR LIGHTS=2 (SLS2021: sun and one point light, each with specular) that keeps the translation's expression shape; verify comparison mode 0.000000 in Vilverin
+- [x] 1.3 Add a class source for AD LIGHTS=3 (SLS2031: sun and two points, no texture); verify comparison mode 0.000000 in Vilverin
+- [x] 1.4 Document the new entries in the registry comment and in design.md (survey table, comparison results)
 
 ## 2. Atlas and RHI
 

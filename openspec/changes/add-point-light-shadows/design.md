@@ -169,3 +169,17 @@ at 0.
 
 Settings default to off, so nothing changes for a player who does not turn it on. Rollback is quality 0, or a revert;
 there is no data migration.
+
+## Interior receivers (tasks 1.1–1.3, 2026-12-14)
+
+- **SLS2009** is the SLS class with `POINT_LIGHT` alone (the translation is SLS2012's without the canopy shadow map).
+  **SLS2021** gets its own source, `kSlsPointSpecPS` (sun and point light, each with diffuse and the specular edge
+  term), and **SLS2031** gets `kSlsAmbDiffPS` (sun and two point lights, no texture, no max). Both keep the
+  translation's expression shape and its `c0_def` / `c4_def`. Both carry the SLS class's hooks (sun shadows, sky
+  ambient, record and mark) and the point-shadow hook.
+- **Exact** (run `plcmp1`, Vilverin, comparison mode, sky ambient 0, sun shadows 0) [measured]: 19 logged lines for
+  the three entries (SLS2009 119–384 px, SLS2021 about 18 200 px, SLS2031 about 388 000 px), all max diff 0.000000.
+- **Side effect:** these interior passes are now drawn by the replacement shaders, so with sky ambient on in interiors
+  (`iSkyAmbientInterior`) they take the sky ambient like the SLS2000 surfaces already did. Before, their ambient was
+  flat while SLS2000 next to them had the sky ambient. This is more consistent; it is not part of the point-shadow off
+  state.
