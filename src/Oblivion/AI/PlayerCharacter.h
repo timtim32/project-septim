@@ -1137,6 +1137,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x006669F0 XB1.2.1 ? PC1.2 0x006664A0 PC1.1 0x0064F5E0 PC1.0 0x0064F870 XB1.0 ?.
     bool ToggleFlyCam();
+#ifdef VIBLIVION
+    // The free fly camera (ToggleFlyCam) is on, for the debug overlay.
+    bool IsFlyCam() const { return bUFOMode; }
+#endif
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x006697A0 XB1.2.1 0x82419640 PC1.2 0x00669250 PC1.1 0x00656090 PC1.0 0x006562F0 XB1.0 ?.
     bool AddQuestStageItem(TESQuestStageItem* apNewItem);

@@ -2328,6 +2328,282 @@ extern UInt32 g_uiDashboardRequestStatus;
 extern UInt32 g_auiPadFrameState[2];
 #endif
 
+#ifdef VIBLIVION
+// Cheats tab of the debug overlay: buttons that teleport to viewpoints and set the time of day and the weather, for
+// comparing render features. Each button runs console lines, as typed in the console, at the start of the next frame
+// (overlay::RunActions below).
+
+// Runs ';'-separated console lines through the script compiler, as the harness does (FpsUnlock::HarnessTick).
+static void RunConsoleLines(const char* apLines)
+{
+    static ScriptCompiler* s_pCompiler;
+    if (!s_pCompiler)
+        s_pCompiler = new ScriptCompiler;
+    for (const char* p = apLines; *p;)
+    {
+        size_t n = strcspn(p, ";");
+        char acLine[200];
+        size_t uiLen = n < sizeof(acLine) - 1 ? n : sizeof(acLine) - 1;
+        memcpy(acLine, p, uiLen);
+        acLine[uiLen] = 0;
+        if (acLine[0])
+        {
+            Script kScript;
+            kScript.SetTemporary();
+            kScript.SetText(acLine);
+            kScript.CompileAndRun(s_pCompiler, SYSTEM_WINDOW_COMPILER, 0);
+        }
+        p += n;
+        if (*p)
+            p++;
+    }
+}
+
+// The world is up: the cheats do nothing at the main menu or on a loading screen.
+static bool CheatsInWorld()
+{
+    return pPlayer && pPlayer->GetParentCell() && pSaveLoadGame && !pSaveLoadGame->GetLoading();
+}
+
+// Teleport viewpoints; a new one is one line here. pCell: coc there first (null: the spot is in the Tamriel worldspace,
+// reached with positionworld from anywhere). bPos: then place the player at x y z. Heading and pitch in degrees (pitch 0
+// = level, positive looks down; heading kNoAngle leaves the cell's own facing). bFly turns collision off (tcl), and
+// every other preset turns it back on. bNewRow starts a new row of buttons.
+static const float kNoAngle = -1000.0f;
+struct TeleportPreset
+{
+    const char* pName;
+    const char* pCell;
+    bool bPos;
+    float fX, fY, fZ, fHeading, fPitch;
+    bool bFly;
+    bool bNewRow;
+};
+static const TeleportPreset kaTeleports[] = {
+    // Lake Rumare from City Isle
+    {"Pier",              nullptr, true, 47450.0f, 82946.0f, 199.0f,  71.0f,  0.0f, false, true},
+    {"Sunset glint",      nullptr, true, 47450.0f, 85500.0f, 300.0f, 287.0f,  8.0f, true,  false},
+    {"Cell border",       nullptr, true, 49100.0f, 82946.0f, 150.0f,  90.0f, 20.0f, true,  false},
+    // the benchmark scenes (toolchain/tools/bench/scenes)
+    {"Market District",   "ICMarketDistrict01",     false, 0, 0, 0, kNoAngle, 0.0f, false, true},
+    {"Great Forest",      "CeyatatarExterior",      false, 0, 0, 0,   330.0f, 0.0f, false, false},
+    {"Jerall vista",      "DragonClawRockExterior", false, 0, 0, 0,   180.0f, 0.0f, false, false},
+    {"Weye shore",        "WeyeExterior",           false, 0, 0, 0,    90.0f, 0.0f, false, true},
+    {"Vilverin",          "Vilverin",               false, 0, 0, 0, kNoAngle, 0.0f, false, false},
+    {"Anvil castle hall", "AnvilCastleGreatHall",   false, 0, 0, 0, kNoAngle, 0.0f, false, false},
+    {"Oblivion plane",    "OblivionRD001Entrance",  false, 0, 0, 0, kNoAngle, 0.0f, false, true},
+};
+
+static const UInt32 kuiTamrielWorldID = 0x3C;
+static const TeleportPreset* s_pTeleportPending;   // on its way; the exact spot and facing follow once it is there
+static TESObjectCELL* s_pTeleportFrom;
+static UInt32 s_uiTeleportFrames;
+
+static bool CheatPlayerInTamriel()
+{
+    TESWorldSpace* pWorld = pPlayer->GetParentCell()->GetWorldSpace();
+    return pWorld && pWorld->GetFormID() == kuiTamrielWorldID;
+}
+
+// setpos keeps the height (positionworld puts the player on the ground, under the water at Lake Rumare); setangle z
+// repeats the heading because positionworld's rotation argument is not clearly in degrees.
+static void CheatPlace(const TeleportPreset& p)
+{
+    char acLines[200];
+    int iLen = 0;
+    if (p.bPos)
+        iLen = _snprintf(acLines, sizeof(acLines) - 1, "player.setpos x %.0f;player.setpos y %.0f;player.setpos z %.0f;",
+            p.fX, p.fY, p.fZ);
+    if (iLen < 0)
+        iLen = 0;
+    if (p.fHeading != kNoAngle)
+        _snprintf(acLines + iLen, sizeof(acLines) - 1 - iLen, "player.setangle z %.0f;player.setangle x %.0f", p.fHeading,
+            p.fPitch);
+    else
+        acLines[iLen] = 0;
+    acLines[sizeof(acLines) - 1] = 0;
+    RunConsoleLines(acLines);
+}
+
+static void CheatTeleport(void* apPreset)
+{
+    const TeleportPreset& p = *(const TeleportPreset*)apPreset;
+    if (!CheatsInWorld())
+        return;
+    if (TES::QCollisionDisableFlag() != p.bFly)   // tcl toggles: run it only when the state must change
+        RunConsoleLines("tcl");
+    s_pTeleportPending = nullptr;
+    if (!p.pCell && CheatPlayerInTamriel())
+    {
+        CheatPlace(p);
+        return;
+    }
+    // coc and positionworld load the target cell, which takes some frames; CheatTeleportTick places the player once
+    // it has arrived.
+    char acLine[120];
+    if (p.pCell)
+        _snprintf(acLine, sizeof(acLine) - 1, "coc %s", p.pCell);
+    else
+        _snprintf(acLine, sizeof(acLine) - 1, "player.positionworld %.0f %.0f %.0f %.0f Tamriel", p.fX, p.fY, p.fZ,
+            p.fHeading);
+    acLine[sizeof(acLine) - 1] = 0;
+    s_pTeleportFrom = pPlayer->GetParentCell();
+    RunConsoleLines(acLine);
+    s_pTeleportPending = &p;
+    s_uiTeleportFrames = 0;
+}
+
+static void CheatTeleportTick()
+{
+    if (!s_pTeleportPending)
+        return;
+    s_uiTeleportFrames++;
+    if (s_uiTeleportFrames > 600)   // never arrived (about 10 s): give up
+    {
+        s_pTeleportPending = nullptr;
+        return;
+    }
+    if (!CheatsInWorld())
+        return;
+    const TeleportPreset& p = *s_pTeleportPending;
+    // Arrived: a coc has left the cell it started in (or, after 2 s, went to the same cell); positionworld is in
+    // Tamriel.
+    bool bArrived = p.pCell ? pPlayer->GetParentCell() != s_pTeleportFrom || s_uiTeleportFrames > 120
+                            : CheatPlayerInTamriel();
+    if (!bArrived)
+        return;
+    CheatPlace(p);
+    s_pTeleportPending = nullptr;
+}
+
+struct CheatLine
+{
+    const char* pName;
+    const char* pLines;
+    bool bNewRow;
+};
+static const CheatLine kaTimeCheats[] = {
+    {"0:00", "set gamehour to 0", true},
+    {"3:00", "set gamehour to 3", false},
+    {"6:00", "set gamehour to 6", false},
+    {"9:00", "set gamehour to 9", false},
+    {"13:00", "set gamehour to 13", false},
+    {"15:00", "set gamehour to 15", true},
+    {"18:00", "set gamehour to 18", false},
+    {"20:00", "set gamehour to 20", false},
+    {"23:00", "set gamehour to 23", false},
+    {"Time scale 1", "set timescale to 1", true},     // the clock at real time: it looks still while comparing
+    {"Time scale 30", "set timescale to 30", false},  // the game's default
+};
+static const CheatLine kaWeatherCheats[] = {   // Oblivion.esm weathers
+    {"Clear", "fw 38eee", true},
+    {"Cloudy", "fw 38ef0", false},
+    {"Overcast", "fw 38eec", false},
+    {"Fog", "fw 38eef", false},
+    {"Rain", "fw 38ef2", true},
+    {"Storm", "fw 38ef1", false},
+    {"Snow", "fw 38eed", false},
+};
+// Console toggles, shown as checkboxes with the game's current state; a click runs the command, which flips it.
+extern bool bMenusOn;       // TESScriptFunctions.cpp: tm
+extern bool g_bSkyHidden;   // ts
+extern bool g_bWireframe;   // twf
+struct CheatToggle
+{
+    const char* pName;
+    const char* pLines;
+    bool (*pfnState)();
+    bool bNewRow;
+};
+static bool CheatGodMode() { return PlayerCharacter::IsGodMode(); }
+static bool CheatCollision() { return !TES::QCollisionDisableFlag(); }
+static bool CheatFlyCam() { return pPlayer && pPlayer->IsFlyCam(); }
+static bool CheatHud() { return bMenusOn; }
+static bool CheatAI() { return g_processManager.bRunScheduals; }
+static bool CheatCombatAI() { return CombatController::IsCombatAIOn(); }
+static bool CheatGrass()
+{
+    NiNode* pGrass = TESTerrainLODManager::GetGrassNode();
+    return pGrass && !pGrass->GetAppCulled();
+}
+static bool CheatTrees() { return CheatsInWorld() && BSTreeManager::AreTreesVisible(); }
+static bool CheatLeaves() { return CheatsInWorld() && BSTreeManager::AreLeavesVisible(); }
+static bool CheatSky() { return !g_bSkyHidden; }
+static bool CheatWater() { return TESWaterSystem::GetWaterEnabled(); }
+static bool CheatDistantLand() { return BSShaderManager::bDisplayLODLand; }
+static bool CheatWireframe() { return g_bWireframe; }
+static bool CheatOcclusion() { return BSShaderManager::bOcclusionQuery; }
+static const CheatToggle kaPlayerCheats[] = {
+    {"God mode", "tgm", CheatGodMode, true},
+    {"Collision", "tcl", CheatCollision, false},
+    {"Free camera", "tfc", CheatFlyCam, false},
+    {"HUD", "tm", CheatHud, true},
+    {"AI", "tai", CheatAI, false},
+    {"Combat AI", "tcai", CheatCombatAI, false},
+};
+static const CheatToggle kaRenderCheats[] = {
+    {"Grass", "tg", CheatGrass, true},
+    {"Trees", "tt", CheatTrees, false},
+    {"Leaves", "tlv", CheatLeaves, false},
+    {"Sky", "ts", CheatSky, false},
+    {"Water", "tws", CheatWater, true},
+    {"Distant land", "tll", CheatDistantLand, false},
+    {"Wireframe", "twf", CheatWireframe, false},
+    {"Occlusion", "tocc", CheatOcclusion, false},
+};
+
+static bool CheatToggleState(void* apToggle)
+{
+    return ((const CheatToggle*)apToggle)->pfnState();
+}
+
+static void CheatToggleRun(void* apToggle)
+{
+    if (CheatsInWorld())
+        RunConsoleLines(((const CheatToggle*)apToggle)->pLines);
+}
+
+static void AddCheatToggles(const char* apSection, const CheatToggle* apToggles, size_t auiCount)
+{
+    for (size_t i = 0; i < auiCount; i++)
+        overlay::AddToggle(apSection, apToggles[i].pName, CheatToggleState, CheatToggleRun, (void*)&apToggles[i],
+            !apToggles[i].bNewRow);
+}
+
+static void CheatRunLine(void* apLine)
+{
+    if (CheatsInWorld())
+        RunConsoleLines(((const CheatLine*)apLine)->pLines);
+}
+
+static void AddCheatButtons(const char* apSection, const CheatLine* apLines, size_t auiCount)
+{
+    for (size_t i = 0; i < auiCount; i++)
+        overlay::AddButton(apSection, apLines[i].pName, CheatRunLine, (void*)&apLines[i], !apLines[i].bNewRow);
+}
+
+// The overlay's tab order and the Cheats tab, once; then the buttons clicked since the last frame.
+static void DebugOverlayTick()
+{
+    static bool s_bRegistered;
+    if (!s_bRegistered)
+    {
+        s_bRegistered = true;
+        static const char* const kapTabs[] = {"Image", "Lighting", "Water & sky", "Debug", "Cheats"};
+        for (const char* pTab : kapTabs)
+            overlay::AddTab(pTab);
+        for (const TeleportPreset& p : kaTeleports)
+            overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
+        AddCheatButtons("Cheats/Time", kaTimeCheats, sizeof(kaTimeCheats) / sizeof(kaTimeCheats[0]));
+        AddCheatButtons("Cheats/Weather", kaWeatherCheats, sizeof(kaWeatherCheats) / sizeof(kaWeatherCheats[0]));
+        AddCheatToggles("Cheats/Player and camera", kaPlayerCheats, sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));
+        AddCheatToggles("Cheats/Render", kaRenderCheats, sizeof(kaRenderCheats) / sizeof(kaRenderCheats[0]));
+    }
+    overlay::RunActions();
+    CheatTeleportTick();
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0040D800 XB1.2.1 0x82117278 PC1.2 0x0040D7D0 PC1.1 0x0040D390 PC1.0 0x0040D4C0 XB1.0 ?.
 void Main::OnIdle()
@@ -2397,6 +2673,7 @@ void Main::OnIdle()
         bhkWorld::SetDeltaTime(appTimer.fDelta, Main::bSceneIsComplex);
         FpsUnlock::FrameStats(appTimer.fDelta, bhkWorld::QSteps());
         FpsUnlock::HarnessTick();
+        DebugOverlayTick();      // the debug overlay's clicked buttons, at a safe point of the frame
         FpsUnlock::ProfMark(0);  // frame start
 #else
         appTimer.Update(GetTickCount());
@@ -3368,11 +3645,11 @@ static void ApplyPostProcess()
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Post processing";
+        static const char kSection[] = "Image/Post processing";
         static const char* const kapAA[] = {"Off", "FXAA", "SMAA"};
         overlay::AddChoice(kSection, "Anti-aliasing", &iPostAA.uValue.i, kapAA, 3);
         overlay::AddInt(kSection, "Sharpening (CAS)", &iSharpen.uValue.i, 0, 100, "%d%%");
-        static const char kGrade[] = "Color grading";
+        static const char kGrade[] = "Image/Color grading";
         overlay::AddBool(kGrade, "Enabled", &bColorGrading.uValue.b);
         overlay::AddInt(kGrade, "Contrast", &iGradeContrast.uValue.i, 50, 150, "%d%%");
         overlay::AddInt(kGrade, "Saturation", &iGradeSaturation.uValue.i, 0, 200, "%d%%");
@@ -3384,7 +3661,7 @@ static void ApplyPostProcess()
         overlay::AddInt(kGrade, "Gain (highlights)", &iGradeGain.uValue.i, 50, 200, "%d%%");
         overlay::AddInt(kGrade, "LUT amount", &iColorLUTAmount.uValue.i, 0, 100, "%d%%");
         overlay::AddText(kGrade, ColorLutStatus);
-        static const char kTone[] = "Tonemapping (HDR)";
+        static const char kTone[] = "Image/Tonemapping (HDR)";
         static const char* const kapTone[] = {"Original", "ACES", "AgX"};
         overlay::AddChoice(kTone, "Curve", &iTonemap.uValue.i, kapTone, 3);
         overlay::AddInt(kTone, "Exposure (0.1 EV)", &iTonemapExposure.uValue.i, -30, 30, "%+d");
@@ -3392,7 +3669,7 @@ static void ApplyPostProcess()
         overlay::AddText(kTone, TonemapStatus);
         HDRShader::pfnTonemapMode = TonemapMode;
         HDRShader::pfnTonemapApply = TonemapApply;
-        static const char kBloom[] = "Bloom (HDR)";
+        static const char kBloom[] = "Image/Bloom (HDR)";
         static const char* const kapBloom[] = {"Game", "Mip chain"};
         overlay::AddChoice(kBloom, "Mode", &iBloom.uValue.i, kapBloom, 2);
         overlay::AddInt(kBloom, "Intensity (%)", &iBloomIntensity.uValue.i, 0, 300);
@@ -3401,7 +3678,7 @@ static void ApplyPostProcess()
         overlay::AddText(kBloom, BloomStatus);
         HDRShader::pfnBloomMode = BloomMode;
         HDRShader::pfnBloomApply = BloomApply;
-        static const char kLens[] = "Lens effects";
+        static const char kLens[] = "Image/Lens effects";
         overlay::AddInt(kLens, "Vignette", &iVignette.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Vignette radius", &iVignetteRadius.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Film grain", &iFilmGrain.uValue.i, 0, 100);
@@ -3450,7 +3727,7 @@ static void ApplyAmbientOcclusion(NiD3DRenderer* apRenderer)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Ambient occlusion (GTAO)";
+        static const char kSection[] = "Lighting/Ambient occlusion (GTAO)";
         overlay::AddInt(kSection, "Strength", &iSSAOStrength.uValue.i, 0, 300, "%d%%");
         overlay::AddInt(kSection, "Radius", &iSSAORadius.uValue.i, 8, 256, "%d units");
         overlay::AddInt(kSection, "Fade distance", &iSSAOFadeDistance.uValue.i, 1000, 30000, "%d units");
@@ -3632,7 +3909,7 @@ static void ApplyHeightFog(NiD3DRenderer* apRenderer, bool abVolumetric)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Height fog";
+        static const char kSection[] = "Water & sky/Height fog";
         overlay::AddInt(kSection, "Density", &iHeightFogDensity.uValue.i, 0, 300, "%d%%");
         overlay::AddInt(kSection, "Falloff", &iHeightFogFalloff.uValue.i, 100, 10000, "%d units");
         overlay::AddInt(kSection, "Base above water", &iHeightFogBase.uValue.i, -5000, 5000, "%d units");
@@ -3694,7 +3971,7 @@ static void ApplyContactShadows(NiD3DRenderer* apRenderer)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Contact shadows";
+        static const char kSection[] = "Lighting/Contact shadows";
         overlay::AddInt(kSection, "Strength", &iContactShadowStrength.uValue.i, 0, 100, "%d%%");
         overlay::AddInt(kSection, "Length", &iContactShadowLength.uValue.i, 16, 124, "%d pixels");
         overlay::AddInt(kSection, "Thickness", &iContactShadowThickness.uValue.i, 1, 50, "%d x 0.1%%");
@@ -3885,19 +4162,19 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kFrame[] = "Frame data";
+        static const char kFrame[] = "Debug/Frame data";
         overlay::AddBool(kFrame, "Show colours and sun markers", &bFrameDataDebug.uValue.b);
         overlay::AddText(kFrame, FrameDataSunText);
         overlay::AddText(kFrame, FrameDataDiscText);
         overlay::AddText(kFrame, FrameDataColorText1);
         overlay::AddText(kFrame, FrameDataColorText2);
         overlay::AddText(kFrame, FrameDataMiscText);
-        static const char kPyr[] = "Depth pyramid";
+        static const char kPyr[] = "Debug/Depth pyramid";
         static const char* const kapViews[] = {"Off", "Linear depth", "Minimum", "Maximum"};
         overlay::AddChoice(kPyr, "Debug view", &iDepthPyramidDebug.uValue.i, kapViews, 4);
         overlay::AddInt(kPyr, "Level", &iDepthPyramidLevel.uValue.i, 0, 12);
         overlay::AddText(kPyr, DepthPyramidStatus);
-        static const char kSky[] = "Sky ambient";
+        static const char kSky[] = "Lighting/Sky ambient";
         overlay::AddInt(kSky, "Strength", &iSkyAmbientStrength.uValue.i, 0, 100, "%d%%");
         overlay::AddInt(kSky, "Ground bounce", &iSkyAmbientBounce.uValue.i, 0, 100, "%d%%");
         overlay::AddInt(kSky, "Contrast", &iSkyAmbientContrast.uValue.i, 0, 100, "%d%%");
@@ -4073,7 +4350,7 @@ static void SetReplacementShaders()
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Replacement shaders";
+        static const char kSection[] = "Lighting/Replacement shaders";
         static const char* const kapCompare[] = {"Off", "Count differences", "Negative control (1/512)"};
         overlay::AddBool(kSection, "SLS exterior lighting", &bReplaceSLS.uValue.b);
         overlay::AddBool(kSection, "Terrain", &bReplaceLand.uValue.b);
@@ -4193,7 +4470,7 @@ void SunShadowsRegister()
     if (s_bRegistered)
         return;
     s_bRegistered = true;
-    static const char kSection[] = "Sun shadows";
+    static const char kSection[] = "Lighting/Sun shadows";
     static const char* const kapQuality[] = {"Off", "Medium (2 x 1024)", "High (3 x 2048)", "Ultra (4 x 2048, PCSS)"};
     overlay::AddChoice(kSection, "Quality", &iSunShadowQuality.uValue.i, kapQuality, 4);
     overlay::AddInt(kSection, "Distance", &iSunShadowDistance.uValue.i, 2000, 30000, "%d units");
@@ -4629,7 +4906,7 @@ static void RequestReflections(NiCamera* apCamera)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Reflections (water)";
+        static const char kSection[] = "Water & sky/Reflections (water)";
         overlay::AddInt(kSection, "Intensity", &iSSR.uValue.i, 0, 300, "%d%%");
         overlay::AddInt(kSection, "Quality", &iSSRQuality.uValue.i, 1, 3, "%d");
         overlay::AddInt(kSection, "Debug view", &iSSRDebug.uValue.i, 0, 3, "%d");
@@ -4686,7 +4963,7 @@ static void ApplySunShafts(NiD3DRenderer* apRenderer, bool abVolumetric)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Sun shafts";
+        static const char kSection[] = "Water & sky/Sun shafts";
         overlay::AddInt(kSection, "Intensity", &iSunShafts.uValue.i, 0, 300, "%d%%");
         overlay::AddInt(kSection, "Length", &iSunShaftLength.uValue.i, 10, 100, "%d%%");
         overlay::AddInt(kSection, "Samples per pass", &iSunShaftSamples.uValue.i, 4, 32, "%d");
@@ -4724,7 +5001,7 @@ static bool ApplyVolumetric(NiD3DRenderer* apRenderer)
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char kSection[] = "Volumetric lighting";
+        static const char kSection[] = "Water & sky/Volumetric lighting";
         overlay::AddInt(kSection, "Quality", &iVolumetricQuality.uValue.i, 0, 3, "%d");
         overlay::AddInt(kSection, "Density", &iVolumetricDensity.uValue.i, 0, 400, "%d%%");
         overlay::AddInt(kSection, "Scattering", &iVolumetricScattering.uValue.i, 0, 400, "%d%%");

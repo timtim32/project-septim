@@ -960,6 +960,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static bool ToggleCombatAI() { CombatController::bProcessCombat = !CombatController::bProcessCombat; return CombatController::bProcessCombat; }
+#ifdef VIBLIVION
+    // The global combat AI switch (ToggleCombatAI), for the debug overlay.
+    static bool IsCombatAIOn() { return bProcessCombat; }
+#endif
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00618590 XB1.2.1 0x823A83C8 PC1.2 0x00618310 PC1.1 0x006096B0 PC1.0 0x00609840 XB1.0 ?.
     static void PerformOneRoundofCombat(Actor* apAttacker);

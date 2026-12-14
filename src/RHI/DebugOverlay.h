@@ -21,12 +21,26 @@ bool WantsInput();
 void Frame(rhi::Device* apDevice);
 
 // Rows of the panel, grouped under apSection headers in the order added. The pointers must stay valid.
+// apSection may start with its tab, "Tab/Section": the section shows under that tab with the header "Section". A name
+// without '/' goes to the tab "Other", shown last.
 void AddInt(const char* apSection, const char* apLabel, int* apValue, int aiMin, int aiMax, const char* apFormat = "%d");
 void AddBool(const char* apSection, const char* apLabel, bool* apValue);
 // A drop-down of aiCount names; *apValue is the index.
 void AddChoice(const char* apSection, const char* apLabel, int* apValue, const char* const* apNames, int aiCount);
 // A line of text from apfnText(), redrawn every frame.
 void AddText(const char* apSection, const char* (*apfnText)());
+// A button; a click queues apfnAction(apContext) for RunActions. abSameLine puts it right of the row before.
+void AddButton(const char* apSection, const char* apLabel, void (*apfnAction)(void*), void* apContext,
+    bool abSameLine = false);
+// A checkbox that shows apfnState(apContext) every frame; a click queues apfnAction(apContext) for RunActions, which
+// flips the state (the box follows once the state has changed).
+void AddToggle(const char* apSection, const char* apLabel, bool (*apfnState)(void*), void (*apfnAction)(void*),
+    void* apContext, bool abSameLine = false);
+// Declares a tab's place: declared tabs come first, in the order declared, then the others in the order first used.
+void AddTab(const char* apName);
+// Runs the actions of the buttons clicked since the last call, in click order. Call on the main thread at a safe
+// point of the frame (the main loop's start); the actions run outside the overlay's lock.
+void RunActions();
 }
 
 #endif
