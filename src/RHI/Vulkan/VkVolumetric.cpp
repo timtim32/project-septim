@@ -20,9 +20,14 @@
 // + (phase - 1) x sun colour toward the sun, times the sun's visibility. The fog wall: the engine has already blended the scene toward the fog colour by
 // f = saturate((distance - fog near) / (fog far - fog near)); the volume acts only on the unfogged share 1 - f:
 //   result = (1 - f) * (scene * T + L) + f * fog = engine image * T + (1 - f) * L + f * fog * (1 - T),
-// so at and beyond fog far (f = 1) the image is the engine's. Sky pixels lie beyond fog far and are left as they are:
-// the dome is authored with its own lit air and sun glow, and the horizon line then matches the fully fogged
-// distant terrain. (Darkening the dome where the air in front of it is shadowed turned sunset skies purple.)
+// so at and beyond fog far (f = 1) the image is the engine's. Sky pixels (depth at the far plane) take the volume at
+// its far end, which is what terrain beyond the volume gets, with no engine fog (f = 0; the dome keeps its authored
+// colours) and the optical depth scaled by the height fog's sky share s: T' = T^s, L' = L (1 - T') / (1 - T) (exact
+// for a uniform medium). Behind the volume they add the height layer up to fog far in the fog colour, closed form, so
+// the sky behind a ridge at the fog wall (fog colour) gets the layer as far as the ridge does, and the volume's light
+// on the sky gives way to the fog colour by that layer's opacity, as the wall drops it. Otherwise a layer above
+// the hill tops stops at their silhouette with a hard edge, because the sky behind them stayed clear
+// (fix-fog-sky-edge). Share 0 leaves the sky as authored.
 // Nothing in the world draws writes memory for it, so hidden surface removal is unaffected (reduce-lighting-cost).
 
 #include "RHI/Vulkan/VkDevice.h"
@@ -65,7 +70,7 @@ struct VolBlock
     float afGrid[4];       // width, height, debug mode, debug slice
     float afDepth[4];      // P22, P32 (linear depth from the depth buffer), viewport x, y
     float afPix[4];        // viewport width, height, 1 / width, 1 / height
-    float afMisc[4];       // x: unused; y: fog near; z: fog far;
+    float afMisc[4];       // x: sky share (0..1); y: fog near; z: fog far;
                            // w: scattering strength
     float afFog[4];        // rgb: the weather's fog colour
     float afPrevVP[16];    // camera-relative position -> last frame's clip space (D3D row vectors)
@@ -216,8 +221,9 @@ const char kVolApply[] =
     "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
     "    vec2 uv = (vec2(p) + 0.5 - vol.depth.zw) * vol.pix.zw;\n"
     "    float d = texelFetch(uDepth, p, 0).r;\n"
-    "    if (d >= 0.999999) discard;\n"   // the sky: see the file's comment
-    "    float zr = vol.depth.y / (d - vol.depth.x);\n"
+    "    bool sky = d >= 0.999999;\n"
+    "    if (sky && vol.misc.x <= 0.0) discard;\n"   // the sky: see the file's comment
+    "    float zr = sky ? 1e30 : vol.depth.y / (d - vol.depth.x);\n"
     "    float z = min(zr, vol.slices.y);\n"
     "    float n = vol.slices.w;\n"
     "    vec3 dir = vec3(uv * vol.ray.xy + vol.ray.zw, 1.0);\n"
@@ -225,7 +231,29 @@ const char kVolApply[] =
     "    float k = log2(max(z, vol.slices.x) / vol.slices.x) / vol.slices.z * n;\n"
     "    vec4 v = texture(uIntegRead, vec3(uv, clamp((k - 0.5) / n, 0.5 / n, 1.0 - 0.5 / n)));\n"
     "    if (z <= vol.slices.x) v = vec4(0.0, 0.0, 0.0, 1.0);\n"
-    "    float f = clamp((zr * length(dir) - vol.misc.y) / max(vol.misc.z - vol.misc.y, 1.0), 0.0, 1.0);\n"
+    "    if (sky) {\n"
+    "        float s = vol.misc.x;\n"
+    "        float t = pow(max(v.a, 0.0), s);\n"
+    "        v.rgb *= 1.0 - v.a > 1e-4 ? (1.0 - t) / (1.0 - v.a) : s;\n"
+    "        v.a = t;\n"
+    // Behind the volume: the height layer from its far end to fog far, in the fog colour (the colour the game gives
+    // terrain at its fog wall), closed form as in the analytic height fog. At full strength, four times the volume's
+    // share: the volume carries a quarter of the layer because the game's own fog is the distant haze on terrain, and
+    // the sky has none. No haze: it fades with distance.
+    "        float zf = vol.slices.y, zb = clamp(vol.misc.z / length(dir), zf, 1e6);\n"
+    "        vec3 pa = dir * zf;\n"
+    "        float ha = vol.r2.w + pa.x * vol.r0.z + pa.y * vol.r1.z + pa.z * vol.r2.z;\n"
+    "        float dh = (zb - zf) * (dir.x * vol.r0.z + dir.y * vol.r1.z + dir.z * vol.r2.z);\n"
+    "        float x = max(vol.medium.y * dh, -40.0);\n"
+    "        float g = abs(x) < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;\n"
+    "        float tb = exp(-4.0 * s * vol.medium.x * exp(-clamp(vol.medium.y * ha, -20.0, 80.0)) * (zb - zf) * length(dir) * g);\n"
+    // Where that layer is thick, the sky lies behind the game's fog wall, which drops the volume's light (f = 1): the
+    // sky's light converges to the fog colour as the wall's does; where the ray leaves the layer the lit air and its
+    // sun glow stay.
+    "        v.rgb = mix(v.rgb, vol.fog.rgb * (1.0 - v.a), 1.0 - tb) + v.a * (1.0 - tb) * vol.fog.rgb;\n"
+    "        v.a *= tb;\n"
+    "    }\n"
+    "    float f = sky ? 0.0 : clamp((zr * length(dir) - vol.misc.y) / max(vol.misc.z - vol.misc.y, 1.0), 0.0, 1.0);\n"
     "    vec4 o = vec4((1.0 - f) * v.rgb + f * vol.fog.rgb * (1.0 - v.a), v.a);\n"
     "    int dbg = int(vol.grid.z);\n"
     "    if (dbg == 1) outColor = vec4(o.rgb, 0.0);\n"   // the in-scattered light alone
@@ -520,6 +548,7 @@ void VulkanDevice::W_ApplyVolumetric(const VolumetricParams& k)
     b.afPix[1] = (float)iVH;
     b.afPix[2] = 1.0f / (float)iVW;
     b.afPix[3] = 1.0f / (float)iVH;
+    b.afMisc[0] = k.fSkyShare;
     b.afMisc[1] = k.fFogNear;
     b.afMisc[2] = k.fFogFar;
     b.afMisc[3] = k.fScattering;

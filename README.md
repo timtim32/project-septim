@@ -89,13 +89,19 @@ the port:
   own fog wall
 - [Display] iHeightFogFalloff=600: height in world units over which the height fog thins by a factor e (100-10000)
 - [Display] iHeightFogBase=0: height of the densest fog relative to the cell's water level, in world units
+- [Display] iHeightFogSky=100: how much of the fog layer reaches the sky behind the terrain, in percent (0-100;
+  overlay: Height fog > Sky). Each sky pixel is fogged by the layer along its own view ray, so a layer that reaches
+  above the hill tops has no hard edge along their tree line; the sky higher up, above the layer, gets little. Also
+  used by volumetric lighting. 0 leaves the sky exactly as before
 - [Display] iVolumetricQuality=0: volumetric lighting, 0 off, 1 medium, 2 high, 3 ultra (Video menu: Volumetric
   Lighting). A froxel volume of the air in front of the camera (96, 128 or 160 cells wide, 32, 48 or 64 slices deep)
   lit by the sun through the sun shadow cascades, so shafts of light run between trees and through windows from any
   viewing direction, plus the sky's ambient light; at ultra also up to eight point lights near the camera (torches,
-  braziers; unshadowed). The air converges to the weather's fog colour and the sky is left as it is, so the game's
-  own fog wall and palette stay. Exteriors and interiors; off under water. While it runs, the height fog pass is off
-  (the volume carries the height layer). Shafts need the sun shadows (iSunShadowQuality 1 or more)
+  braziers; unshadowed). The air converges to the weather's fog colour, so the game's own fog wall and palette stay;
+  the sky behind the volume takes the volume's far end and the full height layer beyond it up to the fog
+  distance, scaled by iHeightFogSky. Exteriors and interiors; off under
+  water. While it runs, the height fog pass is off (the volume carries the height layer). Shafts need the sun shadows
+  (iSunShadowQuality 1 or more)
 - [Display] iVolumetricDensity=100: how thick the air is, in percent (Video menu: Volumetric Density)
 - [Display] iVolumetricScattering=100: how much light the air scatters toward the camera, in percent (Video menu:
   Volumetric Scattering)
