@@ -1266,6 +1266,28 @@ void VulkanDevice::BeginRenderingIfNeeded()
     if (m_bInRendering)
         return;
     VkCommandBuffer hCmd = MainCmd();
+    if (PointShadowFaceActive())
+    {
+        // A point-light shadow face: the atlas depth alone, whatever targets the engine has bound; render area = the
+        // face. Pending clears of the engine's targets are dropped (they belong to nothing drawn here).
+        m_kPendingClear = PendingClear();
+        GpuImage& a = m_kPshAtlas;
+        Transition(hCmd, a, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        a.lastUse = a.lastMainUse = m_uiSerial;
+        VkRenderingAttachmentInfo kDepth = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        kDepth.imageView = a.sampledView;
+        kDepth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        kDepth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        kDepth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingInfo kInfo = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+        kInfo.renderArea = PointShadowFaceRect();
+        kInfo.layerCount = 1;
+        kInfo.pDepthAttachment = &kDepth;
+        g_aStatPasses.fetch_add(1, std::memory_order_relaxed);
+        vkCmdBeginRendering(hCmd, &kInfo);
+        m_bInRendering = true;   // no occlusion query segments: the engine issues none while drawing faces
+        return;
+    }
     PendingClear kClear = m_kPendingClear;
     m_kPendingClear = PendingClear();
     VkRenderingAttachmentInfo akColor[kMaxRenderTargets];
@@ -1431,6 +1453,20 @@ HRESULT VulkanDevice::W_Clear(DWORD Count, const D3DRECT* pRects, DWORD Flags, D
 {
     Trace("W_Clear(%u rects, flags 0x%X, color 0x%08X, z %g, s %u) vp %u,%u %ux%u", Count, Flags, Color, Z, Stencil,
           m_kViewport.X, m_kViewport.Y, m_kViewport.Width, m_kViewport.Height);
+    if (PointShadowFaceActive())
+    {
+        // A point-light shadow face: only its depth, only its rect (BeginPointShadowFace usually cleared it already).
+        if (Flags & D3DCLEAR_ZBUFFER)
+        {
+            BeginRenderingIfNeeded();
+            VkClearAttachment a = {};
+            a.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            a.clearValue.depthStencil.depth = Z < 0.0f ? 0.0f : (Z > 1.0f ? 1.0f : Z);
+            VkClearRect r = {PointShadowFaceRect(), 0, 1};
+            vkCmdClearAttachments(Frame().main, 1, &a, 1, &r);
+        }
+        return D3D_OK;
+    }
     VkClearAttachment akAtt[kMaxRenderTargets + 1];
     uint32_t n = 0;
     if (Flags & D3DCLEAR_TARGET)

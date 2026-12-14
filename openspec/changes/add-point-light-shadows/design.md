@@ -65,12 +65,13 @@ every platform, the same image with the setting at 0, and a cost that stays near
   target and a D24S8-class depth buffer (D32S8 on the Mac). The backend can pick the format and leave out the colour.
   The engine still culls and submits the casters (decision 3); a new RHI call makes the backend draw them into the
   atlas.
-- **Face rendering through the RHI:** `BeginPointShadowFace(x, y, size)` / `EndPointShadowFace()`. While a face is
+- **Face rendering through the RHI:** `BeginPointShadowFace(row, face, clear)` / `EndPointShadowFace()`. While a face is
   active the worker draws into the atlas with no colour attachment, sets viewport and scissor to the face, clears its
   depth on the engine's clear, and ignores the engine's render target, depth buffer and viewport. The pipeline key
   sees no colour format and the atlas's depth format.
-- **Borders:** each face is rendered with a field of view slightly over 90° (tan = F / (F − 2·4)), so its outer four
-  texels overlap the neighbouring faces and the receiver's filter stays inside one face.
+- **Borders:** each face is rendered with a field of view slightly over 90° (tan = F / (F − 2·6),
+  `rhi::kPointShadowBorder` = 6), so its outer six texels overlap the neighbouring faces and the receiver's filter
+  (PCF radius 1–4, PCSS radius up to 5) stays inside one face.
 
 ### 2. Light selection, budget and fading (engine, once per frame before the world draw)
 
@@ -139,13 +140,13 @@ every platform, the same image with the setting at 0, and a cost that stays near
   - landlighting: each of the three lights.
   - Each new source reproduces its original exactly (comparison mode 0.000000) before the shadow hook goes in, as
     the land class did.
-- **Debug view:** quality on, debug 1 tints each shadowed light's lit area by its row; debug 2 shows the atlas
-  through the engine's debug texture path if available, else nothing.
+- **Debug view:** quality on, debug 1 tints each shadowed light's lit area by its row. The engine's debug texture
+  path shows only engine textures and the atlas belongs to the backend, so there is no atlas view (debug 0–1 only).
 
 ### 5. Settings
 
 `iPointShadowQuality` (0 off, 1 Medium, 2 High, 3 Ultra; default 0 until the user approves the look),
-`iPointShadowSoftness` (percent, default 100), `iPointShadowDebug` (0–2), in `[Display]`. They show in the overlay
+`iPointShadowSoftness` (percent, default 100), `iPointShadowDebug` (0–1), in `[Display]`. They show in the overlay
 section "Lighting/Point-light shadows" with a status line (lights, rows, draws, ms), and Quality is also a Video menu
 row next to the sun shadows. The settings are live: the atlas is created or resized on the next frame, and freed
 at 0.
@@ -156,7 +157,7 @@ at 0.
   ms per light, as the cascades do.
 - [D16 depth acne far from the light] → normal offset and texel bias scale with the distance; D32F fallback exists in
   code. If acne shows, prefer D32F.
-- [Face seams with wide PCSS kernels] → the four-texel overlap plus clamping; PCSS clamps its radius to the overlap.
+- [Face seams with wide PCSS kernels] → the six-texel overlap plus clamping; PCSS clamps its radius to the overlap.
 - [The engine's per-pass light slots differ from the assumed layout (e.g. AD3 order)] → each new source maps slots by
   its constants (`c3` = slot 1, `c4` = slot 2), checked in the debug tint: a shadow that shows on the wrong light shows
   as a wrong tint.
@@ -183,3 +184,49 @@ there is no data migration.
   (`iSkyAmbientInterior`) they take the sky ambient like the SLS2000 surfaces already did. Before, their ambient was
   flat while SLS2000 next to them had the sky ambient. This is more consistent; it is not part of the point-shadow off
   state.
+
+## Implementation notes and smoke runs (tasks 2–5, 2026-12-14)
+
+- **Where the code is:** RHI interface in `RHI.h` (`PointShadowParams`, `SetPointShadowAtlas`, `BeginPointShadowFace`,
+  `EndPointShadowFace`, `SetPointShadows`, `SetPointShadowSlot`). The backend is `VkPointShadows.cpp`, plus the face
+  overrides in `VkDevice.cpp` (`BeginRenderingIfNeeded`, `W_Clear`) and `VkDraw.cpp` (pipeline key, viewport and
+  scissor, s13/s14, block and rows). The receiver GLSL is `kPointShadowPS` in `VkReplacement.cpp`. The engine side is
+  in `Main.cpp` (`RenderPointShadows`, `SetPointShadowReceivers`, the actor shadow switch). The slot hook is in
+  `BSShaderLightingProperty.cpp` (`SetLight1x2x`, `ResetLightSlots`).
+- **Deviations from the decisions above:**
+  - The depth passes use a light like the sun cascades' (directional, specular red = radius) and `bSunShadowPass`,
+    so the trees cast as they do into the cascades.
+  - The places hold raw light pointers that are read only while the light is in the frame's light list. The first
+    run held `NiPointer`s, which kept removed lights alive. That run crashed at exit (exit -11): a global skin-shader
+    pass was released after `NiD3DPass::ShutdownPools`. With raw pointers the exit is clean.
+  - The player's body forces a redraw only when it casts (third person or vanity view).
+- **Run `psh1`** (B1 City Isle, Save 9, known-good, grain off, 60 fps cap, sound off; High from the start)
+  [measured]:
+  - Log: atlas D16_UNORM, 3072 × 2048, 12.0 MB; "the atlas replaces the projected actor shadows"; at quality 0
+    "original projected actor shadows", and the atlas is freed.
+  - 22:00: one light (radius 384, 143 casters, 0.2 ms CPU for six faces). The debug tint (row 0, red) lies on the
+    lantern's lit area.
+  - Noon: the image looks as before. The status line was not logged at noon, so it is not shown that the outshine
+    took the light out.
+  - Vilverin: four lights (radius 160–800, 54–226 casters, 0.1–0.4 ms CPU each). The debug tint shows on the lit
+    walls.
+  - This run exited -11 (above; fixed).
+- **Run `psh2`** (B6 Vilverin, comparison mode, sky ambient 0, sun shadows 0; point shadows 0, then High at 30 s)
+  [measured]:
+  - Quality 0: SLS2000, 2009, 2021 and 2031 are all max diff 0.000000, in every logged window (5 windows).
+  - High: SLS2009, 2021 and 2031 differ where the shadows fall (SLS2031: about 8% of its pixels darker, by up to
+    0.70). SLS2000, which has no point term, stays 0.000000.
+  - The run exited cleanly.
+  - Cost, frames before and after the switch; the view turned in between, so this is an indication only:
+    - GPU 2.79 → 4.84 ms. Most of it is the faces, in the "other" bucket: 0.19 → 1.46 ms.
+    - The scene bucket: 0.71 → 0.90 ms.
+    - Draws: 169 → 850. All 24 faces were redrawn every frame, because the first-person player counted as an actor
+      in range. That is fixed after the run and not measured again.
+  - Machine: M5 Pro, MoltenVK, 60 fps cap.
+- **Not verified:**
+  - The outshine at City Isle noon (no status line was logged).
+  - The player's single shadow in third person (both runs were in first person).
+  - The land receivers with point lights (no lit terrain in view).
+  - PCSS (Ultra).
+  - The cost after the redraw fix.
+  - The Windows build.

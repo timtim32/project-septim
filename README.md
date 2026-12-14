@@ -187,6 +187,17 @@ the port:
 - [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Lighting >
   Softness)
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
+- [Display] iPointShadowQuality=0: shadows from point lights (torches, lanterns, fires), indoors and outdoors, 0 off,
+  1 medium (2 lights, 256 texel faces), 2 high (4 lights, 512), 3 ultra (6 lights, 512, contact-hardening soft
+  shadows) (Video menu: Lighting > Point-Light Shadows). The nearest, brightest lights (the player's torch first) render
+  cube depth maps into one depth-only atlas; a light's shadow darkens only that light's term on replaced objects and
+  the terrain, so it needs bReplaceSLS and bReplaceLand. Lights change places with a 0.3 s fade; outdoors a light's
+  shadow fades as the sun outshines it, so by day nothing is drawn. While it is on, the projected actor shadows are
+  off indoors and outdoors (actors cast into the atlas). Needs a depth format with filtered comparison (D16 or D32F);
+  without one it stays off with a log line
+- [Display] iPointShadowSoftness=100: the point shadows' filter width in percent (0-400; on ultra the light's size)
+  (F10 overlay only)
+- [Display] iPointShadowDebug=0: 1 tints each shadowed light's lit area by its atlas row (F10 overlay only)
 - [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Lighting >
   Sky Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
   horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes

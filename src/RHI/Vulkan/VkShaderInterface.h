@@ -57,6 +57,11 @@ enum : uint32_t
     kBindingSunShadow = 49,    // uniform block SunShadow (sun shadow receivers only)
     kBindingSkyAmbient = 51,   // uniform block SkyAmbient (sky ambient receivers only)
     kBindingWater = 52,        // uniform block Water (the replacement water shaders only)
+    kBindingPointShadow = 53,  // uniform block PointShadow (point-light shadow receivers only)
+    // Point-light shadow receivers take the atlas in s13 (comparison sampler) and, for the PCSS blocker search, s14
+    // (plain sampler; they are never water draws), and the rows of light slots 0..3 as a 16-byte fragment push constant.
+    kPointShadowSlot = 13,
+    kPointShadowRawSlot = 14,
     // Sky ambient receivers read the previous frame's ambient occlusion in pixel sampler slot s15 (the sun cascades
     // leave s13..s15 unread).
     kSkyAOSlot = 15,

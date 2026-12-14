@@ -47,6 +47,7 @@ struct BloomParams;
 struct FrameParams;
 struct DebugViewParams;
 struct SunShadowParams;
+struct PointShadowParams;
 struct SkyAmbientParams;
 struct WaterParams;
 
@@ -323,6 +324,19 @@ public:
     // Sun shadow receivers from the next draw on (see SunShadowParams); iCascades 0 turns them off. The depth buffers
     // must stay alive while they are in use.
     virtual void SetSunShadows(const SunShadowParams& kParams) { (void)kParams; }
+    // Point-light shadows (see PointShadowParams). PointShadowAtlasFormat() is 0 when the backend cannot keep the atlas
+    // (no filterable depth format or no free binding), else the Vulkan format it picked. SetPointShadowAtlas sizes
+    // the depth-only atlas (iRows rows of six iFaceSize faces; 0 frees it). Between BeginPointShadowFace and
+    // EndPointShadowFace every draw goes into that face of the atlas, depth only, whatever render target, depth buffer
+    // and viewport the engine sets (bClear clears the face first). SetPointShadows hands the receivers the atlas and
+    // its lights from the next draw on (iLights 0: off); SetPointShadowSlot tells the next draws which atlas row lights
+    // light slot iSlot (0..3) of the pass, -1 for none.
+    virtual int PointShadowAtlasFormat() const { return 0; }
+    virtual void SetPointShadowAtlas(int iFaceSize, int iRows) { (void)iFaceSize; (void)iRows; }
+    virtual void BeginPointShadowFace(int iRow, int iFace, bool bClear) { (void)iRow; (void)iFace; (void)bClear; }
+    virtual void EndPointShadowFace() {}
+    virtual void SetPointShadows(const PointShadowParams& kParams) { (void)kParams; }
+    virtual void SetPointShadowSlot(int iSlot, int iRow) { (void)iSlot; (void)iRow; }
     // Sky ambient for the replacement lighting shaders from the next draw on (see SkyAmbientParams).
     virtual void SetSkyAmbient(const SkyAmbientParams& kParams) { (void)kParams; }
     // The water style for the replacement water shaders from the next draw on (see WaterParams).
@@ -468,6 +482,32 @@ struct SunShadowParams
     float fStrength;     // 0..1: the shadow's strength (daylight: rises through sunrise, falls through sunset)
     int iPcss;           // 1: contact-hardening (PCSS) filter in cascade 0
     int iDebug;          // 1: tint the receivers by cascade
+};
+
+// Point-light shadows (VkPointShadows.cpp): a depth-only atlas with one row of six cube faces per shadowed light,
+// rendered by the engine (render mode 5) between BeginPointShadowFace and EndPointShadowFace. The replacement lighting
+// shaders shadow each point light's own term by the row its light slot names (SetPointShadowSlot).
+enum : int { kMaxPointShadowLights = 6, kPointShadowBorder = 6 };
+struct PointShadowLight
+{
+    float afPosView[3];     // the light's position in the world camera's view space
+    float fRadius;          // its radius (world units): no lookup beyond it
+    float fP22, fP32;       // its faces' D3D projection depth terms: depth = P22 + P32 / distance along the face
+    float fTanHalf;         // tan of the faces' half field of view (over 1: the border texels overlap)
+    float fStrength;        // 0..1: the shadow's strength (budget fade times the sun's outshine); 0: unshadowed
+    // World camera view space to each face's clip space (D3D row vectors), faces +X, -X, +Y, -Y, +Z, -Z (world axes).
+    float aafViewToFace[6][16];
+};
+struct PointShadowParams
+{
+    int iLights;            // rows in use (0: receivers unshadowed)
+    int iFaceSize, iRows;   // the atlas layout as last set
+    PointShadowLight akLight[kMaxPointShadowLights];  // by atlas row
+    float afViewToWorld[3][4];   // rows of the world camera's view-to-world rotation
+    float fP00, fP11, fP20, fP21, fP22, fP32;   // the world camera's D3D projection
+    float fSoftness;        // PCF radius in texels (1 = one texel), PCSS light size scale on Ultra
+    int iPcss;              // 1: contact-hardening filter (Ultra)
+    int iDebug;             // 1: tint the shadowed lights' light by row
 };
 
 // What the last volumetric lighting pass did, for the debug overlay (set by the render thread).

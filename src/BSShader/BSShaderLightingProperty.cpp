@@ -448,8 +448,18 @@ UInt16 BSShaderLightingProperty::GetNumberofActiveLights()
 // Resets the light slot modes and fills the light slots with their defaults.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x007ECB20 XB1.2.1 0x827050D8 PC1.2 0x007FBD20 PC1.1 0x0088DE10 PC1.0 0x0087EA90 XB1.0 ?.
+#ifdef VIBLIVION
+// Point-light shadows (Main.cpp): the atlas row of each light slot for the receivers, while they are on.
+extern bool g_bPointShadowSlots;
+void PointShadowsSetSlot(int aiSlot, ShadowSceneLight* apLight);
+#endif
 void ResetLightSlots()
 {
+#ifdef VIBLIVION
+    if (g_bPointShadowSlots)
+        for (int iSlot = 0; iSlot < 4; iSlot++)
+            PointShadowsSetSlot(iSlot, nullptr);
+#endif
     static NiColorA kAmbient(0.001f, 0.0f, 0.0f, 0.0f);
     SInt32 i = 0;
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
@@ -570,6 +580,10 @@ void BSShaderLightingProperty::SetLight1x2x(SInt32 aiSlot, ShadowSceneLight* apL
 {
     if (aiSlot >= 8)
         return;
+#ifdef VIBLIVION
+    if (g_bPointShadowSlots)
+        PointShadowsSetSlot(aiSlot, apLight && apLight->bPointLight ? apLight : nullptr);
+#endif
     if (!apLight)
     {
         BSShaderLightingProperty::pShaderLightConstants[(UInt16)(aiSlot + 1)] = NiColorA::BLACK;

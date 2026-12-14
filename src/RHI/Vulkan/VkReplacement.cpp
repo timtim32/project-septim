@@ -163,6 +163,168 @@ void sky_mark(float alpha, bool killed) {
 }
 )glsl";
 
+// The 16-tap Poisson disc of the PCSS filters (sun cascade 0 and the point-light atlas on Ultra), spliced in front
+// of the sun and point shadow blocks.
+const char kShadowDiskPS[] = R"glsl(
+const vec2 shadow_disk[16] = vec2[](
+    vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.09418410, -0.92938870),
+    vec2(0.34495938, 0.29387760), vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379), vec2(0.44323325, -0.97511554),
+    vec2(0.53742981, -0.47373420), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188),
+    vec2(-0.24188840, 0.99706507), vec2(-0.81409955, 0.91437590), vec2(0.19984126, 0.78641367),
+    vec2(0.14383161, -0.14100790));
+// A per-pixel rotation of the disc (interleaved gradient noise), so the steps between taps turn into fine grain.
+mat2 shadow_disk_rotation() {
+    float a = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    return mat2(cos(a), sin(a), -sin(a), cos(a));
+}
+)glsl";
+
+// Point-light shadow receivers (VkPointShadows.cpp): the atlas in s13 (comparison) and s14 (plain, the PCSS blocker
+// search), the PointShadow block and the rows of light slots 0..3 (push constant). Spliced in front of the class
+// sources whose permutation lights with point lights (POINT_SHADOWS). Each source multiplies only its point lights'
+// terms by psh_visibility_for(term, slot); with no rows (psh.misc.x 0) the shaders stay exact copies.
+const char kPointShadowPS[] = R"glsl(
+layout(set = 0, binding = 53, std140) uniform PointShadow {
+    vec4 proj;      // P00, P11, P20, P21 of the world camera
+    vec4 proj2;     // P22, P32, softness (texels; PCSS light size scale), unused
+    vec4 viewport;  // x + 0.5, y + 0.5, width, height
+    vec4 zrange;    // the viewport's MinZ and 1 / (MaxZ - MinZ)
+    vec4 atlas;     // 1 / width, 1 / height, face size, border texels
+    vec4 rot[3];    // view space -> world: world_i = dot(rot[i].xyz, v)
+    ivec4 misc;     // lights on, PCSS, debug, rows
+    vec4 light[12]; // per row: [2r] position (view space), radius; [2r + 1] P22, P32, tan half angle, strength
+    mat4 toFace[36];// per row and face (+X, -X, +Y, -Y, +Z, -Z): view space -> the face's clip space
+} psh;
+layout(push_constant) uniform PointShadowRows { ivec4 rows; } psh_rows;
+layout(set = 0, binding = 29) uniform sampler2DShadow psh_atlas;
+layout(set = 0, binding = 30) uniform sampler2D psh_raw;
+vec3 psh_tint = vec3(1.0);
+vec3 psh_p = vec3(0.0), psh_ng = vec3(0.0, 0.0, -1.0);
+bool psh_on = false;
+
+// At the top of the shader, in uniform control flow: the view position and the geometric normal from its derivatives.
+void psh_prepare() {
+    if (psh.misc.x <= 0)
+        return;
+    vec2 ndc = vec2(2.0 * (gl_FragCoord.x - psh.viewport.x) / psh.viewport.z - 1.0,
+                    1.0 - 2.0 * (gl_FragCoord.y - psh.viewport.y) / psh.viewport.w);
+    float z = psh.proj2.y / ((gl_FragCoord.z - psh.zrange.x) * psh.zrange.y - psh.proj2.x);
+    vec3 p = vec3((ndc.x - psh.proj.z) * z / psh.proj.x, (ndc.y - psh.proj.w) * z / psh.proj.y, z);
+    vec3 ng = cross(dFdy(p), dFdx(p));
+    ng *= inversesqrt(max(dot(ng, ng), 1e-30));
+    if (dot(ng, p) > 0.0)
+        ng = -ng;  // toward the camera
+    psh_p = p;
+    psh_ng = ng;
+    psh_on = true;
+}
+
+vec3 psh_world(vec3 v) {
+    return vec3(dot(psh.rot[0].xyz, v), dot(psh.rot[1].xyz, v), dot(psh.rot[2].xyz, v));
+}
+
+float psh_gather(vec2 c, float z) {
+    return dot(textureGather(psh_atlas, c, z), vec4(1.0));
+}
+
+// The sun's PCF (ssh_pcf) inside one face: a 3x3 grid of bilinear compares r texels apart, clamped to the face, with
+// the gather early out at the corner taps (and the centre when r > 1).
+float psh_pcf(vec2 s, float z, vec2 lo, vec2 hi, float r) {
+    vec2 d = psh.atlas.xy * r;
+    float g = psh_gather(clamp(s - d, lo, hi), z) + psh_gather(clamp(s + d, lo, hi), z)
+            + psh_gather(clamp(s + vec2(d.x, -d.y), lo, hi), z) + psh_gather(clamp(s + vec2(-d.x, d.y), lo, hi), z);
+    float gn = 16.0;
+    if (r > 1.0) {
+        g += psh_gather(s, z);
+        gn = 20.0;
+    }
+    if (g == 0.0 || g == gn)
+        return g / gn;
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            sum += textureLod(psh_atlas, vec3(clamp(s + vec2(float(x), float(y)) * d, lo, hi), z), 0.0);
+    return sum * (1.0 / 9.0);
+}
+
+// The sun's PCSS (ssh_pcss) for a sphere light of radius 8 units times the softness: a blocker search over the raw
+// depth (s14), the penumbra from the blockers' distance, filtered with the rotated disc; both radii stay inside the
+// face's border.
+float psh_pcss(vec2 s, float z, vec2 lo, vec2 hi, float dist, float texel, vec4 L1) {
+    float size = 8.0 * max(psh.proj2.z, 0.05);
+    float maxR = psh.atlas.w - 1.0;
+    float search = clamp(size / texel, 1.0, maxR);
+    mat2 rot = shadow_disk_rotation();
+    float sum = 0.0, count = 0.0;
+    for (int k = 0; k < 16; k++) {
+        float b = textureLod(psh_raw, clamp(s + rot * shadow_disk[k] * (search * psh.atlas.xy), lo, hi), 0.0).r;
+        if (b < z) {
+            sum += L1.y / (b - L1.x);  // the blocker's distance along the face
+            count += 1.0;
+        }
+    }
+    if (count == 0.0)
+        return 1.0;
+    float blocker = max(sum / count, 1.0);
+    float r = clamp((dist - blocker) * size / blocker / texel, 1.0, maxR);
+    float vis = 0.0;
+    for (int k = 0; k < 16; k++)
+        vis += textureLod(psh_atlas, vec3(clamp(s + rot * shadow_disk[k] * (r * psh.atlas.xy), lo, hi), z), 0.0);
+    return vis * (1.0 / 16.0);
+}
+
+// How much of the light in slot (0..3) reaches this pixel (1 = lit); the atlas is read only where the light's term is
+// not zero (outside its radius or facing away the term is zero already).
+float psh_visibility_for(vec3 term, int slot) {
+    if (!psh_on || !any(notEqual(term, vec3(0.0))))
+        return 1.0;
+    int row = psh_rows.rows[slot];
+    if (row < 0 || row >= psh.misc.w)
+        return 1.0;
+    vec4 L0 = psh.light[2 * row], L1 = psh.light[2 * row + 1];
+    if (!(L1.w > 0.0))
+        return 1.0;
+    vec3 v = psh_p - L0.xyz;
+    if (dot(v, v) >= L0.w * L0.w)
+        return 1.0;
+    float F = psh.atlas.z;
+    vec3 a = abs(psh_world(v));
+    float texel = 2.0 * max(max(a.x, a.y), a.z) * L1.z / F;
+    // Normal offset (1.5 texels at this distance) against acne on slopes, one texel of depth against acne head on.
+    vec3 pb = psh_p + psh_ng * (1.5 * texel);
+    vec3 w = psh_world(pb - L0.xyz);
+    vec3 b = abs(w);
+    int face;
+    float dist;
+    if (b.x >= b.y && b.x >= b.z) {
+        face = w.x > 0.0 ? 0 : 1;
+        dist = b.x;
+    } else if (b.y >= b.z) {
+        face = w.y > 0.0 ? 2 : 3;
+        dist = b.y;
+    } else {
+        face = w.z > 0.0 ? 4 : 5;
+        dist = b.z;
+    }
+    vec4 c = psh.toFace[row * 6 + face] * vec4(pb, 1.0);
+    vec2 uv = vec2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    float z = L1.x + L1.y / max(dist - texel, 1.0);
+    vec2 org = vec2(float(face), float(row)) * F;
+    vec2 lo = (org + 0.5) * psh.atlas.xy, hi = (org + F - 0.5) * psh.atlas.xy;
+    vec2 st = clamp((org + uv * F) * psh.atlas.xy, lo, hi);
+    float vis = psh.misc.y != 0 ? psh_pcss(st, z, lo, hi, dist, texel, L1)
+                                : psh_pcf(st, z, lo, hi, max(1.0, psh.proj2.z));
+    vis = mix(1.0, vis, L1.w);
+    if (psh.misc.z != 0) {
+        const vec3 kTint[6] = vec3[](vec3(1.0, 0.45, 0.45), vec3(0.45, 1.0, 0.45), vec3(0.45, 0.6, 1.0),
+                                     vec3(1.0, 1.0, 0.4), vec3(1.0, 0.5, 1.0), vec3(0.4, 1.0, 1.0));
+        psh_tint = kTint[row];
+    }
+    return vis;
+}
+)glsl";
+
 const char kSunShadowPS[] = R"glsl(
 #ifdef SUN_SHADOWS
 // Sun shadow cascades (VkSunShadows.cpp): the depth maps in s8..s11 (comparison) and s12 (plain, cascade 0), the
@@ -254,27 +416,18 @@ float ssh_pcf(int i, vec3 s, float r) {
 // is a disc of angular radius 0.5 degrees times the softness setting (the real sun is 0.27; a wider disc reads
 // better at Oblivion's scale). A blocker search over the raw depth (s12) finds the casters' mean depth; the penumbra
 // is that distance times the disc's tangent. Both use a 16-tap Poisson disc turned per pixel, so the steps between
-// taps turn into fine grain instead of bands.
-const vec2 ssh_disk[16] = vec2[](
-    vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.09418410, -0.92938870),
-    vec2(0.34495938, 0.29387760), vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464),
-    vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379), vec2(0.44323325, -0.97511554),
-    vec2(0.53742981, -0.47373420), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188),
-    vec2(-0.24188840, 0.99706507), vec2(-0.81409955, 0.91437590), vec2(0.19984126, 0.78641367),
-    vec2(0.14383161, -0.14100790));
-
+// taps turn into fine grain instead of bands (shadow_disk, kShadowDiskPS, shared with the point-light shadows).
 float ssh_pcss(vec3 s) {
     vec2 tx = ssh_texel(0);
     float tanSun = 0.0087269 * max(ssh.proj2.z, 0.05);
     float texel = ssh.texelWorld[0];
     // Casters up to 1500 units above the receiver widen the search; at least two texels, at most 32.
     float search = clamp(1500.0 * tanSun / texel, 2.0, 32.0);
-    float a = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
+    mat2 rot = shadow_disk_rotation();
     float sum = 0.0, count = 0.0;
     for (int k = 0; k < 16; k++)
     {
-        float d = textureLod(ssh_r0, s.xy + rot * ssh_disk[k] * (search * tx), 0.0).r;
+        float d = textureLod(ssh_r0, s.xy + rot * shadow_disk[k] * (search * tx), 0.0).r;
         if (d < s.z)
         {
             sum += d;
@@ -287,7 +440,7 @@ float ssh_pcss(vec3 s) {
     float r = clamp(penumbra, 1.0, search);
     float vis = 0.0;
     for (int k = 0; k < 16; k++)
-        vis += textureLod(ssh_c0, vec3(s.xy + rot * ssh_disk[k] * (r * tx), s.z), 0.0);
+        vis += textureLod(ssh_c0, vec3(s.xy + rot * shadow_disk[k] * (r * tx), s.z), 0.0);
     return vis * (1.0 / 16.0);
 }
 
@@ -405,6 +558,9 @@ vec4 repl_main() {
 #ifdef SUN_SHADOWS
     ssh_sun_prepare();
 #endif
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
 #ifdef FADE_NOISE
     if (-(t7.x + -0.1) < 0.0) d3d_killed = true;
     float noise = texture(s6, t0.xy * 20.0).x;
@@ -454,6 +610,9 @@ vec4 repl_main() {
 #ifdef POINT_LIGHT
     float atten = clamp(-texture(s5, t4.zw).x + (-texture(s5, t4.xy).x + 1.0), 0.0, 1.0);
     vec3 point = atten * (clamp(dot(n, sls_normalize(t2.xyz)), 0.0, 1.0) * PointColor.rgb);
+#ifdef POINT_SHADOWS
+    point *= psh_visibility_for(point, 1);
+#endif
     vec3 light = max((sun + point) + ambient, 0.0);
 #elif defined(SPECULAR)
     vec3 light = max(sun + ambient, -0.0);
@@ -473,6 +632,9 @@ vec4 repl_main() {
 #endif
 #ifdef SUN_SHADOWS
     color *= ssh_tint;
+#endif
+#ifdef POINT_SHADOWS
+    color *= psh_tint;
 #endif
 #ifdef SUN_RECORD
 #ifdef FADE_NOISE
@@ -727,16 +889,33 @@ float ll_light(vec4 t, vec3 n) {
 }
 
 vec4 repl_main() {
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
     vec4 nmap = texture(s1, t0.xy);
     vec4 base = texture(s0, t0.xy);
     vec3 nb = nmap.xyz + c0_def.xxx;
     vec3 n2 = nb + nb;
     vec3 n = n2 * vec3(min(inversesqrt(dot(n2, n2)), FLT_MAX));
+#ifdef POINT_SHADOWS
+    // Each light's term shadowed by its own row (t2/c2 light slot 0, t3/c3 slot 1, t4/c4 slot 2).
+    float l1 = ll_light(t3, n), l0 = ll_light(t2, n), l2 = ll_light(t4, n);
+    l1 *= psh_visibility_for(vec3(l1), 1);
+    l0 *= psh_visibility_for(vec3(l0), 0);
+    l2 *= psh_visibility_for(vec3(l2), 2);
+    vec3 light = vec3(l1) * psc.c[3].xyz;
+    light = vec3(l0) * psc.c[2].xyz + light;
+    light = vec3(l2) * psc.c[4].xyz + light;
+#else
     vec3 light = vec3(ll_light(t3, n)) * psc.c[3].xyz;
     light = vec3(ll_light(t2, n)) * psc.c[2].xyz + light;
     light = vec3(ll_light(t4, n)) * psc.c[4].xyz + light;
+#endif
     vec3 albedo = base.xyz * t1.xyz;
     vec3 color = light * albedo;
+#ifdef POINT_SHADOWS
+    color *= psh_tint;
+#endif
 #ifdef LANDALPHA
     float alpha = dot(psc.c[1], v0) + dot(psc.c[6], v1);
 #else
@@ -1361,6 +1540,13 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     bool bSky = (e->uiClass == kReplaceSLS || pSource == kLandPS) && m_bSkyAmbientReady;
     if (bSky)
         kDefines += "#define SKY_AMBIENT\n";
+    // The permutations that light with point lights take the point-light shadows.
+    bool bPointShadow = m_bPointShadowsReady &&
+                        ((e->uiClass == kReplaceSLS && (strstr(e->pDefines, "POINT_LIGHT") || pSource == kSlsPointSpecPS ||
+                                                        pSource == kSlsAmbDiffPS)) ||
+                         pSource == kLandLightingPS);
+    if (bPointShadow)
+        kDefines += "#define POINT_SHADOWS\n";
     // The water shaders take the style block.
     bool bWater = e->uiClass == kReplaceWater && m_bWaterReady;
     if (bWater)
@@ -1375,8 +1561,12 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         kHead += "layout(location = 1) out uvec2 repl_oTag;\n";
     if (bSky)
         kHead += kSkyAmbientPS;
+    if (bSunShadow || bPointShadow)
+        kHead += kShadowDiskPS;
     if (bSunShadow)
         kHead += kSunShadowPS;
+    if (bPointShadow)
+        kHead += kPointShadowPS;
     if (bWater)
         kHead += kWaterBlockPS;
     std::string kEntry = kGlsl.substr(uiEntry);
@@ -1395,6 +1585,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         r->skyAmbient = bSky;
         r->water = bWater;
         r->writesTag = bTag;
+        r->pointShadow = bPointShadow;
         return r;
     };
     char acName[64];

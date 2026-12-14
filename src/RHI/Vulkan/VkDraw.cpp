@@ -123,6 +123,19 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         Log("Vulkan: water styles unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
     if (!m_bSkyMarkReady && m_bSkyAmbientReady)
         Log("Vulkan: occlusion on the sky ambient unavailable: the whole image keeps the occlusion multiply");
+    // Point-light shadow receivers: the PointShadow block (the atlas reuses sampler slots s13 and s14) and the rows of
+    // the light slots as a fragment push constant.
+    if (kBindings.size() + 1 <= m_uiMaxPushDescriptors && InitPointShadows())
+    {
+        kBindings.push_back({kBindingPointShadow, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+        m_bPointShadowsReady = true;
+        m_iPshFormatPublic = m_ePshFormat == VK_FORMAT_D16_UNORM ? 16 : 32;
+    }
+    else
+    {
+        DestroyPointShadows();
+        Log("Vulkan: point-light shadow receivers unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
+    }
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     kSet.bindingCount = (uint32_t)kBindings.size();
@@ -158,6 +171,9 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     kLayout.setLayoutCount = 2;
     kLayout.pSetLayouts = ahLayouts;
+    VkPushConstantRange kPushRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};  // the point-light shadow rows
+    kLayout.pushConstantRangeCount = 1;
+    kLayout.pPushConstantRanges = &kPushRange;
     if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hPipelineLayout) != VK_SUCCESS)
     {
         error = "pipeline layout";
@@ -470,6 +486,7 @@ void VulkanDevice::DestroyDrawResources()
     DestroyReflectionPass();
     DestroyReplacements();
     DestroySunShadows();
+    DestroyPointShadows();
     DestroyImage(m_kRecvTag);
     DestroyFrameDataPass();
     DestroyOverlayPass();
@@ -922,6 +939,17 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
             uiSamplerMask |= 1u << (kSunCascadeSlot0 + i);
         }
     }
+    bool bPointShadow = db.ps->pointShadow && m_bPointShadowsReady;
+    if (bPointShadow)
+    {
+        VkImageView ahView[2];
+        VkSampler ahSampler[2];
+        VkImageLayout aeLayout[2];
+        PreparePointShadowSlots(hCmd, ahView, ahSampler, aeLayout);
+        akBound[kPointShadowSlot] = {ahView[0], ahSampler[0], aeLayout[0]};
+        akBound[kPointShadowRawSlot] = {ahView[1], ahSampler[1], aeLayout[1]};
+        uiSamplerMask |= (1u << kPointShadowSlot) | (1u << kPointShadowRawSlot);
+    }
     if (db.ps->skyAmbient && m_bSkyAmbientReady)
     {
         // The previous frame's occlusion (GENERAL since its run); before any run, the 2D dummy (the block says off).
@@ -1016,6 +1044,16 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     {
         k.rtFormats[1] = VK_FORMAT_R32G32_UINT;
         k.writeMask[1] = db.ps->writesTag ? 0x3 : 0;   // only receivers write the tag
+    }
+    if (PointShadowFaceActive())
+    {
+        // A point-light shadow face: depth only into the atlas, whatever the engine has bound.
+        memset(k.rtFormats, 0, sizeof(k.rtFormats));
+        memset(k.writeMask, 0, sizeof(k.writeMask));
+        k.blendEnable = 0;
+        k.dsFormat = m_kPshAtlas.format;
+        k.samples = 1;
+        m_uiPshFaceDraws++;
     }
     k.alphaTest = m_adwRS[D3DRS_ALPHATESTENABLE] && m_adwRS[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS;
     // Vertex attributes depend only on (vertex shader, declaration): cached for the last pair.
@@ -1124,7 +1162,19 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     uint32_t w = m_apRT[0] ? m_apRT[0]->Width() : (m_pDS ? m_pDS->Width() : 1);
     uint32_t h = m_apRT[0] ? m_apRT[0]->Height() : (m_pDS ? m_pDS->Height() : 1);
     ds.sc = {{0, 0}, {w, h}};
-    if (m_adwRS[D3DRS_SCISSORTESTENABLE])
+    if (PointShadowFaceActive())
+    {
+        // The face's rect in the atlas, whatever viewport the engine set (its cameras have the face's square frustum).
+        VkRect2D r = PointShadowFaceRect();
+        ds.vp.x = (float)r.offset.x + 0.5f;
+        ds.vp.y = (float)(r.offset.y + (int32_t)r.extent.height) + 0.5f;
+        ds.vp.width = (float)r.extent.width;
+        ds.vp.height = -(float)r.extent.height;
+        ds.vp.minDepth = 0.0f;
+        ds.vp.maxDepth = 1.0f;
+        ds.sc = r;
+    }
+    else if (m_adwRS[D3DRS_SCISSORTESTENABLE])
     {
         LONG x0 = std::max<LONG>(0, m_kScissor.left), y0 = std::max<LONG>(0, m_kScissor.top);
         LONG x1 = std::min<LONG>((LONG)w, m_kScissor.right), y1 = std::min<LONG>((LONG)h, m_kScissor.bottom);
@@ -1418,6 +1468,11 @@ SkipDynamic:
         PushCompareBuffer(hCmd);
     if (bSunShadow)
         PushSunShadowBlock(hCmd);
+    if (bPointShadow)
+    {
+        PushPointShadowBlock(hCmd);
+        PushPointShadowRows(hCmd);
+    }
     if (db.ps->skyAmbient && m_bSkyAmbientReady)
         PushSkyAmbientBlock(hCmd);
     if (db.ps->water && m_bWaterReady)
