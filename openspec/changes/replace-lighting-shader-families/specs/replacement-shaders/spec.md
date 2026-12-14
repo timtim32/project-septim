@@ -3,7 +3,9 @@
 ### Requirement: Lit permutation coverage
 Every pixel shader permutation that lights world geometry with the sun, a point light or the flat ambient SHALL be
 drawn by a replacement shader, or recorded in the design with the reason it is not. Permutations SHALL be registered
-by their family and macro set, so a family's permutations that did not draw in a survey are covered too.
+by their family and macro set, so a family's permutations that did not draw in a survey are covered too. This
+includes Lighting30Shader (SM3Lighting.p), which draws hair, alpha-blended objects and morphing meshes when 3.0
+shaders are on.
 
 #### Scenario: Market District at noon
 - **WHEN** the receiver audit runs while the player walks the Market District at noon with sun shadows on

@@ -4,7 +4,8 @@ the HLSL file and macros its permutation was built from (replace-lighting-shader
 
 The macro tables are the engine's own (src/BSShader/*Shader.cpp: an array of {pFilename, pMacros[]} next to each
 CompilePixelShaderHLSL call that names a package entry); the bytecode and its FNV-1a 64 hash come from the game's
-shader package (010, the one the game loads; HashBytes in src/RHI/Vulkan/VkCommon.h).
+shader package (013, the one the game loads with 3.0 shaders and HDR on, RendererInfo.txt "Shader Package: 13"; the
+lit SLS, PAR, SKIN, ... entries have the same bytecode in 010-019; HashBytes in src/RHI/Vulkan/VkCommon.h).
 
 Usage: gen_replacement_table.py <game Data/Shaders dir> [--check]
   --check   compare with the checked-in include instead of writing it (exit 1 on a difference)
@@ -16,7 +17,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'RHI', 'Vulkan', 'ReplacementTable.inc')
-PACKAGE = 'shaderpackage010.sdp'
+PACKAGE = 'shaderpackage013.sdp'
 # The shader classes whose pixel shaders light world geometry, and their package prefixes.
 SOURCES = [
     ('ShadowLightShader.cpp', 'SLS2'),
@@ -28,6 +29,9 @@ SOURCES = [
     ('SpeedTreeLeafShader.cpp', 'STLEAF2'),
     ('SpeedTreeFrondShader.cpp', 'STFROND2'),
 ]
+# Lighting30Shader::LoadPixelShaders at shader model 5 (package 013): these SM3Lighting.p entries compile with
+# MAXLIGHTS=7, and every SM3LL entry (the few-lights version of 0-19) with MAXLIGHTS=4.
+SM3_MODEL5_SEVEN = {0, 4, 5, 8, 0xB, 0xE, 0xF, 0x10, 0x11, 9, 0xC, 0x12, 0x13, 6, 7}
 SLS2_LANDLO = 1   # ShadowLightShader.cpp: 1 from 1.2.0214 on (the LANDLO entry shifts the later entries by one)
 
 
@@ -147,6 +151,22 @@ def entries(src_dir, prefix_file, prefix):
     return out
 
 
+def lighting30(src_dir):
+    """Package name -> (hlsl file, macro string) for Lighting30Shader's SM3Lighting.p entries (0-19 and SM3LL)."""
+    text = normalize(open(os.path.join(src_dir, 'Lighting30Shader.cpp'), encoding='latin-1').read())
+    a = text.index('void Lighting30Shader::LoadPixelShaders()')
+    found = tables(text[a:text.index('const char* pcProfile', a)])['pshader']
+    out = {}
+    for i in range(20):
+        e = found[i]
+        hlsl = e['f'].replace('\\\\', '/').replace('\\', '/')
+        macros = macro_string(e).split()
+        for count, prefix in ((7 if i in SM3_MODEL5_SEVEN else None, 'SM3'), (4, 'SM3LL')):
+            m = [('MAXLIGHTS=%d' % count if count and x.startswith('MAXLIGHTS=') else x) for x in macros]
+            out['%s%03d.pso' % (prefix, i)] = (hlsl, ' '.join(m))
+    return out
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -154,8 +174,9 @@ def main():
     pkg = package(sys.argv[1])
     src_dir = os.path.join(ROOT, 'src', 'BSShader')
     rows = []
-    for file, prefix in SOURCES:
-        for name, (hlsl, macros) in sorted(entries(src_dir, file, prefix).items()):
+    groups = [entries(src_dir, file, prefix) for file, prefix in SOURCES] + [lighting30(src_dir)]
+    for group in groups:
+        for name, (hlsl, macros) in sorted(group.items()):
             if name not in pkg:
                 continue
             family = os.path.basename(hlsl).split('.')[0]

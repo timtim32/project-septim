@@ -41,7 +41,16 @@
 - [ ] 8.3 In-game check on the ultrawide window by the user: the Market District street at noon, NPCs in shadow, the Elven Gardens trees, the Anvil castle candle alcove and Vilverin at night
 - [ ] 8.4 README.md: the new class switches and the receiver audit
 
+## 9. Lighting30Shader (D7)
+
+- [x] 9.1 Generator: package 013 (the one the game loads); SM3Lighting.p rows (SM3000–019 with the shader model 5
+  light counts, SM3LL000–019 with MAXLIGHTS=4); verify the other rows' hashes unchanged
+- [x] 9.2 Translation patch: the sun's terms (the c9 multiplies) take the cascades; rows in the SLS class; verify every
+  SM3 row compiles offline, the off state exact for every SM3LL/SM3 row that draws in the Market District, and the
+  receiver audit with no SM3Lighting row without the lookup
+
 ## Workflow follow-up
 
 - Apply after add-point-light-shadows is merged (its point-light shadow receivers and light log are inputs).
+- Lighting30's point lights: slot rows from Lighting30Shader's light update, so its point terms take the point shadows.
 - measure-render-costs: the cost of the wider coverage on every preset and a desktop GPU.

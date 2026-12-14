@@ -86,6 +86,20 @@ shader then shadows only that term. If MoltenVK's varying budget or the translat
 leaves take the cascades on the summed colour scaled by the sun's share. That shortcut is recorded with its measured
 difference.
 
+### D7. Lighting30Shader: the translation with the sun's visibility patched in
+SM3Lighting.p loops over up to 4 (SM3LL) or 7–9 (SM3) lights in one pass. The compiled code unrolls the loop and picks
+each light's constants with compare chains, and the light count gates every term. A hand-written source per
+permutation would have to repeat that selection exactly. Instead its replacement is the translation's own
+`shader_main`, run as `repl_main`, with the sun's visibility multiplied in right after the instructions that form the
+sun's terms. Those are the multiplies by c9, the sun's colour: the first is the diffuse term, the second (SPECULAR
+permutations) the highlight. The point lights' colours are selected with `cmp`, never multiplied by c9 directly.
+- Exact by construction with the features off: the code is the translation's.
+- *Alternative:* a hand-written loop source. Rejected: 40 permutations of generated selection logic for no gain in
+  the off state.
+- The point lights of Lighting30 stay unshadowed: its light list is set by Lighting30Shader's own update, not
+  `SetLight1x2x`, so it has no slot rows. Recorded as a gap; a later change can add the slots.
+- The rows belong to the SLS class (`bReplaceSLS`): they light the same objects SLS lights at other shader levels.
+
 ### D6. Order of work
 Most drawn and cheapest first, so each step closes a visible gap:
 1. ADTS family (SLS2015 the street, SLS2002/2016/2019, the HAIR and SI variants).
@@ -150,6 +164,18 @@ revert; no data changes.
     Market District, SLS2000/2009/2031 0.000000 in Vilverin; with point shadows on SLS2009 and SLS2021 look up the
     atlas on every draw [measured].
   - Not drawn in these runs, so not yet measured: SLS2004, 2006-2008, 2010-2014, 2016, 2017, 2019-2022.
-- **Found:** the distant land draws with Lighting30Shader's `SM3LL000`-`013` (packages 012/013/016/017, about 30 draws
-  a frame in the Market District), which the audit's table does not list (it took Lighting30Shader as absent from
-  package 010). It does not take the cascades; open question below.
+- **Found:** the game loads shader package 013 (RendererInfo.txt: 3.0 shaders yes, HDR yes), not 010; the SLS, PAR,
+  SKIN and other rows have the same bytecode in 010–019. With 3.0 shaders on, Lighting30Shader draws hair,
+  alpha-blended objects and morphing meshes (BSShaderPPLightingProperty picks shader 0x1A for them): `SM3LL000`–`013`
+  drew about 30 times a frame in the Market District without the cascades. The audit's table missed it (it looked
+  only at package 010, which has no SM3 entries). Added as D7 and task group 9 (2026-12-14, the user agreed).
+- **Lighting30Shader** (tasks 9.1, 9.2): the generator reads package 013 and adds the 40 SM3Lighting.p rows (171 in
+  all; the other 131 rows unchanged). `PatchSm3Lighting` turns the translation's `shader_main` into `repl_main` and
+  multiplies the sun's visibility in after each c9 multiply; FACEGENBLEND skips its first one (the rim factor, which
+  feeds the sun's diffuse term). Offline: all 40 compile with the hooks off, on and as the comparison module; one sun
+  site per permutation, two with SPECULAR.
+  - Run `rlsf3` (quicksave, Market District, 13:00, comparison, features off, then sun shadows at 30 s): registry
+    "76 rows (SLS 66, ...) from 171 generated shaders"; SM3LL010/011/013 0.000000 in all four windows with the
+    features off; with the sun shadows on SM3LL000 (96 346 draws), 001, 003, 010, 011, 013 look up the cascades on every
+    draw and differ where the shadows fall [measured]. SM3LL000/001/003 draw only once the canopy mask is off, so
+    their off state was not measured; with the features off their code is the translation's (only oC0 renamed).

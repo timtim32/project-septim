@@ -16,6 +16,9 @@ hand-written source; covering the families instead of single permutations ends t
   registered from its macro set instead of one source per permutation:
   - SLS: ADTS.p (every permutation, including SLS2015's specular single pass and the glow and hair variants), AD.p,
     Specular.p (the additive sun and point specular passes SLS2037–2042), EnvMap.p (eyes).
+  - Lighting30Shader's SM3Lighting.p (SM3000–019 and the few-lights SM3LL000–019, package 013): with 3.0 shaders on
+    the engine draws hair, alpha-blended objects and morphing meshes with it, all lights in one pass. These take the
+    sun cascades on their sun terms (added 2026-12-14; their point lights stay unshadowed for now).
   - Parallax (PAR2000–2029), FaceGen skin (SKIN2000–2009), hair (HAIR2000–2002), grass and distant LOD (GRASS2002–2008,
     DISTLOD2001), SpeedTree leaves and fronds (STLEAF, STFROND; the per-vertex sun term needs a vertex-side split).
 - Every lit permutation takes the sun cascades where it has a sun term, the point-light shadows where it has point

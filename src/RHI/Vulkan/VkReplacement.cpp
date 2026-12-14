@@ -1537,6 +1537,72 @@ layout(set = 0, binding = 52, std140) uniform Water {
 layout(set = 0, binding = 30) uniform sampler2D wtr_depth;
 )glsl";
 
+// Lighting30Shader's SM3Lighting.p (SM3000-019, SM3LL000-019; design D7): no source of its own. The replacement is
+// the translation's shader_main with the sun's visibility multiplied in after the instructions that form the sun's
+// terms (PatchSm3Lighting); this marker selects that. FACEGENBLEND's first c9 multiply is its rim factor, which feeds
+// the sun's diffuse term (multiplied by c9 again), so it is skipped.
+const char kSm3LightingPatch[] = "";
+
+// The translation's shader_main (from "\nvoid shader_main() {" to the entry point) as repl_main: oC0 becomes a local
+// that is returned, and after each multiply by c9 (the sun's colour: the diffuse term, then in the SPECULAR
+// permutations the highlight) the result takes the sun's visibility, computed at the first. Empty when the code has
+// no such multiply.
+std::string PatchSm3Lighting(std::string kMain, int iSkip)
+{
+    // The body ends with shader_main's closing brace; anything after it (none today) is kept as it is.
+    size_t uiClose = kMain.find("\n}\n");
+    if (uiClose == std::string::npos)
+        return std::string();
+    std::string kTail = kMain.substr(uiClose + 3);
+    kMain.resize(uiClose + 1);
+    std::string kOut;
+    int iSun = 0;
+    size_t uiPos = 0;
+    while (uiPos < kMain.size())
+    {
+        size_t uiEnd = kMain.find('\n', uiPos);
+        if (uiEnd == std::string::npos)
+            uiEnd = kMain.size();
+        std::string kLine = kMain.substr(uiPos, uiEnd - uiPos);
+        uiPos = uiEnd + 1;
+        if (kLine.rfind("void shader_main() {", 0) == 0)
+        {
+            kOut += "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n    float repl_sunVis = 1.0;\n"
+                    "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n#endif\n";
+            continue;
+        }
+        for (size_t i = 0; (i = kLine.find("oC0", i)) != std::string::npos; i += 6)
+            kLine.replace(i, 3, "repl_c");
+        for (size_t i = 0; (i = kLine.find("return;", i)) != std::string::npos; i += 14)
+            kLine.replace(i, 7, "return repl_c;");
+        kOut += kLine + "\n";
+        // "    // mul_pp r1.xyz, r2.w, c9" followed by its assignment line.
+        size_t uiC = kLine.find("// mul");
+        if (uiC != std::string::npos && kLine.size() > 4 && kLine.compare(kLine.size() - 4, 4, ", c9") == 0)
+        {
+            size_t uiR = kLine.find(" r", uiC);
+            size_t uiDot = kLine.find(".xyz,", uiC);
+            if (uiR == std::string::npos || uiDot == std::string::npos)
+                continue;
+            if (iSkip > 0)
+            {
+                iSkip--;
+                continue;
+            }
+            std::string kReg = kLine.substr(uiR + 1, uiDot - uiR - 1);
+            uiEnd = kMain.find('\n', uiPos);
+            kOut += kMain.substr(uiPos, uiEnd - uiPos + 1);   // the assignment
+            uiPos = uiEnd + 1;
+            kOut += "#ifdef SUN_SHADOWS\n";
+            if (iSun++ == 0)
+                kOut += "    repl_sunVis = ssh_sun_visibility_for(" + kReg + ".xyz);\n";
+            kOut += "    " + kReg + ".xyz *= repl_sunVis;\n#endif\n";
+        }
+    }
+    kOut += "#ifdef SUN_SHADOWS\n    repl_c.rgb *= ssh_tint;\n#endif\n    return repl_c;\n}\n" + kTail;
+    return iSun ? kOut : std::string();
+}
+
 // The hand-written sources still in use, by package entry: the generated row gives the hash, sampler mask and
 // constant count, this table the source, its defines and hooks. The family sources (FamilyRow) replace them.
 struct HandRow
@@ -1578,6 +1644,12 @@ const ReplacementEntry kExtraRows[] = {
 bool FamilyRow(const GeneratedShader& g, ReplacementEntry& e)
 {
     bool bPoint = strstr(g.pMacros, "LIGHTS=2") != nullptr;
+    if (!strcmp(g.pFamily, "SM3Lighting"))
+    {
+        e.pSource = kSm3LightingPatch;
+        e.uiHooks = kHookSun;
+        return true;
+    }
     if (!strcmp(g.pFamily, "ADTS") && e.uiClass == kReplaceSLS)
     {
         e.pSource = kAdtsPS;
@@ -1685,12 +1757,22 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     const ReplacementEntry* e = Find(m.codeHash, m.pixel);
     if (!e)
         return;
-    const char* pSource = e->pSource;
     size_t uiMain = kGlsl.find("\nvoid shader_main() {");
     size_t uiEntry = kGlsl.find("\nvoid main() {");
+    std::string kSource = e->pSource ? e->pSource : "";
+    if (e->pSource == kSm3LightingPatch && uiMain != std::string::npos && uiEntry != std::string::npos &&
+        uiEntry > uiMain)
+        kSource = PatchSm3Lighting(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
+                                   strstr(e->pDefines, "FACEGENBLEND") ? 1 : 0);
+    const char* pSource = e->pSource && !kSource.empty() ? kSource.c_str() : nullptr;
     char acWhy[160] = "";
     if (!pSource)
-        snprintf(acWhy, sizeof(acWhy), "no source for class %u", (unsigned)e->uiClass);
+    {
+        if (e->pSource == kSm3LightingPatch)
+            snprintf(acWhy, sizeof(acWhy), "no sun term (c9 multiply) in the translation");
+        else
+            snprintf(acWhy, sizeof(acWhy), "no source for class %u", (unsigned)e->uiClass);
+    }
     else if (!m.pixel)
         snprintf(acWhy, sizeof(acWhy), "vertex shader replacements are not supported yet");
     else if (m.info.samplerMask != e->uiSamplers)
