@@ -52,7 +52,29 @@ overrides all of these.
 
 ## Settings
 
-Most settings change in-game, in the Video and Controls menus. F10 (or Cmd/Ctrl+D) opens a debug overlay with live
+Most settings change in-game, in the Video and Controls menus. The Video menu has six tabs:
+
+- Display: Resolution, Window Mode, VSync, Frame Limit, Resolution Scale > Adaptive Resolution, Field of View,
+  Brightness
+- Graphics: Anti-Aliasing, Sharpening, Anisotropy, Texture Size, Lighting Mode > Tonemapping, Bloom Style, Color
+  Grading
+- Lighting: Enhanced Lighting, Sun Shadows > Range, Softness, Contact Shadows, Shadow Map Resolution, Interior
+  Shadows, Exterior Shadows, Self Shadows, Grass Shadows, Canopy Shadows, Shadow Filter, Ambient Occlusion > Radius,
+  Sky Ambient > Ground Bounce, Contrast, Specular Distance
+- Effects: Volumetric Lighting > Density, Scattering, Local Lights, Sun Shafts, Height Fog, Water Detail, Water
+  Reflections, Water Displacement, Screen-Space Reflections, Window Reflections, Vignette, Film Grain, Chromatic
+  Aberration, Blood
+- Detail: View Distance, Distant Land > Distant Buildings, Distant Trees, LOD Range, Tree Fade, Actor Fade, Item Fade,
+  Object Fade, Grass Distance, Grass Density
+- Interface: UI Scale, Show FPS
+
+Q and E, LB and RB, or a click switch tabs. A row that cannot take effect now is greyed, and the panel on the right
+says why (for example "Requires Sun Shadows."). Changes are live. The Quality Preset at the top (Low, Medium, High,
+Ultra) sets the Graphics, Lighting, Effects and Detail rows at once; it never touches Display or Interface, so
+Resolution Scale stays yours. It shows Custom when the rows match no level, worked out from the values, not stored.
+Revert puts back every value from when the menu opened, and Defaults resets the shown tab. Resolution, Window Mode
+and the MSAA levels of Anti-Aliasing wait for Apply (marked `*`), then ask "Keep these settings?" and go back on their
+own after 15 seconds without an answer. A mod's own video_menu.xml replaces this menu as before. F10 (or Cmd/Ctrl+D) opens a debug overlay with live
 sliders for the render effects; Esc or F10 closes it, and changes are kept like menu changes. The panel stays inside the
 window and groups its sections in tabs (Image, Lighting, Water & sky, Debug, Cheats); a section's name picks its tab
 with a `Tab/` prefix (`"Lighting/Sun shadows"`), and sections without one show under Other. The Cheats tab has buttons
@@ -62,29 +84,32 @@ collision, free camera, HUD, AI, grass, trees, sky, water, wireframe, ...); the 
 occlusion needs MSAA off (iMultiSample=0): with MSAA the overlay shows why it is skipped. Oblivion.ini keys added by
 the port:
 
-- [Display] iMaxFPS=0: frame cap, 0 for none
-- [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner
+- [Display] iMaxFPS=0: frame cap, 0 for none (Video menu: Display > Frame Limit)
+- [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner (Video menu: Interface >
+  Show FPS)
 - [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default
-- [Display] bNativeResolution=1: render at the display's own resolution
-- [Display] iSceneScale=100: resolution scale in percent
-- [Display] bAdaptiveResolution=0: lower the resolution scale to hold the frame rate
+- [Display] bNativeResolution=1: render at the display's own resolution (Video menu: Display > Resolution, Native)
+- [Display] iSceneScale=100: resolution scale in percent (Video menu: Display > Resolution Scale)
+- [Display] bAdaptiveResolution=0: lower the resolution scale to hold the frame rate (Video menu: Display > Adaptive
+  Resolution)
 - [Display] fAdaptiveTargetFPS=0: frame rate adaptive resolution holds, 0 for iMaxFPS or else 60
 - [Display] iAdaptiveMinScale=60: lowest resolution scale adaptive resolution drops to
-- [Display] iUIScale=100: interface size in percent, 75 to 150
+- [Display] iUIScale=100: interface size in percent, 75 to 150 (Video menu: Interface > UI Scale)
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
 - [Display] iSSAOStrength=200: screen-space ambient occlusion (GTAO at half resolution) strength in percent, 0 turns
-  it off (Video menu: Ambient Occlusion)
-- [Display] iSSAORadius=28: ambient occlusion radius in world units (Video menu: AO Radius)
+  it off (Video menu: Lighting > Ambient Occlusion)
+- [Display] iSSAORadius=28: ambient occlusion radius in world units (Video menu: Lighting > Radius)
 - [Display] iSSAOFadeDistance=14000: ambient occlusion fades out toward this distance in world units
-- [Display] iSSAOQuality=2: ambient occlusion quality, 0 low, 1 medium, 2 high (2, 3 or 4 slice directions per pixel)
+- [Display] iSSAOQuality=2: ambient occlusion quality, 0 low, 1 medium, 2 high (2, 3 or 4 slice directions per pixel;
+  set by the Quality Preset, otherwise F10 overlay only)
 - [Display] bSSAODebug=0: show the occlusion term only
 - [Display] iContactShadowStrength=0: contact shadows toward the sun (Bend Studio's screen-space shadows) in percent,
-  0 = off; scaled by the sun's share of the light, daytime exteriors only
+  0 = off; scaled by the sun's share of the light, daytime exteriors only (Video menu: Lighting > Contact Shadows)
 - [Display] iContactShadowLength=60: contact shadow length in pixels (16-124)
 - [Display] iContactShadowThickness=5: assumed thickness of each depth sample, in 0.1% of the depth left to the far
   plane (1-50)
 - [Display] bContactShadowDebug=0: show the contact shadow term only
-- [Display] iHeightFogDensity=0: height fog in percent, 0 = off (Video menu: Height Fog); fog that thickens toward the
+- [Display] iHeightFogDensity=0: height fog in percent, 0 = off (Video menu: Effects > Height Fog); fog that thickens toward the
   water level in the weather's fog colour, strongest around dawn, exteriors only; it never adds fog beyond the game's
   own fog wall
 - [Display] iHeightFogFalloff=600: height in world units over which the height fog thins by a factor e (100-10000)
@@ -93,34 +118,35 @@ the port:
   overlay: Height fog > Sky). Each sky pixel is fogged by the layer along its own view ray, so a layer that reaches
   above the hill tops has no hard edge along their tree line; the sky higher up, above the layer, gets little. Also
   used by volumetric lighting. 0 leaves the sky exactly as before
-- [Display] iVolumetricQuality=0: volumetric lighting, 0 off, 1 medium, 2 high, 3 ultra (Video menu: Volumetric
-  Lighting). A froxel volume of the air in front of the camera (96, 128 or 160 cells wide, 32, 48 or 64 slices deep)
-  lit by the sun through the sun shadow cascades, so shafts of light run between trees and through windows from any
+- [Display] iVolumetricQuality=0: volumetric lighting, 0 off, 1 medium, 2 high, 3 ultra (Video menu: Effects >
+  Volumetric Lighting). A froxel volume of the air in front of the camera (96, 128 or 160 cells wide, 32, 48 or 64
+  slices deep) lit by the sun through the sun shadow cascades, so shafts of light run between trees and through windows from any
   viewing direction, plus the sky's ambient light; at ultra also up to eight point lights near the camera (torches,
   braziers; unshadowed). The air converges to the weather's fog colour, so the game's own fog wall and palette stay;
   the sky behind the volume takes the volume's far end and the full height layer beyond it up to the fog
   distance, scaled by iHeightFogSky. Exteriors and interiors; off under
   water. While it runs, the height fog pass is off (the volume carries the height layer). Shafts need the sun shadows
   (iSunShadowQuality 1 or more)
-- [Display] iVolumetricDensity=100: how thick the air is, in percent (Video menu: Volumetric Density)
+- [Display] iVolumetricDensity=100: how thick the air is, in percent (Video menu: Effects > Density)
 - [Display] iVolumetricScattering=100: how much light the air scatters toward the camera, in percent (Video menu:
-  Volumetric Scattering)
+  Effects > Scattering)
 - [Display] iVolumetricAnisotropy=40: forward scattering (Henyey-Greenstein g x 100, 0-95): higher makes the air
-  brighter toward the sun and darker away from it (Video menu: Volumetric Anisotropy)
+  brighter toward the sun and darker away from it (F10 overlay only)
 - [Display] iVolumetricLocalLights=100: strength of the point lights in the air at ultra, in percent, 0 = off (Video
-  menu: Volumetric Local Lights)
+  menu: Effects > Local Lights)
 - [Display] bVolumetricTemporal=1: jitter the volume and blend it with the last frames, which hides the slice steps;
   0 shows the raw volume (F10 overlay only)
 - [Display] iVolumetricDebug=0: 1 shows the volume's light alone, 2 one slice of it (iVolumetricDebugSlice, F10
-  overlay) (Video menu: Volumetric Debug)
-- [Display] iSunShafts=0: screen-space sun shafts in percent, 0 = off (Video menu: Sun Shafts). Beams radiate from
+  overlay only)
+- [Display] iSunShafts=0: screen-space sun shafts in percent, 0 = off (Video menu: Effects > Sun Shafts). Beams radiate from
   the sun through gaps in trees, buildings and clouds, in the sun's colour; they fade as the sun leaves the screen or
   nears the horizon and are off at night, in interiors and while volumetric lighting runs (the cheaper option for
   lower settings; it only works with the sun on or near the screen)
 - [Display] iSunShaftLength=60: how far the beams reach toward the sun, in percent of the distance to it (10-100)
 - [Display] iSunShaftSamples=16: taps per blur pass (4-32; two passes, so 16 gives 256)
 - [Display] iSunShaftDebug=0: 1 shows the shafts alone over black, with a ring at the sun's position (F10 overlay only)
-- [Display] iSSR=0: screen-space reflections on water in percent, 0 = off (F10 overlay: Reflections (water)). What is
+- [Display] iSSR=0: screen-space reflections on water in percent, 0 = off (Video menu: Effects > Screen-Space Reflections; F10 overlay:
+  Reflections (water)). What is
   on screen (docks, ships, rocks, walls, people) is written into the game's own water reflection where it is found,
   so the water's waves, Fresnel term, tint and fog apply to it as before; it replaces the game's softer reflection
   there instead of adding a second image. Where the reflected object is off screen or hidden (or behind the weapon
@@ -136,7 +162,7 @@ the port:
 - [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
   hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
   the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
-  the originals (debug overlay: Replacement shaders)
+  the originals (Video menu: Lighting > Enhanced Lighting, with bReplaceLand; debug overlay: Replacement shaders)
 - [Display] bReplaceLand=1: the same for the terrain (land.p first pass and texture layers, landlighting.p point-light
   passes); exact like bReplaceSLS, and the base for sun shadows on the ground. 0 draws the originals
 - [Display] bReplaceWater=1: the same for the water surface (water.p with the wave normal map: open water, water
@@ -153,23 +179,23 @@ the port:
   quit ("Shader usage" lines); `toolchain/tools/shader_names.py <Data/Shaders> RHI.log` names them (SLS2xxx.pso)
 - [Display] iSunShadowQuality=0: cascaded sun shadows in daytime exteriors, 0 off, 1 medium (2 cascades, 1024),
   2 high (3 cascades, 2048), 3 ultra (4 cascades, 2048, contact-hardening soft shadows near the camera) (Video menu:
-  Sun Shadows). They darken only the sun's light on replaced objects and the terrain, so they need bReplaceSLS and
+  Lighting > Sun Shadows). They darken only the sun's light on replaced objects and the terrain, so they need bReplaceSLS and
   bReplaceLand; while they are drawn, the original actor shadows and the trees' canopy mask are off in exteriors
   (actors cast into the cascades). 0, interiors and night keep the original shadows
-- [Display] iSunShadowDistance=8000: how far the sun shadows reach, in world units (2000-30000; Video menu: Sun Shadow
+- [Display] iSunShadowDistance=8000: how far the sun shadows reach, in world units (2000-30000; Video menu: Lighting >
   Range)
-- [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Sun
-  Shadow Softness)
+- [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Lighting >
+  Softness)
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
-- [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Sky
-  Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
+- [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Lighting >
+  Sky Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
   horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes
   below the flat ambient, so night and overcast keep their look. With ambient occlusion and the sun shadows on, the occlusion darkens only
   their ambient, not the sun, so sunlit ground beside rocks keeps its light (the sun shadows ground them instead);
   with the sun shadows off the occlusion darkens all of the light as before. Needs bReplaceSLS and bReplaceLand
 - [Display] iSkyAmbientBounce=50: how much of the ground colour below is sunlit bounce rather than the sky's lower
-  colour, in percent (Video menu: Sky Ground Bounce)
-- [Display] iSkyAmbientContrast=50: how much the sky ambient shapes objects, in percent (Video menu: Sky Ambient
+  colour, in percent (Video menu: Lighting > Ground Bounce)
+- [Display] iSkyAmbientContrast=50: how much the sky ambient shapes objects, in percent (Video menu: Lighting >
   Contrast). 0 keeps the flat ambient as the minimum; higher values strengthen the difference between faces toward
   and away from the sky (up to three times) and let faces turned from the sky go darker, down to half the flat
   ambient at 100
@@ -178,10 +204,10 @@ the port:
 - [Display] iSkyAmbientDebug=0: 1 draws two spheres in the top right corner, flat ambient left and sky
   ambient right; 2 exaggerates the difference (F10 overlay only)
 - [Display] iPostAA=0: post-process anti-aliasing, 0 off, 1 FXAA, 2 SMAA; works with MSAA off, so ambient occlusion
-  keeps running (Video menu: Post AA)
+  keeps running (Video menu: Graphics > Anti-Aliasing, whose MSAA levels set iMultiSample)
 - [Display] iSharpen=0: contrast-adaptive sharpening (AMD CAS) strength 0-100, 0 off; runs after post AA
-  (Video menu: Sharpening)
-- [Display] bColorGrading=0: color grading on/off (Video menu: Color Grading); the controls below are live in the F10
+  (Video menu: Graphics > Sharpening)
+- [Display] bColorGrading=0: color grading on/off (Video menu: Graphics > Color Grading); the controls below are live in the F10
   overlay and the pass is skipped while they are neutral
   - iGradeContrast=100, iGradeSaturation=100, iGradeGamma=100, iGradeGain=100: percent, 100 neutral
   - iGradeVibrance=0, iGradeTemperature=0, iGradeTint=0, iGradeLift=0: -100..100, 0 neutral
@@ -192,20 +218,20 @@ the port:
     livelier foliage, warm highlights) and `LUTs\Neutral.png` (the starting strip); both come from
     toolchain/tools/make_luts.py into toolchain/luts, so for a source build copy that folder to Data\LUTs
   - iColorLUTAmount=100: percent of the LUT look blended in
-- [Display] lens effects, last in the post stage (after sharpening, so grain is not sharpened), F10 overlay only; all
-  0 skips the pass
+- [Display] lens effects, last in the post stage (after sharpening, so grain is not sharpened; Video menu: Effects >
+  Vignette, Film Grain, Chromatic Aberration; the radius in the F10 overlay); all 0 skips the pass
   - iVignette=0: corner darkening 0-100; on screens wider than 16:9 the corners match a 16:9 screen
   - iVignetteRadius=50: 0-100, how far from the centre the vignette starts
   - iFilmGrain=0: animated luma grain 0-100, strongest in the midtones
   - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
-- [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; also in the
-  Video menu and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
+- [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; Video menu:
+  Graphics > Tonemapping, and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
   to clip to white roll off instead. Shadows and dark midtones keep the original values (the curves' toes would crush
   interiors); only the highlights change. Only with HDR on; Bloom and no-HDR are unchanged
   - iTonemapExposure=0: tenths of a stop, -30..30, for the whole image
   - iTonemapWhite=4: the HDR brightness (1 = the old clip point) that becomes white, 2-6
 - [Display] iBloom=0: HDR bloom (0 the game's blur passes, 1 a mip-chain bloom: 13-tap downsamples and tent upsamples
-  over six levels, wide and smooth with the same energy; F10 overlay). The game's bright pass and its per-interior
+  over six levels, wide and smooth with the same energy; Video menu: Graphics > Bloom Style, and the F10 overlay). The game's bright pass and its per-interior
   settings stay in charge of what glows. Only with HDR on; the game's Bloom mode is unchanged
   - iBloomIntensity=100: percent of the glow, 0-300
   - iBloomThreshold=0: an extra soft threshold on top of the game's bright pass, 0-100; raise it for a less hazy day

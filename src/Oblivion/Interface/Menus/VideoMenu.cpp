@@ -250,9 +250,11 @@
 #include "TESShared/ThreadSafeStructures.h"
 #include "Types.h"
 #include <vector>
+#include <algorithm>
 #include <windows.h>
 #include <xmmintrin.h>
 #include "Oblivion/Misc/Main.h"
+#include "Oblivion/Interface/SettingsPage.h"
 #ifdef VIBLIVION
 #include "Port/Platform.h"
 #include "RHI/RHI.h"
@@ -350,6 +352,9 @@ VideoMenu::VideoMenu()
 {
     memset(pTiles, 0, sizeof(pTiles));
     pActive = 0;
+#ifdef VIBLIVION
+    pPage = 0;
+#endif
 }
 
 // GLOBAL PC1.2.1 0x00B147F8 XB1.2.1 ? PC1.2 0x00B147F8 PC1.1 0x00AD5228 PC1.0 0x00ABFC38 XB1.0 ?. Name src: OR PDB
@@ -357,10 +362,7 @@ SInt32 VideoMenu::iMsgNum = -1;
 #ifdef VIBLIVION
 extern SettingT<INISettingCollection> bNativeResolution;   // Renderer.cpp
 // The port's own value words (the game has no string for them).
-static const char* const kacWindowed = "Windowed";
-static const char* const kacBorderless = "Borderless";
 static const char* const kacNative = "Native";
-static const char* const kacUltra = "Ultra";
 #endif
 #ifdef XENON
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF15CC PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: inferred
@@ -416,6 +418,11 @@ void VideoMenu::HarnessScroll(SInt32 aiRows)
 {
     Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eVideoMenu);
     VideoMenu* pMenu = pTile ? dynamic_cast<VideoMenu*>(pTile->GetMenu()) : 0;
+    if (pMenu && pMenu->pPage)
+    {
+        pMenu->pPage->ScrollBy(aiRows);
+        return;
+    }
     if (!pMenu || !pMenu->pTiles[2])
         return;
     pMenu->pTiles[2]->Set(Tile::eUser9, (float)aiRows);
@@ -427,6 +434,13 @@ void VideoMenu::HarnessScroll(SInt32 aiRows)
 // FUNCTION PC1.2.1 0x005DE280 XB1.2.1 0x823644A0 PC1.2 0x005DE070 PC1.1 0x005CFA50 PC1.0 0x005CFBD0 XB1.0 ?.
 void VideoMenu::DoWheelMove(SInt32 aiID, Tile* apTarget)
 {
+#ifdef VIBLIVION
+    if (pPage)
+    {
+        pPage->Wheel();
+        return;
+    }
+#endif
     SInt32 scroll = (SInt32)InterfaceManager::Instance(false, true)->GetMouseWheel() / 120;
     pTiles[2]->Set(Tile::eUser9, (float)-scroll);
     pTiles[2]->Set(Tile::eUser9, 0.0f);
@@ -445,6 +459,13 @@ static inline bool VideoMenu_IsSlider(UInt32 aiIndex)
 // FUNCTION PC1.2.1 0x005DE110 XB1.2.1 0x82364290 PC1.2 0x005DDF00 PC1.1 0x005CF8F0 PC1.0 0x005CFA70 XB1.0 ?.
 void VideoMenu::DoStillDown(SInt32 id, Tile* tile)
 {
+#ifdef VIBLIVION
+    if (pPage)
+    {
+        pPage->StillDown(id, tile);
+        return;
+    }
+#endif
 #ifdef XENON
     SInt32 index = (id >= 1 && id <= 7) ? id - 1 : 7;
     bool slider = index == 5; // the gamma slider
@@ -498,6 +519,13 @@ extern SettingT<INISettingCollection> fObjectLODMax;
 // FUNCTION PC1.2.1 0x005DDEA0 XB1.2.1 0x823641C0 PC1.2 0x005DDC90 PC1.1 0x005D02A0 PC1.0 0x005D0420 XB1.0 ?.
 void VideoMenu::DoIdle()
 {
+#ifdef VIBLIVION
+    if (pPage)
+    {
+        pPage->Idle();
+        return;
+    }
+#endif
 #ifdef XENON
     Renderer::SetGamma((fGammaMax.uValue.f - fGammaMin.uValue.f) * pTiles[4]->GetFloat(Tile::eUser7) * 0.01f + fGammaMin.uValue.f);
     XNotifyListener* pListener = XNotifyListener::Instance();
@@ -861,6 +889,9 @@ void TESWaterSystem::ToggleWaterResolution()
 // FUNCTION PC1.2.1 0x00587C60 XB1.2.1 ? PC1.2 0x00587C30 PC1.1 0x0057B0F0 PC1.0 0x0057B2D0 XB1.0 ?.
 VideoMenu::~VideoMenu()
 {
+#ifdef VIBLIVION
+    delete pPage;
+#endif
 }
 
 #ifdef VIBLIVION
@@ -875,11 +906,19 @@ extern SettingT<INISettingCollection> bAdaptiveResolution;
 extern SettingT<INISettingCollection> iUIScale;
 extern SettingT<INISettingCollection> iSSAOStrength;
 extern SettingT<INISettingCollection> iSSAORadius;
+extern SettingT<INISettingCollection> iSSAOQuality;
+extern SettingT<INISettingCollection> iContactShadowStrength;
 extern SettingT<INISettingCollection> iHeightFogDensity;
 extern SettingT<INISettingCollection> iPostAA;
 extern SettingT<INISettingCollection> iSharpen;
 extern SettingT<INISettingCollection> bColorGrading;
 extern SettingT<INISettingCollection> iTonemap;
+extern SettingT<INISettingCollection> iBloom;
+extern SettingT<INISettingCollection> iVignette;
+extern SettingT<INISettingCollection> iFilmGrain;
+extern SettingT<INISettingCollection> iChromaticAberration;
+extern SettingT<INISettingCollection> bReplaceSLS;
+extern SettingT<INISettingCollection> bReplaceLand;
 extern SettingT<INISettingCollection> iSunShadowQuality;
 extern SettingT<INISettingCollection> iSunShadowDistance;
 extern SettingT<INISettingCollection> iSunShadowSoftness;
@@ -889,287 +928,684 @@ extern SettingT<INISettingCollection> iSkyAmbientContrast;
 extern SettingT<INISettingCollection> iVolumetricQuality;
 extern SettingT<INISettingCollection> iVolumetricDensity;
 extern SettingT<INISettingCollection> iVolumetricScattering;
-extern SettingT<INISettingCollection> iVolumetricAnisotropy;
 extern SettingT<INISettingCollection> iVolumetricLocalLights;
-extern SettingT<INISettingCollection> iVolumetricDebug;
 extern SettingT<INISettingCollection> iSunShafts;
-extern SettingT<GameSettingCollection> sNormal;
+extern SettingT<INISettingCollection> iSSR;
 
-// Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
-enum PortRow
+// Renderer's protected settings, through VideoMenu's friendship (a nested class has its access).
+struct VideoMenu::Access
 {
-    ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
-    ROW_UISCALE, ROW_SHOW_FPS, ROW_SSAO, ROW_SSAORADIUS, ROW_POSTAA, ROW_SHARPEN, ROW_GRADING, ROW_TONEMAP, ROW_HEIGHTFOG,
-    ROW_SUNSHADOW, ROW_SUNDIST, ROW_SUNSOFT, ROW_SKYAMBIENT, ROW_SKYBOUNCE, ROW_SKYCONTRAST,
-    ROW_VOLUME, ROW_VOLDENSITY, ROW_VOLSCATTER, ROW_VOLANISO, ROW_VOLLIGHTS, ROW_VOLDEBUG, ROW_SUNSHAFTS, ROW_COUNT
+    static SettingT<INISettingCollection>& iINIScreenWidth;
+    static SettingT<INISettingCollection>& iINIScreenHeight;
+    static SettingT<INISettingCollection>& iMultiSamples;
+    static SettingT<INISettingCollection>& iPresentInterval;
+    static SettingT<INISettingCollection>& bHighDynamicRange;
+    static SettingT<INISettingCollection>& bUseBlurShader;
+    static SettingT<INISettingCollection>& iShadowFilter;
+    static SettingT<INISettingCollection>& bFullScreen;
+    static float& fCurGamma;
 };
-static const SInt32 kiPortFirstID = 49;
-static const SInt32 kiRetailRows = 27;
-struct PortRowInfo
-{
-    const char* pName;
-    const char* pLabel;
-    bool bDesktopOnly;
-};
-static const PortRowInfo kaPortRows[ROW_COUNT] = {
-    {"window", "Window Mode", true},
-    {"vsync", "VSync", true},
-    {"fps", "Frame Limit", false},
-    {"scale", "Resolution Scale", false},
-    {"fov", "Field of View", false},
-    {"aniso", "Anisotropy", false},
-    {"lodrange", "LOD Range", false},
-    {"grassdensity", "Grass Density", false},   // "grass" is the retail grass distance row
-    {"shadowmap", "Shadow Map", false},
-    {"adaptive", "Adaptive Res.", false},
-    {"uiscale", "UI Scale", false},
-    {"showfps", "Show FPS", false},
-    {"ssao", "Ambient Occlusion", false},
-    {"ssaoradius", "AO Radius", false},
-    {"postaa", "Post AA", false},
-    {"sharpen", "Sharpening", false},
-    {"grading", "Color Grading", false},
-    {"tonemap", "Tonemapping", false},
-    {"heightfog", "Height Fog", false},
-    {"sunshadow", "Sun Shadows", false},
-    {"sundist", "Sun Shadow Range", false},
-    {"sunsoft", "Sun Shadow Softness", false},
-    {"skyambient", "Sky Ambient", false},
-    {"skybounce", "Sky Ground Bounce", false},
-    {"skycontrast", "Sky Ambient Contrast", false},
-    {"volume", "Volumetric Lighting", false},
-    {"voldensity", "Volumetric Density", false},
-    {"volscatter", "Volumetric Scattering", false},
-    {"volaniso", "Volumetric Anisotropy", false},
-    {"vollights", "Volumetric Local Lights", false},
-    {"voldebug", "Volumetric Debug", false},
-    {"sunshafts", "Sun Shafts", false},
-};
-static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
-static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
-static const UInt32 kauiUIScaleSteps[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150};
-static const UInt32 kauiFovSteps[] = {55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110};
-static const UInt32 kauiAnisoSteps[] = {0, 2, 4, 8, 16};
-static const UInt32 kauiLODSteps[] = {5, 10, 15, 20, 25};
-static const UInt32 kauiGrassSteps[] = {60, 80, 100, 140, 200};   // iMinGrassSize: smaller is denser
-static const UInt32 kauiShadowSteps[] = {256, 512, 1024, 2048};
-static const UInt32 kauiSSAOSteps[] = {0, 50, 100, 150, 200, 250, 300};   // percent strength, 0 = off
-static const UInt32 kauiSSAORadiusSteps[] = {16, 20, 24, 28, 32, 48, 64};   // world units
-static const UInt32 kauiSharpenSteps[] = {0, 25, 50, 75, 100};                 // CAS strength, %
-static const UInt32 kauiHeightFogSteps[] = {0, 50, 100, 150, 200};             // density, %, 0 = off
-static const UInt32 kauiSunDistSteps[] = {4000, 6000, 8000, 12000, 16000};     // sun shadow distance, world units
-static const UInt32 kauiSunSoftSteps[] = {0, 50, 100, 150, 200, 300};          // filter width, % of a texel
-static const UInt32 kauiSkyAmbientSteps[] = {0, 25, 50, 75, 100};               // sky ambient strength, %, 0 = off
-static const UInt32 kauiSkyBounceSteps[] = {0, 25, 50, 75, 100};                // sunlit ground below, %
-static const UInt32 kauiVolDensitySteps[] = {25, 50, 75, 100, 150, 200, 300};    // volumetric density, %
-static const UInt32 kauiVolScatterSteps[] = {25, 50, 75, 100, 150, 200};         // scattering strength, %
-static const UInt32 kauiVolAnisoSteps[] = {0, 20, 40, 60, 80};                   // Henyey-Greenstein g x 100
-static const UInt32 kauiVolLightSteps[] = {0, 50, 100, 200, 400};                // point lights at Ultra, %
-static const UInt32 kauiSunShaftSteps[] = {0, 50, 100, 150, 200};               // sun shaft intensity, %, 0 = off
+SettingT<INISettingCollection>& VideoMenu::Access::iINIScreenWidth = Renderer::iINIScreenWidth;
+SettingT<INISettingCollection>& VideoMenu::Access::iINIScreenHeight = Renderer::iINIScreenHeight;
+SettingT<INISettingCollection>& VideoMenu::Access::iMultiSamples = Renderer::iMultiSamples;
+SettingT<INISettingCollection>& VideoMenu::Access::iPresentInterval = Renderer::iPresentInterval;
+SettingT<INISettingCollection>& VideoMenu::Access::bHighDynamicRange = Renderer::bHighDynamicRange;
+SettingT<INISettingCollection>& VideoMenu::Access::bUseBlurShader = Renderer::bUseBlurShader;
+SettingT<INISettingCollection>& VideoMenu::Access::iShadowFilter = Renderer::iShadowFilter;
+SettingT<INISettingCollection>& VideoMenu::Access::bFullScreen = Renderer::bFullScreen;
+float& VideoMenu::Access::fCurGamma = Renderer::fCurGamma;
+typedef VideoMenu::Access RA;
 
-// Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
-static SInt32 s_iWindowMode;
+// ---- The modern Video menu (openspec: video-settings-menu) ----------------------------------------------------------
+// A SettingsPage (Oblivion/Interface/SettingsPage.h) of the video settings: this file only supplies the rows (values,
+// side effects, rules, presets) and the menu's own needs (the display modes, Return). The retail file decides only
+// whether a mod replaced the menu (VideoMenu::IsRetailFile).
 
-static bool PortRowShown(SInt32 aiRow)
+namespace
 {
-#ifdef __SWITCH__
-    return !kaPortRows[aiRow].bDesktopOnly;   // the console's output is the whole screen, synced to it
-#else
-    return true;
+enum VideoTab { TAB_DISPLAY, TAB_GRAPHICS, TAB_LIGHTING, TAB_EFFECTS, TAB_DETAIL, TAB_INTERFACE, TAB_COUNT };
+const char* const kapTabNames[TAB_COUNT] = {"Display", "Graphics", "Lighting", "Effects", "Detail", "Interface"};
+const char* const kapPresetNames[4] = {"Low", "Medium", "High", "Ultra"};
+
+// ---- step tables ----
+const SInt32 kaiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
+const SInt32 kaiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
+const SInt32 kaiUIScaleSteps[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150};
+const SInt32 kaiFovSteps[] = {55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110};
+const SInt32 kaiAnisoSteps[] = {0, 2, 4, 8, 16};
+const SInt32 kaiLODSteps[] = {5, 10, 15, 20, 25};
+const SInt32 kaiGrassSteps[] = {60, 80, 100, 140, 200};   // iMinGrassSize: smaller is denser
+const char* const kapGrassNames[] = {"Ultra", "High", "Normal", "Medium", "Low"};
+const SInt32 kaiShadowSteps[] = {256, 512, 1024, 2048};
+const SInt32 kaiSSAOSteps[] = {0, 50, 100, 150, 200, 250, 300};
+const SInt32 kaiSSAORadiusSteps[] = {16, 20, 24, 28, 32, 48, 64};
+const SInt32 kaiQuarterSteps[] = {0, 25, 50, 75, 100};
+const SInt32 kaiHalfSteps[] = {0, 50, 100, 150, 200};
+const SInt32 kaiSunDistSteps[] = {4000, 6000, 8000, 12000, 16000};
+const SInt32 kaiSunSoftSteps[] = {0, 50, 100, 150, 200, 300};
+const SInt32 kaiVolDensitySteps[] = {25, 50, 75, 100, 150, 200, 300};
+const SInt32 kaiVolScatterSteps[] = {25, 50, 75, 100, 150, 200};
+const SInt32 kaiVolLightSteps[] = {0, 50, 100, 200, 400};
+const SInt32 kaiThree[] = {0, 1, 2};
+const SInt32 kaiFour[] = {0, 1, 2, 3};
+const char* const kapQuality4[] = {"Off", "Medium", "High", "Ultra"};
+const char* const kapOffLowHigh[] = {"Off", "Low", "High"};
+const char* const kapTexture[] = {"High", "Medium", "Low"};
+const char* const kapWater[] = {"Normal", "High"};
+const char* const kapWindow[] = {"Windowed", "Borderless"};
+const char* const kapLighting[] = {"Off", "Bloom", "HDR"};
+const char* const kapTonemap[] = {"Original", "ACES", "AgX"};
+const char* const kapBloom[] = {"Original", "Soft"};
+#define N(a) ((SInt32)(sizeof(a) / sizeof(a[0])))
+
+// The choices of the display rows, gathered when the menu opens.
+struct ResEntry { UInt32 uiW, uiH; };   // 0x0: native
+std::vector<ResEntry> s_kRes;
+struct AAEntry { SInt32 iPost, iSamples; };
+std::vector<AAEntry> s_kAA;
+
+// Rows the rules refer to, set when the table is built.
+SInt32 s_iRowAA = -1, s_iRowLighting = -1, s_iRowEnhanced = -1, s_iRowSunShadows = -1, s_iRowVolumetric = -1,
+       s_iRowViewDistance = -1;
+
+SInt32 Clamp(SInt32 aiValue, SInt32 aiMin, SInt32 aiMax)
+{
+    return aiValue < aiMin ? aiMin : aiValue > aiMax ? aiMax : aiValue;
+}
+
+SInt32 RoundF(float afValue)
+{
+    return (SInt32)(afValue >= 0.0f ? afValue + 0.5f : afValue - 0.5f);
+}
+
+bool Live()
+{
+    return !SettingsPage::Quiet();
+}
+
+// 0-100 between two ends; either end may be the larger (the gamma range runs from 1.4 down to 0.6).
+SInt32 RangeToSlider(float afValue, float afMin, float afMax)
+{
+    return afMax != afMin ? Clamp(RoundF((afValue - afMin) / (afMax - afMin) * 100.0f), 0, 100) : 0;
+}
+
+float SliderToRange(SInt32 aiValue, float afMin, float afMax)
+{
+    return afMin + aiValue / 100.0f * (afMax - afMin);
+}
+
+// ---- display ----
+SInt32 GetRes(const SettingRow&)
+{
+#ifndef __SWITCH__
+    for (SInt32 i = 0; i < (SInt32)s_kRes.size(); i++)
+        if (bNativeResolution.uValue.b ? !s_kRes[i].uiW
+                                       : s_kRes[i].uiW == RA::iINIScreenWidth.uValue.u
+                                             && s_kRes[i].uiH == RA::iINIScreenHeight.uValue.u)
+            return i;
+#endif
+    return 0;
+}
+void SetRes(const SettingRow&, SInt32 aiValue)
+{
+#ifndef __SWITCH__
+    if (aiValue < 0 || aiValue >= (SInt32)s_kRes.size())
+        return;
+    const ResEntry& kRes = s_kRes[aiValue];
+    bNativeResolution.uValue.b = !kRes.uiW;   // native follows the window; a size keeps iSize
+    if (kRes.uiW)
+        Renderer::SetNewResolution(kRes.uiW, kRes.uiH);
+#endif
+}
+SInt32 CountRes() { return s_kRes.empty() ? 1 : (SInt32)s_kRes.size(); }
+void TextRes(const SettingRow&, SInt32 aiValue, char* apText, size_t auiSize)
+{
+    if (aiValue < 0 || aiValue >= (SInt32)s_kRes.size() || !s_kRes[aiValue].uiW)
+        snprintf(apText, auiSize, "Native");
+    else
+        snprintf(apText, auiSize, "%ux%u", s_kRes[aiValue].uiW, s_kRes[aiValue].uiH);
+}
+
+SInt32 GetWindow(const SettingRow&) { return Renderer::QFullScreen() ? 1 : 0; }
+void SetWindow(const SettingRow&, SInt32 aiValue)
+{
+#ifndef __SWITCH__
+    RA::bFullScreen.uValue.b = aiValue != 0;
 #endif
 }
 
-static SInt32 PortRowTrait(SInt32 aiRow)
+bool IsMSAA(SInt32 aiIndex)
 {
-    return Tile::eUser10 + aiRow;
+    return aiIndex >= 0 && aiIndex < (SInt32)s_kAA.size() && s_kAA[aiIndex].iSamples > 0;
+}
+SInt32 GetAA(const SettingRow&)
+{
+    SInt32 iSamples = RA::iMultiSamples.uValue.i > 1 ? RA::iMultiSamples.uValue.i : 0;
+    for (SInt32 i = 0; i < (SInt32)s_kAA.size(); i++)
+        if (iSamples ? s_kAA[i].iSamples == iSamples : !s_kAA[i].iSamples && s_kAA[i].iPost == iPostAA.uValue.i)
+            return i;
+    return 0;
+}
+void SetAA(const SettingRow&, SInt32 aiValue)
+{
+    if (aiValue < 0 || aiValue >= (SInt32)s_kAA.size())
+        return;
+    SetMultiSamples(s_kAA[aiValue].iSamples);
+    iPostAA.uValue.i = s_kAA[aiValue].iPost;
+}
+// Off, FXAA and SMAA switch live; a step to or from multisampling rebuilds the targets, so it waits for Apply.
+bool AANeedsApply(SInt32 aiFrom, SInt32 aiTo) { return IsMSAA(aiFrom) || IsMSAA(aiTo); }
+SInt32 CountAA() { return s_kAA.empty() ? 1 : (SInt32)s_kAA.size(); }
+void TextAA(const SettingRow&, SInt32 aiValue, char* apText, size_t auiSize)
+{
+    if (aiValue < 0 || aiValue >= (SInt32)s_kAA.size())
+        snprintf(apText, auiSize, "Off");
+    else if (s_kAA[aiValue].iSamples)
+        snprintf(apText, auiSize, "MSAA %dx", (int)s_kAA[aiValue].iSamples);
+    else
+        snprintf(apText, auiSize, "%s", s_kAA[aiValue].iPost == 2 ? "SMAA" : s_kAA[aiValue].iPost == 1 ? "FXAA" : "Off");
 }
 
-// Next or previous step of a sorted list, stopping at the ends.
-static UInt32 StepValue(const UInt32* apSteps, SInt32 aiCount, UInt32 auiValue, bool abUp)
+SInt32 GetVSync(const SettingRow&) { return RA::iPresentInterval.uValue.u ? 1 : 0; }
+void SetVSync(const SettingRow&, SInt32 aiValue)
 {
-    if (abUp)
+    RA::iPresentInterval.uValue.u = aiValue ? 1 : 0;
+    if (Live())
+        rhi::SetVSync(aiValue ? 1 : 0);   // the swapchain is recreated at the next Present
+}
+
+SInt32 GetScale(const SettingRow&) { return FpsUnlock::ClampSceneScale(iSceneScale.uValue.i); }
+void SetScale(const SettingRow&, SInt32 aiValue)
+{
+    SInt32 iOld = FpsUnlock::ClampSceneScale(iSceneScale.uValue.i);
+    iSceneScale.uValue.i = aiValue;
+    if (FpsUnlock::ClampSceneScale(aiValue) != iOld && Live())
+        FpsUnlock::FreeSceneTarget(iOld);
+}
+
+SInt32 GetFOV(const SettingRow&) { return RoundF(SceneGraph::fDefaultFOV.uValue.f); }
+void SetFOV(const SettingRow&, SInt32 aiValue) { SceneGraph::fDefaultFOV.uValue.f = (float)aiValue; }
+
+SInt32 GetGamma(const SettingRow&) { return RangeToSlider(RA::fCurGamma, fGammaMin.uValue.f, fGammaMax.uValue.f); }
+void SetGamma(const SettingRow&, SInt32 aiValue)
+{
+    float fGamma = SliderToRange(aiValue, fGammaMin.uValue.f, fGammaMax.uValue.f);
+    if (fGamma > 0.0f && Live())
+        SetRendererGamma(fGamma);   // the live preview the retail menu ran in DoIdle; Main sends it to the display
+}
+const char* NoGamma(const SettingsPage&)
+{
+    return Renderer::bGammaSupport ? 0 : "This display does not support gamma changes.";
+}
+
+SInt32 GetUIScale(const SettingRow&) { return RoundF(InterfaceManager::QUIScale() * 100.0f); }
+void SetUIScale(const SettingRow&, SInt32 aiValue)
+{
+    // Live: the canvas shrinks or grows at once; past the size the largest menus fit, the scale holds.
+    float fBefore = InterfaceManager::QUIScale();
+    SInt32 iBefore = iUIScale.uValue.i;
+    iUIScale.uValue.i = aiValue;
+    if (InterfaceManager::QUIScale() == fBefore)
+        iUIScale.uValue.i = iBefore;
+    else if (Live())
+        if (InterfaceManager* pInterface = InterfaceManager::Instance(false, false))
+            pInterface->UpdateScreenShape(0, 0);
+}
+
+// ---- graphics ----
+SInt32 GetLighting(const SettingRow&)
+{
+    return Renderer::GetHighDynamicRange() ? 2 : Renderer::GetUseBlurShader() ? 1 : 0;
+}
+void SetLighting(const SettingRow&, SInt32 aiValue)
+{
+    // One mode: the old HDR and Bloom buttons, never both on.
+    bool bHDR = aiValue == 2 && VideoMenu::CanUseHDR();
+    RA::bHighDynamicRange.uValue.b = bHDR;
+    RA::bUseBlurShader.uValue.b = !bHDR && aiValue >= 1;
+}
+
+SInt32 GetTexture(const SettingRow&) { return Clamp(Renderer::iTexMipMapSkip.uValue.i, 0, 2); }
+void SetTexture(const SettingRow&, SInt32 aiValue)
+{
+    Renderer::iTexMipMapSkip.uValue.i = aiValue;   // Main::ApplyVideoSettings reloads the textures
+}
+
+SInt32 GetAniso(const SettingRow&) { return iMaxAnisotropy.uValue.i > 1 ? iMaxAnisotropy.uValue.i : 0; }
+void SetAniso(const SettingRow&, SInt32 aiValue)
+{
+    iMaxAnisotropy.uValue.i = aiValue;
+    if (Live())
+        rhi::SetAnisotropy(aiValue);
+}
+
+// ---- lighting ----
+SInt32 GetEnhanced(const SettingRow&) { return bReplaceSLS.uValue.b && bReplaceLand.uValue.b ? 1 : 0; }
+void SetEnhanced(const SettingRow&, SInt32 aiValue)
+{
+    bReplaceSLS.uValue.b = aiValue != 0;
+    bReplaceLand.uValue.b = aiValue != 0;
+}
+
+SInt32 GetShadowFilter(const SettingRow&) { return Clamp(RA::iShadowFilter.uValue.i, 0, 2); }
+void SetShadowFilterRow(const SettingRow&, SInt32 aiValue)
+{
+    RA::iShadowFilter.uValue.i = aiValue;
+    if (Live())
+        SetShadowFilter(aiValue);
+}
+
+SInt32 GetCanopy(const SettingRow&) { return Renderer::QDoCanopyShadowPass() ? 1 : 0; }
+void SetCanopy(const SettingRow&, SInt32 aiValue)
+{
+    Renderer::SetDoCanopyShadowPass(aiValue != 0);
+    if (!Live() || !tes)
+        return;
+    if (aiValue)
     {
-        for (SInt32 i = 0; i < aiCount; i++)
-            if (apSteps[i] > auiValue)
-                return apSteps[i];
-        return apSteps[aiCount - 1];
+        tes->GetGridCellA()->RecreateCanopyShadowMaskTexture();
+        BSShaderManager::iEnabledPasses |= 0x20;
     }
-    for (SInt32 i = aiCount - 1; i >= 0; i--)
-        if (apSteps[i] < auiValue)
-            return apSteps[i];
-    return apSteps[0];
-}
-#define STEP(steps, value, up) StepValue(steps, sizeof(steps) / sizeof(steps[0]), value, up)
-
-// A port row in the anti-aliasing row's shape: label, highlight rect, arrows either side of the value text.
-static std::string PortRowXML(const char* apName, SInt32 aiIndex, SInt32 aiLeft, const char* apLabel, SInt32 aiTrait,
-    const std::string& akUp, const std::string& akDown)
-{
-    char ac[8192];
-    int iLen = snprintf(ac, sizeof(ac),
-        "<text name=\"video_%s_label\">"
-        "<visible><copy src=\"me()\" trait=\"y\"/><gte>0</gte><and><copy src=\"me()\" trait=\"y\"/>"
-        "<add src=\"me()\" trait=\"height\"/><lte src=\"parent()\" trait=\"height\"/></and><and><not>&xbox;</not></and></visible>"
-        "<string>%s:</string><alpha>255</alpha>"
-        "<red><copy src=\"VideoMenu\" trait=\"red\"/></red><green><copy src=\"VideoMenu\" trait=\"green\"/></green>"
-        "<blue><copy src=\"VideoMenu\" trait=\"blue\"/></blue><x>0</x>"
-        "<y><copy>%d</copy><sub src=\"video_vertical_scroll\" trait=\"user7\"/><mult src=\"VideoMenu\" trait=\"user2\"/></y>"
-        "</text>"
-        "<rect name=\"video_%s_rect\"><id>%d</id><target><copy src=\"video_%s_label\" trait=\"visible\"/></target>"
-        "<depth>3</depth><alpha>0</alpha>"
-        "<x><copy src=\"video_%s_floating\" trait=\"x\"/></x><y><copy src=\"video_%s_floating\" trait=\"y\"/></y>"
-        "<width><copy src=\"video_%s_floating\" trait=\"width\"/></width>"
-        "<height><copy src=\"video_%s_floating\" trait=\"height\"/></height>"
-        "<xdefault>&false;</xdefault><xup>%s</xup><xdown>%s</xdown>"
-        "<xleft><ref src=\"video_%s_left\" trait=\"clicked\"/></xleft><xright><ref src=\"video_%s_right\" trait=\"clicked\"/></xright>"
-        "</rect>"
-        "<image name=\"video_%s_floating\"><locus>&true;</locus><visible>&true;</visible>"
-        "<alpha><copy>255</copy><onlyif><copy src=\"video_%s_rect\" trait=\"mouseover\"/><eq>1</eq>"
-        "<or><copy src=\"video_%s_left\" trait=\"mouseover\"/><eq>1</eq></or>"
-        "<or><copy src=\"video_%s_right\" trait=\"mouseover\"/><eq>1</eq></or></onlyif></alpha>"
-        "<filename>Menus\\Dialog\\dialog_selection_full.dds</filename><width>512</width><height>64</height>"
-        "<x><copy src=\"video_%s_left\" trait=\"x\"/><sub>10</sub></x>"
-        "<y><copy src=\"video_%s_left\" trait=\"y\"/><add><copy src=\"video_%s_left\" trait=\"height\"/>"
-        "<sub src=\"me()\" trait=\"height\"/><div>2</div></add></y>"
-        "<image name=\"video_%s_floating_end\"><depth>2</depth><filename>Menus\\Dialog\\dialog_selection_cut.dds</filename>"
-        "<alpha><copy src=\"parent()\" trait=\"alpha\"/></alpha><width>104</width><height>64</height>"
-        "<x><copy src=\"parent()\" trait=\"width\"/><add>8</add><sub src=\"me()\" trait=\"width\"/></x><y>0</y></image>"
-        "</image>"
-        "<image name=\"video_%s_left\"><id>%d</id><target>&true;</target>"
-        "<visible><copy src=\"video_%s_label\" trait=\"visible\"/></visible>"
-        "<filename>\\Menus\\Shared\\shared_arrow_left.dds</filename><width>121</width><height>36</height><depth>5</depth>"
-        "<x>288</x><y><copy src=\"video_%s_text\" trait=\"y\"/><add><copy src=\"video_%s_text\" trait=\"height\"/>"
-        "<sub src=\"me()\" trait=\"height\"/><div>2</div></add></y><clicksound>3</clicksound></image>"
-        "<text name=\"video_%s_text\"><visible><copy src=\"video_%s_label\" trait=\"visible\"/></visible>"
-        "<justify>&center;</justify><depth>1</depth><x><copy src=\"parent()\" trait=\"user0\"/></x>"
-        "<y><copy src=\"video_%s_label\" trait=\"y\"/></y><string><copy src=\"VideoMenu\" trait=\"user%d\"/></string></text>"
-        "<image name=\"video_%s_right\"><id>%d</id><target>&true;</target>"
-        "<visible><copy src=\"video_%s_label\" trait=\"visible\"/></visible>"
-        "<filename>\\Menus\\Shared\\shared_arrow_right.dds</filename><width>121</width><height>36</height><depth>5</depth>"
-        "<x><copy src=\"video_%s_text\" trait=\"x\"/><add><copy src=\"video_%s_text\" trait=\"x\"/>"
-        "<sub src=\"video_%s_left\" trait=\"x\"/></add><sub src=\"me()\" trait=\"width\"/></x>"
-        "<y><copy src=\"video_%s_left\" trait=\"y\"/></y><clicksound>3</clicksound></image>",
-        apName, apLabel, aiIndex,
-        apName, aiLeft + 2, apName, apName, apName, apName, apName, akUp.c_str(), akDown.c_str(), apName, apName,
-        apName, apName, apName, apName, apName, apName, apName, apName,
-        apName, aiLeft, apName, apName, apName,
-        apName, apName, apName, aiTrait - Tile::eUser0,
-        apName, aiLeft + 1, apName, apName, apName, apName, apName);
-    return iLen > 0 && iLen < (int)sizeof(ac) ? std::string(ac) : std::string();
+    else
+    {
+        SetGlobalCanopyShadowMaskTexture(0);
+        tes->GetGridCellA()->ClearCanopyShadowMaskTexture();
+        BSShaderManager::iEnabledPasses &= ~0x20;
+    }
 }
 
-// The list in order of importance, retail and port rows mixed: a retail row by its label (video_<key>_label) and
-// focus tile, a port row by its PortRow.
-struct VideoRow
-{
-    const char* pKey;
-    const char* pFocus;
-    SInt32 iPort;
-};
-static const VideoRow kaVideoRows[] = {
-    {"resolution", "video_resolution_rect", -1},
-    {0, 0, ROW_SCALE},
-    {0, 0, ROW_UISCALE},
-    {0, 0, ROW_WINDOW},
-    {0, 0, ROW_VSYNC},
-    {0, 0, ROW_FPS},
-    {0, 0, ROW_SHOW_FPS},
-    {0, 0, ROW_ADAPTIVE},
-    {"antialias", "video_antialias_rect", -1},
-    {"hdr", "video_hdr_button", -1},
-    {"bloom", "video_bloom_button", -1},
-    {0, 0, ROW_SSAO},
-    {0, 0, ROW_SSAORADIUS},
-    {0, 0, ROW_HEIGHTFOG},
-    {0, 0, ROW_VOLUME},
-    {0, 0, ROW_VOLDENSITY},
-    {0, 0, ROW_VOLSCATTER},
-    {0, 0, ROW_VOLANISO},
-    {0, 0, ROW_VOLLIGHTS},
-    {0, 0, ROW_VOLDEBUG},
-    {0, 0, ROW_SUNSHAFTS},
-    {0, 0, ROW_SKYAMBIENT},
-    {0, 0, ROW_SKYBOUNCE},
-    {0, 0, ROW_SKYCONTRAST},
-    {0, 0, ROW_POSTAA},
-    {0, 0, ROW_SHARPEN},
-    {0, 0, ROW_GRADING},
-    {0, 0, ROW_TONEMAP},
-    {"gamma", "video_gamma_slider_marker", -1},
-    {0, 0, ROW_FOV},
-    {"viewdist", "video_viewdist_slider_marker", -1},
-    {"LOD", "video_LOD_button", -1},
-    {"distbuild", "video_distbuild_button", -1},
-    {"disttrees", "video_disttrees_button", -1},
-    {0, 0, ROW_LODRANGE},
-    {"texsize", "video_texsize_button", -1},
-    {0, 0, ROW_ANISO},
-    {"tree_lod", "video_tree_lod_slider_marker", -1},
-    {"actor_lod", "video_actor_lod_slider_marker", -1},
-    {"item_lod", "video_item_lod_slider_marker", -1},
-    {"object_lod", "video_object_lod_slider_marker", -1},
-    {"grass", "video_grass_slider_marker", -1},
-    {0, 0, ROW_GRASS},
-    {"intshad", "video_intshad_slider_marker", -1},
-    {"extshad", "video_extshad_slider_marker", -1},
-    {"self_shadows", "video_self_shadows_button", -1},
-    {"grass_shadows", "video_grass_shadows_button", -1},
-    {"canopy", "video_canopy_button", -1},
-    {"shadow_filter", "video_shadow_filter_button", -1},
-    {0, 0, ROW_SHADOWMAP},
-    {0, 0, ROW_SUNSHADOW},
-    {0, 0, ROW_SUNDIST},
-    {0, 0, ROW_SUNSOFT},
-    {"speclight", "video_speclight_slider_marker", -1},
-    {"water_detail", "video_water_detail_button", -1},
-    {"water_reflections", "video_water_reflections_button", -1},
-    {"water_displacement", "video_water_displacement_button", -1},
-    {"window_reflections", "video_window_reflections_button", -1},
-    {"blood", "video_blood_button", -1},
-};
-static const SInt32 kiVideoRows = sizeof(kaVideoRows) / sizeof(kaVideoRows[0]);
+SInt32 GetShadowsInt(const SettingRow&) { return Renderer::iActorShadowCountInt.uValue.i; }
+void SetShadowsInt(const SettingRow&, SInt32 aiValue) { Renderer::iActorShadowCountInt.uValue.i = aiValue; }
+SInt32 GetShadowsExt(const SettingRow&) { return Renderer::iActorShadowCountExt.uValue.i; }
+void SetShadowsExt(const SettingRow&, SInt32 aiValue) { Renderer::iActorShadowCountExt.uValue.i = aiValue; }
+SInt32 GetShadowMap(const SettingRow&) { return (SInt32)Renderer::iShadowMapResolution.uValue.u; }
+void SetShadowMap(const SettingRow&, SInt32 aiValue) { Renderer::iShadowMapResolution.uValue.u = (UInt32)aiValue; }
 
-static bool VideoRowShown(const VideoRow& akRow)
+// The AO row's strength; the preset also chooses its quality (an F10-only setting) in OnPreset.
+SInt32 GetAO(const SettingRow&) { return iSSAOStrength.uValue.i > 0 ? iSSAOStrength.uValue.i : 0; }
+void SetAO(const SettingRow&, SInt32 aiValue) { iSSAOStrength.uValue.i = aiValue; }
+
+SInt32 GetSpecular(const SettingRow&)
 {
-#ifdef __SWITCH__
-    if (akRow.pKey && !strcmp(akRow.pKey, "resolution"))
-        return false;   // the size follows the dock state
+    return RangeToSlider(BSShaderManager::fSpecularLODStartFade, fSpecularStartMin.uValue.f, fSpecularStartMax.uValue.f);
+}
+void SetSpecular(const SettingRow&, SInt32 aiValue)
+{
+    Renderer::SetSpecularStart(SliderToRange(aiValue, fSpecularStartMin.uValue.f, fSpecularStartMax.uValue.f));
+}
+
+// ---- effects ----
+SInt32 GetWater(const SettingRow&) { return TESWaterSystem::bUseWaterHiRes.uValue.b ? 1 : 0; }
+void SetWater(const SettingRow&, SInt32 aiValue)
+{
+    TESWaterSystem::bUseWaterHiRes.uValue.b = aiValue != 0;
+    if (Live() && tes && tes->GetWaterSystem())
+        tes->GetWaterSystem()->ToggleWaterResolution();
+}
+
+SInt32 GetWindowReflections(const SettingRow&) { return BSShaderManager::bDynamicWindowReflections ? 1 : 0; }
+void SetWindowReflections(const SettingRow&, SInt32 aiValue)
+{
+    BSShaderManager::bDynamicWindowReflections = aiValue != 0;
+    Renderer::bDynamicWindowReflections.uValue.b = aiValue != 0;
+}
+
+SInt32 GetBlood(const SettingRow&)
+{
+    return TESObjectCELL::fDecalLifetime.uValue.f > 0.0f ? (Renderer::bDecalsOnSkinnedGeometry.uValue.b ? 2 : 1) : 0;
+}
+void SetBlood(const SettingRow&, SInt32 aiValue)
+{
+    TESObjectCELL::fDecalLifetime.uValue.f = aiValue ? 10.0f : 0.0f;
+    Renderer::bDecalsOnSkinnedGeometry.uValue.b = aiValue == 2;
+}
+
+// ---- detail ----
+SInt32 GetViewDistance(const SettingRow&) { return Clamp(RoundF(SceneGraph::fNoLODFarDistancePct.uValue.f * 100.0f), 0, 100); }
+void SetViewDistance(const SettingRow&, SInt32 aiValue)
+{
+    SceneGraph::fNoLODFarDistancePct.uValue.f = aiValue / 100.0f;
+    // Distant land only at the full view distance, as the retail menu forced it off in DoIdle.
+    if (aiValue < 100 && BSShaderManager::bDisplayLODLand)
+        bDisplayLODLandINI.uValue.b = BSShaderManager::bDisplayLODLand = 0;
+}
+
+SInt32 GetDistantLand(const SettingRow&) { return BSShaderManager::bDisplayLODLand ? 1 : 0; }
+void SetDistantLand(const SettingRow&, SInt32 aiValue)
+{
+    bDisplayLODLandINI.uValue.b = BSShaderManager::bDisplayLODLand = aiValue != 0;
+    if (aiValue)
+        SceneGraph::fNoLODFarDistancePct.uValue.f = 1.0f;   // ValidateLOD(true): the view distance at its end
+}
+
+SInt32 GetLODRange(const SettingRow&) { return (SInt32)uGridDistantCount.uValue.u; }
+void SetLODRange(const SettingRow&, SInt32 aiValue)
+{
+    // Trees reach 3/5 of the grid, the retail 25/15 ratio.
+    uGridDistantCount.uValue.u = (UInt32)aiValue;
+    uGridDistantTreeRange.uValue.u = (UInt32)aiValue * 3 / 5;
+}
+
+SInt32 GetTreeFade(const SettingRow&) { return RangeToSlider(NiBSLODNode::fLODMultTrees.uValue.f, fTreeLODMin.uValue.f, fTreeLODMax.uValue.f); }
+void SetTreeFade(const SettingRow&, SInt32 aiValue)
+{
+    NiBSLODNode::fLODMultTrees.uValue.f = SliderToRange(aiValue, fTreeLODMin.uValue.f, fTreeLODMax.uValue.f);
+    if (Live())
+        BSTreeManager::ResetTreeLODLimits();
+}
+SInt32 GetActorFade(const SettingRow&) { return RangeToSlider(NiBSLODNode::fLODFadeOutMultActors.uValue.f, fActorLODMin.uValue.f, fActorLODMax.uValue.f); }
+void SetActorFade(const SettingRow&, SInt32 aiValue)
+{
+    NiBSLODNode::fLODFadeOutMultActors.uValue.f = SliderToRange(aiValue, fActorLODMin.uValue.f, fActorLODMax.uValue.f);
+}
+float ItemFadeOf(SInt32 aiValue) { return SliderToRange(aiValue, fItemLODMin.uValue.f, fItemLODMax.uValue.f); }
+float ObjectFadeOf(SInt32 aiValue) { return SliderToRange(aiValue, fObjectLODMin.uValue.f, fObjectLODMax.uValue.f); }
+SInt32 GetItemFade(const SettingRow&) { return RangeToSlider(NiBSLODNode::fLODFadeOutMultItems.uValue.f, fItemLODMin.uValue.f, fItemLODMax.uValue.f); }
+SInt32 GetObjectFade(const SettingRow&) { return RangeToSlider(NiBSLODNode::fLODFadeOutMultObjects.uValue.f, fObjectLODMin.uValue.f, fObjectLODMax.uValue.f); }
+void SetItemFade(const SettingRow&, SInt32 aiValue)
+{
+    NiBSLODNode::fLODFadeOutMultItems.uValue.f = ItemFadeOf(aiValue);
+    // Items never fade later than objects: the object fade follows (the retail cross-clamp in DoIdle).
+    if (ItemFadeOf(aiValue) > NiBSLODNode::fLODFadeOutMultObjects.uValue.f)
+        NiBSLODNode::fLODFadeOutMultObjects.uValue.f = ItemFadeOf(aiValue);
+}
+void SetObjectFade(const SettingRow&, SInt32 aiValue)
+{
+    NiBSLODNode::fLODFadeOutMultObjects.uValue.f = ObjectFadeOf(aiValue);
+    if (NiBSLODNode::fLODFadeOutMultItems.uValue.f > ObjectFadeOf(aiValue))
+        NiBSLODNode::fLODFadeOutMultItems.uValue.f = ObjectFadeOf(aiValue);
+}
+
+SInt32 GetGrassDistance(const SettingRow&) { return RangeToSlider(fGrassEndDistance.uValue.f, 400.0f, 8000.0f); }
+void SetGrassDistance(const SettingRow&, SInt32 aiValue)
+{
+    fGrassEndDistance.uValue.f = aiValue / 100.0f * 7600.0f + 400.0f;
+    if (fGrassEndDistance.uValue.f <= 400.5f)
+    {
+        fGrassStartFadeDistance.uValue.f = fGrassEndDistance.uValue.f = 0.0f;
+        if (Live())
+            TallGrassShaderProperty::RemoveAllGrass();
+    }
+    else
+    {
+        fGrassStartFadeDistance.uValue.f = fGrassEndDistance.uValue.f - 1000.0f;
+        if (fGrassStartFadeDistance.uValue.f < 0.0f)
+            fGrassStartFadeDistance.uValue.f = 0.0f;
+    }
+}
+
+// ---- rules ----
+const char* NoMSAA(const SettingsPage& akPage)
+{
+    return IsMSAA(akPage.Value(s_iRowAA)) ? "Does not work with MSAA anti-aliasing. Choose FXAA or SMAA to use it." : 0;
+}
+const char* NeedsHDR(const SettingsPage& akPage)
+{
+    return akPage.Value(s_iRowLighting) != 2 ? "Requires the HDR Lighting Mode." : 0;
+}
+const char* NeedsEnhanced(const SettingsPage& akPage)
+{
+    return akPage.Value(s_iRowEnhanced) ? 0 : "Requires Enhanced Lighting.";
+}
+const char* NeedsShaderModel3(const SettingsPage&)
+{
+    return BSShaderManager::eShaderLevel < 5 ? "Not supported by this renderer." : 0;
+}
+const char* VolumetricRule(const SettingsPage& akPage)
+{
+    if (const char* pReason = NoMSAA(akPage))
+        return pReason;
+    return akPage.IsOn(s_iRowSunShadows) ? 0 : "Requires Sun Shadows.";
+}
+const char* SunShaftRule(const SettingsPage& akPage)
+{
+    return akPage.IsOn(s_iRowVolumetric) ? "Volumetric Lighting replaces sun shafts while it is on." : 0;
+}
+const char* ReplacedBySunShadows(const SettingsPage& akPage)
+{
+    return akPage.IsOn(s_iRowSunShadows) ? "Sun Shadows replace these shadows outdoors while they are on." : 0;
+}
+const char* LocalLightsRule(const SettingsPage& akPage)
+{
+    return akPage.Value(s_iRowVolumetric) >= 3 ? 0 : "Requires Volumetric Lighting at Ultra.";
+}
+const char* DistantLandRule(const SettingsPage& akPage)
+{
+    return akPage.Value(s_iRowViewDistance) < 100 ? "Requires View Distance at its maximum." : 0;
+}
+
+// ---- the table ----
+void BuildRows(SettingsPage& p)
+{
+    typedef SettingRow R;
+
+    // Display
+    p.Add(R(TAB_DISPLAY, "Resolution", "The size the game renders at. Native follows the window or the screen. A new "
+        "resolution waits for Apply and is kept only when confirmed.").Section("Screen").Fn(GetRes, SetRes)
+        .Dynamic(CountRes, TextRes).Pending().Flags(SRF_DESKTOP));
+    p.Add(R(TAB_DISPLAY, "Window Mode", "Windowed, or borderless fullscreen at the desktop size. Waits for Apply and is "
+        "kept only when confirmed.").Fn(GetWindow, SetWindow).Steps(kaiThree, 2).Names(kapWindow).Default(1).Pending()
+        .Flags(SRF_DESKTOP));
+    p.Add(R(TAB_DISPLAY, "VSync", "Waits for the display before showing each frame: no tearing, at most the display's "
+        "refresh rate.").Fn(GetVSync, SetVSync).OnOff().Default(1).Flags(SRF_DESKTOP));
+    p.Add(R(TAB_DISPLAY, "Frame Limit", "The highest frame rate the game runs at. Off leaves it to VSync.")
+        .Int(&iMaxFPS).Steps(kaiFpsSteps, N(kaiFpsSteps)).Format(SVF_NUMBER_OFF));
+    p.Add(R(TAB_DISPLAY, "Resolution Scale", "Renders the world at a share of the resolution and scales it up; the "
+        "interface stays sharp. Lower is faster.").Section("Performance").Fn(GetScale, SetScale)
+        .Steps(kaiScaleSteps, N(kaiScaleSteps)).Format(SVF_PERCENT).Default(100));
+    p.Child(R(TAB_DISPLAY, "Adaptive Resolution", "Lowers the scale on its own when frames take too long, and raises "
+        "it again up to Resolution Scale.").Bool(&bAdaptiveResolution));
+    p.Add(R(TAB_DISPLAY, "Field of View", "How wide the camera sees, in degrees.").Section("View").Fn(GetFOV, SetFOV)
+        .Steps(kaiFovSteps, N(kaiFovSteps)).Default(75));
+    p.Add(R(TAB_DISPLAY, "Brightness", "The display gamma. Move it until the dark parts of the scene are just "
+        "visible.").Fn(GetGamma, SetGamma).Slider(0, 100, 5).Rule(NoGamma).Default(50));
+
+    // Graphics
+    s_iRowAA = p.Add(R(TAB_GRAPHICS, "Anti-Aliasing", "Smooths jagged edges. FXAA is the cheapest, SMAA is sharper. "
+        "MSAA waits for Apply, is kept only when confirmed, and turns off the depth effects.").Section("Image")
+        .Fn(GetAA, SetAA).Dynamic(CountAA, TextAA).Preset(1, 2, 2, 2).Default(2).Pending(AANeedsApply));
+    p.Add(R(TAB_GRAPHICS, "Sharpening", "Restores detail the anti-aliasing and Resolution Scale soften.").Int(&iSharpen)
+        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(50, 25, 25, 25));
+    p.Add(R(TAB_GRAPHICS, "Anisotropy", "Keeps ground and walls sharp at a glancing angle.").Fn(GetAniso, SetAniso)
+        .Steps(kaiAnisoSteps, N(kaiAnisoSteps)).Format(SVF_TIMES_OFF).Preset(4, 8, 16, 16).Default(16));
+    p.Add(R(TAB_GRAPHICS, "Texture Size", "The resolution textures load at. Lower saves video memory.")
+        .Fn(GetTexture, SetTexture).Steps(kaiThree, 3).Names(kapTexture).Preset(1, 0, 0, 0).Flags(SRF_INVERT));
+    s_iRowLighting = p.Add(R(TAB_GRAPHICS, "Lighting Mode", "HDR adapts to bright and dark scenes and allows "
+        "tonemapping. Bloom is the game's soft glow without HDR.").Section("Lighting").Fn(GetLighting, SetLighting)
+        .Steps(kaiThree, 3).Names(kapLighting).Preset(2, 2, 2, 2).Default(2));
+    p.Child(R(TAB_GRAPHICS, "Tonemapping", "How HDR brightness maps to the screen: the game's own curve, or the filmic "
+        "ACES and AgX curves.").Int(&iTonemap).Steps(kaiThree, 3).Names(kapTonemap).Rule(NeedsHDR).Preset(0, 0, 0, 0));
+    p.Child(R(TAB_GRAPHICS, "Bloom Style", "The glow around bright light in HDR: the game's blur, or a softer, wider "
+        "glow.").Int(&iBloom).Steps(kaiThree, 2).Names(kapBloom).Rule(NeedsHDR).Preset(0, 0, 0, 0));
+    p.Add(R(TAB_GRAPHICS, "Color Grading", "Applies the contrast, saturation and color settings from the F10 overlay.")
+        .Bool(&bColorGrading).Preset(0, 0, 0, 0));
+
+    // Lighting
+    s_iRowEnhanced = p.Add(R(TAB_LIGHTING, "Enhanced Lighting", "The port's lighting shaders for the world and the "
+        "terrain. Sun Shadows and Sky Ambient need them.").Section("Shadows").Fn(GetEnhanced, SetEnhanced).OnOff()
+        .Preset(0, 1, 1, 1).Default(1));
+    s_iRowSunShadows = p.Add(R(TAB_LIGHTING, "Sun Shadows", "Shadows from the sun for everything outdoors in daylight, "
+        "in place of the original actor and canopy shadows.").Int(&iSunShadowQuality).Steps(kaiFour, 4)
+        .Names(kapQuality4).Rule(NeedsEnhanced).Preset(0, 1, 2, 3));
+    p.Child(R(TAB_LIGHTING, "Range", "How far from the camera the sun shadows reach, in world units.")
+        .Int(&iSunShadowDistance).Steps(kaiSunDistSteps, N(kaiSunDistSteps)).Preset(8000, 8000, 8000, 8000)
+        .Default(8000).Flags(SRF_NEEDS_PARENT));
+    p.Child(R(TAB_LIGHTING, "Softness", "The blur of the sun shadows' edges.").Int(&iSunShadowSoftness)
+        .Steps(kaiSunSoftSteps, N(kaiSunSoftSteps)).Format(SVF_PERCENT).Preset(100, 100, 100, 100).Default(100)
+        .Flags(SRF_NEEDS_PARENT));
+    p.Add(R(TAB_LIGHTING, "Contact Shadows", "Small shadows where objects touch, traced on screen toward the sun.")
+        .Int(&iContactShadowStrength).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
+        .Preset(0, 50, 100, 100));
+    p.Add(R(TAB_LIGHTING, "Shadow Map Resolution", "The detail of the original actor shadows.")
+        .Fn(GetShadowMap, SetShadowMap).Steps(kaiShadowSteps, N(kaiShadowSteps)).Preset(512, 1024, 2048, 2048)
+        .Default(1024));
+    p.Add(R(TAB_LIGHTING, "Interior Shadows", "How many actors cast shadows indoors.").Fn(GetShadowsInt, SetShadowsInt)
+        .Slider(0, 10, 1).Format(SVF_NUMBER).Preset(2, 4, 6, 10).Default(4));
+    p.Add(R(TAB_LIGHTING, "Exterior Shadows", "How many actors cast shadows outdoors.").Fn(GetShadowsExt, SetShadowsExt)
+        .Slider(0, 10, 1).Format(SVF_NUMBER).Rule(ReplacedBySunShadows).Preset(1, 2, 4, 10).Default(2));
+    p.Add(R(TAB_LIGHTING, "Self Shadows", "Actors shadow themselves.").Bool(&Renderer::bActorSelfShadowing)
+        .Preset(0, 0, 1, 1));
+    p.Add(R(TAB_LIGHTING, "Grass Shadows", "Grass receives shadows.").Bool(&Renderer::bShadowsOnGrass)
+        .Rule(NeedsShaderModel3).Preset(0, 0, 0, 1));
+    p.Add(R(TAB_LIGHTING, "Canopy Shadows", "Trees cast soft shadows on the ground below them.").Fn(GetCanopy, SetCanopy)
+        .OnOff().Rule(ReplacedBySunShadows).Preset(1, 1, 1, 1).Default(1));
+    p.Add(R(TAB_LIGHTING, "Shadow Filter", "Softens the edges of the original shadows.")
+        .Fn(GetShadowFilter, SetShadowFilterRow).Steps(kaiThree, 3).Names(kapOffLowHigh).Rule(NeedsShaderModel3)
+        .Preset(1, 2, 2, 2));
+    p.Add(R(TAB_LIGHTING, "Ambient Occlusion", "Darkens creases, corners and the ground under objects.")
+        .Section("Ambient").Fn(GetAO, SetAO).Steps(kaiSSAOSteps, N(kaiSSAOSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
+        .Preset(200, 200, 200, 200).Default(200));
+    p.Child(R(TAB_LIGHTING, "Radius", "How far the occlusion reaches, in world units.").Int(&iSSAORadius)
+        .Steps(kaiSSAORadiusSteps, N(kaiSSAORadiusSteps)).Preset(28, 28, 28, 28).Default(28).Flags(SRF_NEEDS_PARENT));
+    p.Add(R(TAB_LIGHTING, "Sky Ambient", "Ambient light that depends on which way a surface faces: the sky above, the "
+        "ground below.").Int(&iSkyAmbientStrength).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF)
+        .Rule(NeedsEnhanced).Preset(0, 50, 50, 50).Default(50));
+    p.Child(R(TAB_LIGHTING, "Ground Bounce", "Light from the sunlit ground on faces turned down.")
+        .Int(&iSkyAmbientBounce).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT).Preset(50, 50, 50, 50)
+        .Default(50).Flags(SRF_NEEDS_PARENT));
+    p.Child(R(TAB_LIGHTING, "Contrast", "How much darker faces turned from the sky get.").Int(&iSkyAmbientContrast)
+        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT).Preset(50, 50, 50, 50).Default(50)
+        .Flags(SRF_NEEDS_PARENT));
+    p.Add(R(TAB_LIGHTING, "Specular Distance", "How far away shiny surfaces still show highlights.")
+        .Fn(GetSpecular, SetSpecular).Slider(0, 100, 5).Preset(30, 50, 75, 100).Default(50));
+
+    // Effects
+    s_iRowVolumetric = p.Add(R(TAB_EFFECTS, "Volumetric Lighting", "Light scattered in the air: sunbeams through trees "
+        "and windows, haze in the distance. Replaces the height fog and the sun shafts.").Section("Atmosphere")
+        .Int(&iVolumetricQuality).Steps(kaiFour, 4).Names(kapQuality4).Rule(VolumetricRule).Preset(0, 0, 2, 3));
+    p.Child(R(TAB_EFFECTS, "Density", "How thick the air is.").Int(&iVolumetricDensity)
+        .Steps(kaiVolDensitySteps, N(kaiVolDensitySteps)).Format(SVF_PERCENT).Preset(100, 100, 100, 100).Default(100)
+        .Flags(SRF_NEEDS_PARENT));
+    p.Child(R(TAB_EFFECTS, "Scattering", "How brightly the air catches the light.").Int(&iVolumetricScattering)
+        .Steps(kaiVolScatterSteps, N(kaiVolScatterSteps)).Format(SVF_PERCENT).Preset(100, 100, 100, 100).Default(100)
+        .Flags(SRF_NEEDS_PARENT));
+    p.Child(R(TAB_EFFECTS, "Local Lights", "Torches and lamps light the air too.").Int(&iVolumetricLocalLights)
+        .Steps(kaiVolLightSteps, N(kaiVolLightSteps)).Format(SVF_PERCENT_OFF).Rule(LocalLightsRule)
+        .Preset(100, 100, 100, 100).Default(100).Flags(SRF_NEEDS_PARENT));
+    p.Add(R(TAB_EFFECTS, "Sun Shafts", "Rays of light from the sun, drawn on screen: a cheaper look than Volumetric "
+        "Lighting.").Int(&iSunShafts).Steps(kaiHalfSteps, N(kaiHalfSteps)).Format(SVF_PERCENT_OFF).Rule(SunShaftRule)
+        .Preset(0, 100, 0, 0));
+    p.Add(R(TAB_EFFECTS, "Height Fog", "Fog that thickens toward the ground, strongest around dawn.")
+        .Int(&iHeightFogDensity).Steps(kaiHalfSteps, N(kaiHalfSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
+        .Preset(100, 100, 100, 100));
+    p.Add(R(TAB_EFFECTS, "Water Detail", "The resolution of the water's ripples.").Section("Water")
+        .Fn(GetWater, SetWater).Steps(kaiThree, 2).Names(kapWater).Preset(0, 1, 1, 1));
+    p.Add(R(TAB_EFFECTS, "Water Reflections", "The world reflects in the water.")
+        .Bool(&TESWaterSystem::bUseWaterReflections).Preset(1, 1, 1, 1).Default(1));
+    p.Add(R(TAB_EFFECTS, "Water Displacement", "Ripples where things move through the water.")
+        .Bool(&TESWaterSystem::bUseWaterDisplacements).Preset(0, 1, 1, 1).Default(1));
+    p.Add(R(TAB_EFFECTS, "Screen-Space Reflections", "Adds what is on screen to the water's reflection, in place where "
+        "it lines up.").Int(&iSSR).Steps(kaiHalfSteps, N(kaiHalfSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
+        .Preset(0, 0, 0, 100));
+    p.Add(R(TAB_EFFECTS, "Window Reflections", "Windows reflect the world around them.")
+        .Fn(GetWindowReflections, SetWindowReflections).OnOff().Preset(0, 1, 1, 1).Default(1));
+    p.Add(R(TAB_EFFECTS, "Vignette", "Darkens the corners of the screen.").Section("Lens").Int(&iVignette)
+        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(0, 0, 0, 0));
+    p.Add(R(TAB_EFFECTS, "Film Grain", "A fine moving grain over the image.").Int(&iFilmGrain)
+        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(0, 0, 0, 0));
+    p.Add(R(TAB_EFFECTS, "Chromatic Aberration", "Colored fringes toward the edges of the screen.")
+        .Int(&iChromaticAberration).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF)
+        .Preset(0, 0, 0, 0));
+    p.Add(R(TAB_EFFECTS, "Blood", "Blood decals on the world and, at High, on bodies.").Section("Other")
+        .Fn(GetBlood, SetBlood).Steps(kaiThree, 3).Names(kapOffLowHigh).Preset(2, 2, 2, 2).Default(2));
+
+    // Detail
+    s_iRowViewDistance = p.Add(R(TAB_DETAIL, "View Distance", "How far the full-detail world is drawn. Distant Land "
+        "needs it at its maximum.").Section("Distance").Fn(GetViewDistance, SetViewDistance).Slider(0, 100, 5)
+        .Preset(70, 100, 100, 100).Default(100));
+    p.Add(R(TAB_DETAIL, "Distant Land", "Low-detail land, buildings and trees beyond the loaded area.")
+        .Fn(GetDistantLand, SetDistantLand).OnOff().Rule(DistantLandRule).Preset(0, 1, 1, 1).Default(1));
+    p.Child(R(TAB_DETAIL, "Distant Buildings", "Buildings on the distant land.").Bool(&bDisplayLODBuildings)
+        .Preset(1, 1, 1, 1).Default(1).Flags(SRF_NEEDS_PARENT));
+    p.Child(R(TAB_DETAIL, "Distant Trees", "Trees on the distant land.").Bool(&bDisplayLODTrees).Preset(1, 1, 1, 1)
+        .Default(1).Flags(SRF_NEEDS_PARENT));
+    p.Add(R(TAB_DETAIL, "LOD Range", "How many cells of distant land and trees load around you.")
+        .Fn(GetLODRange, SetLODRange).Steps(kaiLODSteps, N(kaiLODSteps)).Preset(10, 15, 20, 25).Default(25));
+    p.Add(R(TAB_DETAIL, "Tree Fade", "How far trees keep their full detail.").Section("Fade")
+        .Fn(GetTreeFade, SetTreeFade).Slider(0, 100, 5).Preset(25, 50, 75, 100).Default(50));
+    p.Add(R(TAB_DETAIL, "Actor Fade", "How far away people and creatures are drawn.").Fn(GetActorFade, SetActorFade)
+        .Slider(0, 100, 5).Preset(25, 50, 75, 100).Default(25));
+    p.Add(R(TAB_DETAIL, "Item Fade", "How far away small items are drawn. Never farther than Object Fade.")
+        .Fn(GetItemFade, SetItemFade).Slider(0, 100, 5).Preset(25, 50, 75, 100).Default(10));
+    p.Add(R(TAB_DETAIL, "Object Fade", "How far away furniture, clutter and other objects are drawn.")
+        .Fn(GetObjectFade, SetObjectFade).Slider(0, 100, 5).Preset(25, 50, 75, 100).Default(30));
+    p.Add(R(TAB_DETAIL, "Grass Distance", "How far away grass is drawn.").Section("Grass")
+        .Fn(GetGrassDistance, SetGrassDistance).Slider(0, 100, 5).Preset(25, 40, 60, 80).Default(34));
+    p.Add(R(TAB_DETAIL, "Grass Density", "How thick the grass grows.").Int(&iMinGrassSize)
+        .Steps(kaiGrassSteps, N(kaiGrassSteps)).Names(kapGrassNames).Preset(140, 100, 80, 80).Default(80)
+        .Flags(SRF_INVERT));
+
+    // Interface
+    p.Add(R(TAB_INTERFACE, "UI Scale", "The size of the menus and the HUD.").Section("Interface")
+        .Fn(GetUIScale, SetUIScale).Steps(kaiUIScaleSteps, N(kaiUIScaleSteps)).Format(SVF_PERCENT).Default(100));
+    p.Add(R(TAB_INTERFACE, "Show FPS", "Shows the frame rate in a corner of the screen.").Bool(&bShowFPS));
+}
+
+// The display rows' choices: resolutions (native first, then the adapter's modes smallest to largest, and a resized
+// window's own size) and anti-aliasing (Off, FXAA, SMAA, then each MSAA level the device has).
+void GatherDisplayChoices(NiTList<VideoMenu::VideoRes>& akModes)
+{
+    s_kRes.clear();
+#ifndef __SWITCH__
+    ResEntry kNative = {0, 0};
+    s_kRes.push_back(kNative);
+    for (NiTListIterator pos = akModes.GetHeadPos(); pos; pos = akModes.GetNextPos(pos))
+    {
+        const VideoMenu::VideoRes& kRes = akModes.Get(pos);
+        bool bFound = !kRes.uiWidth;
+        for (const ResEntry& kOld : s_kRes)
+            bFound |= kOld.uiW == kRes.uiWidth && kOld.uiH == kRes.uiHeight;
+        if (!bFound)
+        {
+            ResEntry kEntry = {kRes.uiWidth, kRes.uiHeight};
+            s_kRes.push_back(kEntry);
+        }
+    }
+    if (!bNativeResolution.uValue.b && RA::iINIScreenWidth.uValue.u >= 640)
+    {
+        bool bFound = false;
+        for (const ResEntry& kOld : s_kRes)
+            bFound |= kOld.uiW == RA::iINIScreenWidth.uValue.u && kOld.uiH == RA::iINIScreenHeight.uValue.u;
+        ResEntry kEntry = {RA::iINIScreenWidth.uValue.u, RA::iINIScreenHeight.uValue.u};
+        if (!bFound)
+            s_kRes.push_back(kEntry);
+    }
+    std::sort(s_kRes.begin() + 1, s_kRes.end(), [](const ResEntry& akA, const ResEntry& akB) {
+        return akA.uiW * akA.uiH != akB.uiW * akB.uiH ? akA.uiW * akA.uiH < akB.uiW * akB.uiH : akA.uiW < akB.uiW;
+    });
 #endif
-    return akRow.iPort < 0 || PortRowShown(akRow.iPort);
+    s_kAA.clear();
+    for (SInt32 i = 0; i < 3; i++)
+    {
+        AAEntry kEntry = {i, 0};
+        s_kAA.push_back(kEntry);
+    }
+    for (SInt32 iSamples = 2; iSamples <= 16; iSamples *= 2)
+        if (IsMultiSampleTypeSupported(iSamples))
+        {
+            AAEntry kEntry = {0, iSamples};
+            s_kAA.push_back(kEntry);
+        }
 }
 
-static std::string FocusRef(const VideoRow& akRow)
+// Engine values rows write besides their ini settings, kept across the self-check.
+struct EngineValues
 {
-    std::string kName = akRow.pFocus ? std::string(akRow.pFocus)
-                                     : std::string("video_") + kaPortRows[akRow.iPort].pName + "_rect";
-    return "<ref src=\"" + kName + "\" trait=\"mouseover\"/>";
-}
+    float fSpecular, fGamma;
+    bool bLODLand, bWindows;
+} s_kEngine;
+} // namespace
 
-// Replaces a pad-navigation trait (<xup>, <xdown>) of a named tile; false when the tile or trait is missing.
-static bool SetNavTrait(std::string& akText, const char* apTile, const char* apTrait, const std::string& akRef)
+bool VideoMenu::IsRetailFile()
 {
-    size_t uiName = akText.find(std::string("name=\"") + apTile + "\"");
-    if (uiName == std::string::npos)
-        return false;
-    size_t uiNext = akText.find(" name=\"", uiName + 6);
-    std::string kOpen = std::string("<") + apTrait + ">", kClose = std::string("</") + apTrait + ">";
-    size_t uiOpen = akText.find(kOpen, uiName);
-    size_t uiClose = uiOpen == std::string::npos ? uiOpen : akText.find(kClose, uiOpen);
-    if (uiClose == std::string::npos || (uiNext != std::string::npos && uiClose > uiNext))
-        return false;
-    akText.replace(uiOpen + kOpen.size(), uiClose - uiOpen - kOpen.size(), " " + akRef + " ");
-    return true;
-}
-
-Tile* VideoMenu::ReadWithPortRows(Tile* apRoot)
-{
+    // The retail shape: 27 rows counted in the menu's user0 and the resolution footnote; anything else is a mod's menu.
     static const char kacPath[] = "Data\\Menus\\Options\\video_menu.xml";
     BSFile* pFile = FileFinder::GetBSFile(kacPath, NiFile::READ_ONLY, 0x2800, 4);
     if (!pFile || !*pFile)
     {
         if (pFile)
             delete pFile;
-        return 0;
+        return false;
     }
     UInt32 uiSize = pFile->GetSize();
     std::string kText(uiSize, '\0');
@@ -1177,372 +1613,118 @@ Tile* VideoMenu::ReadWithPortRows(Tile* apRoot)
     pFile->BinaryRead(&kText[0], uiSize, &uiRead, 1);
     delete pFile;
     kText.resize(strlen(kText.c_str()));
-    // The retail shape: 27 rows counted in the menu's user0; a file that already has port rows is left alone.
-    static const char kacCount[] = "<copy>27</copy>";
     size_t uiUser0 = kText.find("<user0>"), uiUser0End = kText.find("</user0>");
-    size_t uiCount = uiUser0 == std::string::npos ? uiUser0 : kText.find(kacCount, uiUser0);
-    if (uiCount == std::string::npos || uiUser0End == std::string::npos || uiCount > uiUser0End
-        || kText.find("name=\"video_resolution_footnote\"") == std::string::npos
-        || kText.find("name=\"video_scale_") != std::string::npos)
-        return 0;
-    // New list positions: each retail label's index marker is rewritten, hidden rows go off the list.
-    SInt32 aiIndex[kiVideoRows];
-    SInt32 iShown = 0;
-    for (SInt32 i = 0; i < kiVideoRows; i++)
-        aiIndex[i] = VideoRowShown(kaVideoRows[i]) ? iShown++ : -100;
-    static const char kacMarker[] = "<!-- Index on list goes here";
-    SInt32 iRetailFound = 0;
-    for (size_t uiPos = kText.find(kacMarker); uiPos != std::string::npos; uiPos = kText.find(kacMarker, uiPos + 1))
-    {
-        size_t uiCopy = kText.rfind("<copy>", uiPos);
-        size_t uiEnd = uiCopy == std::string::npos ? uiCopy : kText.find("</copy>", uiCopy);
-        size_t uiLabel = kText.rfind("<text name=\"video_", uiPos);
-        if (uiEnd == std::string::npos || uiEnd > uiPos || uiLabel == std::string::npos)
-            continue;
-        std::string kNumber = kText.substr(uiCopy + 6, uiEnd - uiCopy - 6);
-        char* pEnd = 0;
-        strtol(kNumber.c_str(), &pEnd, 10);
-        if (pEnd == kNumber.c_str())
-            continue;   // "??": a row the retail file comments out
-        size_t uiKey = uiLabel + strlen("<text name=\"video_");
-        size_t uiKeyEnd = kText.find("_label\"", uiKey);
-        if (uiKeyEnd == std::string::npos || uiKeyEnd > uiCopy)
-            continue;
-        std::string kKey = kText.substr(uiKey, uiKeyEnd - uiKey);
-        for (SInt32 i = 0; i < kiVideoRows; i++)
-            if (kaVideoRows[i].pKey && kKey == kaVideoRows[i].pKey)
-            {
-                char acIndex[16];
-                snprintf(acIndex, sizeof(acIndex), " %d ", (int)aiIndex[i]);
-                kText.replace(uiCopy + 6, uiEnd - uiCopy - 6, acIndex);
-                uiPos += strlen(acIndex) - (uiEnd - uiCopy - 6);   // the marker moved with the new number
-                iRetailFound++;
-                break;
-            }
-    }
-    if (iRetailFound != kiRetailRows)
-        return 0;   // not the retail rows: load the file as it is
-    // Pad navigation follows the list; the first row is reached from the scroll arrow, the last leads to it.
-    SInt32 aiShown[kiVideoRows];
-    SInt32 n = 0;
-    for (SInt32 i = 0; i < kiVideoRows; i++)
-        if (aiIndex[i] >= 0)
-            aiShown[n++] = i;
-    std::string kRows;
-    bool bNav = true;
-    for (SInt32 k = 0; k < n; k++)
-    {
-        const VideoRow& kRow = kaVideoRows[aiShown[k]];
-        std::string kUp = k ? FocusRef(kaVideoRows[aiShown[k - 1]]) : std::string("<ref src=\"vertical_scroll_top\" trait=\"clicked\"/>");
-        std::string kDown = k + 1 < n ? FocusRef(kaVideoRows[aiShown[k + 1]])
-                                      : std::string("<ref src=\"vertical_scroll_bottom\" trait=\"clicked\"/>");
-        if (kRow.iPort >= 0)
-        {
-            std::string kXML = PortRowXML(kaPortRows[kRow.iPort].pName, k, kiPortFirstID + 3 * kRow.iPort,
-                kaPortRows[kRow.iPort].pLabel, PortRowTrait(kRow.iPort), kUp, kDown);
-            bNav &= !kXML.empty();
-            kRows += kXML;
-        }
-        else
-            bNav &= SetNavTrait(kText, kRow.pFocus, "xup", kUp) && SetNavTrait(kText, kRow.pFocus, "xdown", kDown);
-    }
-    bNav &= SetNavTrait(kText, "video_defaults_button", "xup", FocusRef(kaVideoRows[aiShown[n - 1]]));
-    bNav &= SetNavTrait(kText, "video_return_button", "xup", FocusRef(kaVideoRows[aiShown[n - 1]]));
-    if (!bNav)
-        return 0;   // not the retail tiles: load the file as it is
-#ifdef __SWITCH__
-    // The first row takes the default focus the resolution row had.
-    size_t uiRect = kText.find("name=\"video_resolution_rect\"");
-    size_t uiDefault = uiRect == std::string::npos ? uiRect : kText.find("<xdefault>&true;</xdefault>", uiRect);
-    if (uiDefault != std::string::npos && uiDefault - uiRect < 1024)
-        kText.replace(uiDefault, strlen("<xdefault>&true;</xdefault>"), "<xdefault>&false;</xdefault>");
-#endif
-    // The rows go at the end of the list's rect, which closes just before the footnote.
-    size_t uiMainEnd = kText.rfind("</rect>", kText.find("name=\"video_resolution_footnote\""));
-    kText.insert(uiMainEnd, kRows);
-    char acCount[32];
-    snprintf(acCount, sizeof(acCount), "<copy>%d</copy>", (int)n);
-    uiCount = kText.find(kacCount, kText.find("<user0>"));
-    kText.replace(uiCount, strlen(kacCount), acCount);
-    XMLStorage* pCompressed = Menu::CompressAndStoreXML(kacPath, kText.c_str());
-    if (!pCompressed)
-        return 0;
-    Tile* pTile = apRoot->ReadXMLText(kacPath, pCompressed->pXMLData);
-    delete pCompressed;
-    return pTile;
+    size_t uiCount = uiUser0 == std::string::npos ? uiUser0 : kText.find("<copy>27</copy>", uiUser0);
+    return uiCount != std::string::npos && uiUser0End != std::string::npos && uiCount < uiUser0End
+        && kText.find("name=\"video_resolution_footnote\"") != std::string::npos;
 }
 
-void VideoMenu::SetPortRowText()
+// The page: the video rows, the menu's tabs and presets, and what the page hands back to the engine.
+SettingsPage* VideoMenu::NewPage()
 {
-    char ac[32];
-    for (SInt32 i = 0; i < ROW_COUNT; i++)
-    {
-        const char* pText = ac;
-        switch (i)
-        {
-        case ROW_WINDOW:
-            pText = s_iWindowMode ? kacBorderless : kacWindowed;
-            break;
-        case ROW_VSYNC:
-            pText = Renderer::iPresentInterval.uValue.u ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
-            break;
-        case ROW_SHOW_FPS:
-            pText = bShowFPS.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
-            break;
-        case ROW_FPS:
-            snprintf(ac, sizeof(ac), "%u", iMaxFPS.uValue.u);
-            if (!iMaxFPS.uValue.u)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_SCALE:
-            snprintf(ac, sizeof(ac), "%d%%", FpsUnlock::ClampSceneScale(iSceneScale.uValue.i));
-            break;
-        case ROW_ADAPTIVE:
-            pText = bAdaptiveResolution.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
-            break;
-        case ROW_FOV:
-            snprintf(ac, sizeof(ac), "%.0f", SceneGraph::fDefaultFOV.uValue.f);
-            break;
-        case ROW_ANISO:
-            snprintf(ac, sizeof(ac), "%dx", iMaxAnisotropy.uValue.i);
-            if (iMaxAnisotropy.uValue.i <= 1)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_LODRANGE:
-            snprintf(ac, sizeof(ac), "%u", uGridDistantCount.uValue.u);
-            break;
-        case ROW_GRASS:
-        {
-            SInt32 iMin = iMinGrassSize.uValue.i;
-            pText = iMin >= 200 ? sLow.uValue.str : iMin >= 140 ? sMedium.uValue.str : iMin >= 100 ? sNormal.uValue.str
-                    : iMin >= 80 ? sHigh.uValue.str : kacUltra;
-            break;
-        }
-        case ROW_SHADOWMAP:
-            snprintf(ac, sizeof(ac), "%u", Renderer::iShadowMapResolution.uValue.u);
-            break;
-        case ROW_UISCALE:
-            snprintf(ac, sizeof(ac), "%d%%", (int)(InterfaceManager::QUIScale() * 100.0f + 0.5f));
-            break;
-        case ROW_SSAO:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSSAOStrength.uValue.i);
-            if (iSSAOStrength.uValue.i <= 0)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_SSAORADIUS:
-            snprintf(ac, sizeof(ac), "%d", (int)iSSAORadius.uValue.i);
-            break;
-        case ROW_HEIGHTFOG:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iHeightFogDensity.uValue.i);
-            if (iHeightFogDensity.uValue.i <= 0)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_POSTAA:
-            pText = iPostAA.uValue.i == 1 ? "FXAA" : iPostAA.uValue.i == 2 ? "SMAA" : sOff.uValue.str;
-            break;
-        case ROW_TONEMAP:
-            pText = iTonemap.uValue.i == 1 ? "ACES" : iTonemap.uValue.i == 2 ? "AgX" : "Original";
-            break;
-        case ROW_GRADING:
-            pText = bColorGrading.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
-            break;
-        case ROW_SHARPEN:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSharpen.uValue.i);
-            if (iSharpen.uValue.i <= 0)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_SUNSHADOW:
-            pText = iSunShadowQuality.uValue.i >= 3 ? "Ultra" : iSunShadowQuality.uValue.i == 2 ? "High"
-                  : iSunShadowQuality.uValue.i == 1 ? "Medium" : sOff.uValue.str;
-            break;
-        case ROW_SUNDIST:
-            snprintf(ac, sizeof(ac), "%d", (int)iSunShadowDistance.uValue.i);
-            break;
-        case ROW_SUNSOFT:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSunShadowSoftness.uValue.i);
-            break;
-        case ROW_SKYAMBIENT:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientStrength.uValue.i);
-            if (iSkyAmbientStrength.uValue.i <= 0)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_SKYBOUNCE:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientBounce.uValue.i);
-            break;
-        case ROW_SKYCONTRAST:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSkyAmbientContrast.uValue.i);
-            break;
-        case ROW_VOLUME:
-            pText = iVolumetricQuality.uValue.i >= 3 ? "Ultra" : iVolumetricQuality.uValue.i == 2 ? "High"
-                  : iVolumetricQuality.uValue.i == 1 ? "Medium" : sOff.uValue.str;
-            break;
-        case ROW_VOLDENSITY:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iVolumetricDensity.uValue.i);
-            break;
-        case ROW_VOLSCATTER:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iVolumetricScattering.uValue.i);
-            break;
-        case ROW_VOLANISO:
-            snprintf(ac, sizeof(ac), "%d", (int)iVolumetricAnisotropy.uValue.i);
-            break;
-        case ROW_VOLLIGHTS:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iVolumetricLocalLights.uValue.i);
-            if (iVolumetricLocalLights.uValue.i <= 0)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_SUNSHAFTS:
-            snprintf(ac, sizeof(ac), "%d%%", (int)iSunShafts.uValue.i);
-            if (iSunShafts.uValue.i <= 0)
-                pText = sOff.uValue.str;
-            break;
-        case ROW_VOLDEBUG:
-            pText = iVolumetricDebug.uValue.i == 2 ? "Slice" : iVolumetricDebug.uValue.i == 1 ? "Light Only"
-                  : sOff.uValue.str;
-            break;
-        default:
-            continue;
-        }
-        pMenu->Set(PortRowTrait(i), pText);
-    }
+    SettingsPage::Config kConfig;
+    kConfig.pMenuName = "VideoMenu";
+    kConfig.iMenuClass = Interface::eVideoMenu;
+    kConfig.ppTabs = kapTabNames;
+    kConfig.iTabs = TAB_COUNT;
+    kConfig.ppPresets = kapPresetNames;
+    kConfig.iPresets = 4;
+    kConfig.pPresetLabel = "Quality Preset";
+    kConfig.pPresetHelp = "Sets every row of the Graphics, Lighting, Effects and Detail tabs at once. Display and "
+                          "Interface keep their values. Custom: the rows match no preset.";
+    kConfig.uiConfirmMs = 15000;
+    kConfig.uiCommitMs = 250;
+    SettingsPage* pPage = new SettingsPage(kConfig);
+    BuildRows(*pPage);
+    // Live changes and applied display modes reach the engine after this frame (Main::ApplyVideoSettings, which also
+    // saves the ini when it changed).
+    pPage->OnCommit = [] { Renderer::bApplyDisplay = true; };
+    pPage->OnApplied = [] { Renderer::bApplyDisplay = true; };
+    pPage->OnPreset = [](SInt32 aiLevel) {
+        static const SInt32 kaiAOQuality[4] = {0, 1, 2, 2};   // the one non-row setting a preset writes
+        iSSAOQuality.uValue.i = kaiAOQuality[aiLevel];
+    };
+    pPage->OnReturn = [] { VideoMenu::ReturnModern(); };
+    pPage->OnSelfCheckBegin = [] {
+        s_kEngine.fSpecular = BSShaderManager::fSpecularLODStartFade;
+        s_kEngine.fGamma = RA::fCurGamma;
+        s_kEngine.bLODLand = BSShaderManager::bDisplayLODLand != 0;
+        s_kEngine.bWindows = BSShaderManager::bDynamicWindowReflections != 0;
+    };
+    pPage->OnSelfCheckEnd = [] {
+        BSShaderManager::fSpecularLODStartFade = s_kEngine.fSpecular;
+        RA::fCurGamma = s_kEngine.fGamma;
+        BSShaderManager::bDisplayLODLand = s_kEngine.bLODLand;
+        BSShaderManager::bDynamicWindowReflections = s_kEngine.bWindows;
+    };
+    return pPage;
 }
 
-bool VideoMenu::DoPortClick(SInt32 aiID)
+// What the retail Return handed to the engine besides the rows, then back to the options.
+void VideoMenu::ReturnModern()
 {
-    SInt32 iRow = (aiID - kiPortFirstID) / 3;
-    if (aiID < kiPortFirstID || iRow >= ROW_COUNT)
-        return false;
-    bool bUp = (aiID - kiPortFirstID) % 3 != 0;   // the right arrow, or the rect (A on the pad)
-    switch (iRow)
+    BSShaderManager::uiObjectTypeShadowMask = (Renderer::QDoActorShadows() ? 8 : 0) | (Renderer::QDoStaticAndArchShadows() ? 2 : 0);
+    Renderer::bDrawShadows.uValue.b = BSShaderManager::uiObjectTypeShadowMask != 0;
+    if (InterfaceManager::Instance(false, false)->GetEnterStack(0) != 0x414)
+        pPlayer->UpdateCamera(1);
+    Renderer::bApplyDisplay = true;   // saves the ini when anything changed
+    Close();
+    OptionsMenu::Show();
+}
+
+// The menu read from the page's XML: the page owns its tiles; this menu keeps the retail state Close reads.
+bool VideoMenu::CreateModern(SettingsPage* apPage, float afDepth)
+{
+    pPage = apPage;
+    Tile* pTile = pMenu;
+    if (pTile->GetFloat(Tile::eStackingType) == 6006.0f || pTile->GetFloat(Tile::eStackingType) == 102.0f)
+        pTile->Set(Tile::eDepth, afDepth);
+    bValidate = 1;
+    if (!Renderer::bDrawShadows.uValue.b)
     {
-    case ROW_WINDOW:
-        s_iWindowMode = !s_iWindowMode;   // the row is not on the Switch list
-        break;
-    case ROW_VSYNC:
-        // Live: the swapchain is recreated at the next Present.
-        Renderer::iPresentInterval.uValue.u = Renderer::iPresentInterval.uValue.u ? 0 : 1;
-        rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
-        break;
-    case ROW_SHOW_FPS:
-        bShowFPS.uValue.b = !bShowFPS.uValue.b;
-        break;
-    case ROW_FPS:
-        iMaxFPS.uValue.u = STEP(kauiFpsSteps, iMaxFPS.uValue.u, bUp);
-        break;
-    case ROW_SCALE:
+        Renderer::bDoStaticAndArchShadows.uValue.b = 0;
+        Renderer::bDoActorShadows.uValue.b = 0;
+    }
+    Main::SnapshotVideoSettings();
+    // The adapter's modes, as the retail list.
+    UInt32 uiModes = g_pkD3D9->GetAdapterModeCount(Renderer::iAdapter.uValue.u, D3DFMT_X8R8G8B8);
+    for (UInt32 i = 0; i < uiModes; i++)
     {
-        // Live from the next frame; adaptive resolution stays at or below it.
-        SInt32 iOld = FpsUnlock::ClampSceneScale(iSceneScale.uValue.i);
-        iSceneScale.uValue.i = (SInt32)STEP(kauiScaleSteps, (UInt32)iOld, bUp);
-        if (iSceneScale.uValue.i != iOld)
-            FpsUnlock::FreeSceneTarget(iOld);
-        break;
+        D3DDISPLAYMODE kMode;
+        g_pkD3D9->EnumAdapterModes(Renderer::iAdapter.uValue.u, D3DFMT_X8R8G8B8, i, &kMode);
+        VideoRes kRes;
+        kRes.uiWidth = kMode.Width;
+        kRes.uiHeight = kMode.Height;
+        if (!xResolutions.FindPos(kRes) && kRes.uiHeight * kRes.uiWidth >= 0x4B000)
+            xResolutions.AddHead(kRes);
     }
-    case ROW_ADAPTIVE:
-        bAdaptiveResolution.uValue.b = !bAdaptiveResolution.uValue.b;
-        break;
-    case ROW_FOV:
-        SceneGraph::fDefaultFOV.uValue.f = (float)STEP(kauiFovSteps, (UInt32)(SceneGraph::fDefaultFOV.uValue.f + 0.5f), bUp);
-        break;
-    case ROW_ANISO:
-        iMaxAnisotropy.uValue.i = (SInt32)STEP(kauiAnisoSteps, iMaxAnisotropy.uValue.i > 1 ? iMaxAnisotropy.uValue.i : 0, bUp);
-        rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
-        break;
-    case ROW_LODRANGE:
-        // Trees reach 3/5 of the grid, the retail 25/15 ratio.
-        uGridDistantCount.uValue.u = STEP(kauiLODSteps, uGridDistantCount.uValue.u, bUp);
-        uGridDistantTreeRange.uValue.u = uGridDistantCount.uValue.u * 3 / 5;
-        break;
-    case ROW_GRASS:
-        iMinGrassSize.uValue.i = (SInt32)STEP(kauiGrassSteps, (UInt32)iMinGrassSize.uValue.i, !bUp);
-        break;
-    case ROW_SHADOWMAP:
-        Renderer::iShadowMapResolution.uValue.u = STEP(kauiShadowSteps, Renderer::iShadowMapResolution.uValue.u, bUp);
-        break;
-    case ROW_SSAO:
-        // Live from the next frame.
-        iSSAOStrength.uValue.i = (SInt32)STEP(kauiSSAOSteps, (UInt32)(iSSAOStrength.uValue.i > 0 ? iSSAOStrength.uValue.i : 0), bUp);
-        break;
-    case ROW_POSTAA:
-        iPostAA.uValue.i = (iPostAA.uValue.i + (bUp ? 1 : 2)) % 3;   // Off, FXAA, SMAA, round
-        break;
-    case ROW_TONEMAP:
-        iTonemap.uValue.i = (iTonemap.uValue.i + (bUp ? 1 : 2)) % 3;   // Original, ACES, AgX (HDR only)
-        break;
-    case ROW_GRADING:
-        bColorGrading.uValue.b = !bColorGrading.uValue.b;   // the sliders and LUT are in the F10 overlay
-        break;
-    case ROW_SHARPEN:
-        iSharpen.uValue.i = (SInt32)STEP(kauiSharpenSteps, (UInt32)(iSharpen.uValue.i > 0 ? iSharpen.uValue.i : 0), bUp);
-        break;
-    case ROW_SUNSHADOW:
-        // Live from the next frame: Off, Medium, High, Ultra, round. Off keeps the original actor and canopy shadows.
-        iSunShadowQuality.uValue.i = (iSunShadowQuality.uValue.i + (bUp ? 1 : 3)) % 4;
-        break;
-    case ROW_SUNDIST:
-        iSunShadowDistance.uValue.i = (SInt32)STEP(kauiSunDistSteps, (UInt32)(iSunShadowDistance.uValue.i > 0 ? iSunShadowDistance.uValue.i : 0), bUp);
-        break;
-    case ROW_SUNSOFT:
-        iSunShadowSoftness.uValue.i = (SInt32)STEP(kauiSunSoftSteps, (UInt32)(iSunShadowSoftness.uValue.i > 0 ? iSunShadowSoftness.uValue.i : 0), bUp);
-        break;
-    case ROW_SKYAMBIENT:
-        // Live from the next frame; Off is the weather's flat ambient exactly.
-        iSkyAmbientStrength.uValue.i = (SInt32)STEP(kauiSkyAmbientSteps, (UInt32)(iSkyAmbientStrength.uValue.i > 0 ? iSkyAmbientStrength.uValue.i : 0), bUp);
-        break;
-    case ROW_SKYBOUNCE:
-        iSkyAmbientBounce.uValue.i = (SInt32)STEP(kauiSkyBounceSteps, (UInt32)(iSkyAmbientBounce.uValue.i > 0 ? iSkyAmbientBounce.uValue.i : 0), bUp);
-        break;
-    case ROW_SKYCONTRAST:
-        // 0 keeps the flat ambient as the floor; more lets faces turned from the sky go darker.
-        iSkyAmbientContrast.uValue.i = (SInt32)STEP(kauiSkyBounceSteps, (UInt32)(iSkyAmbientContrast.uValue.i > 0 ? iSkyAmbientContrast.uValue.i : 0), bUp);
-        break;
-    case ROW_VOLUME:
-        // Live from the next frame: Off, Medium, High, Ultra, round. On replaces the height fog pass.
-        iVolumetricQuality.uValue.i = (iVolumetricQuality.uValue.i + (bUp ? 1 : 3)) % 4;
-        break;
-    case ROW_VOLDENSITY:
-        iVolumetricDensity.uValue.i = (SInt32)STEP(kauiVolDensitySteps, (UInt32)(iVolumetricDensity.uValue.i > 0 ? iVolumetricDensity.uValue.i : 0), bUp);
-        break;
-    case ROW_VOLSCATTER:
-        iVolumetricScattering.uValue.i = (SInt32)STEP(kauiVolScatterSteps, (UInt32)(iVolumetricScattering.uValue.i > 0 ? iVolumetricScattering.uValue.i : 0), bUp);
-        break;
-    case ROW_VOLANISO:
-        iVolumetricAnisotropy.uValue.i = (SInt32)STEP(kauiVolAnisoSteps, (UInt32)(iVolumetricAnisotropy.uValue.i > 0 ? iVolumetricAnisotropy.uValue.i : 0), bUp);
-        break;
-    case ROW_VOLLIGHTS:
-        iVolumetricLocalLights.uValue.i = (SInt32)STEP(kauiVolLightSteps, (UInt32)(iVolumetricLocalLights.uValue.i > 0 ? iVolumetricLocalLights.uValue.i : 0), bUp);
-        break;
-    case ROW_SUNSHAFTS:
-        // Live from the next frame; off while volumetric lighting runs.
-        iSunShafts.uValue.i = (SInt32)STEP(kauiSunShaftSteps, (UInt32)(iSunShafts.uValue.i > 0 ? iSunShafts.uValue.i : 0), bUp);
-        break;
-    case ROW_VOLDEBUG:
-        iVolumetricDebug.uValue.i = (iVolumetricDebug.uValue.i + (bUp ? 1 : 2)) % 3;   // Off, light alone, one slice
-        break;
-    case ROW_HEIGHTFOG:
-        // Live from the next frame.
-        iHeightFogDensity.uValue.i = (SInt32)STEP(kauiHeightFogSteps, (UInt32)(iHeightFogDensity.uValue.i > 0 ? iHeightFogDensity.uValue.i : 0), bUp);
-        break;
-    case ROW_SSAORADIUS:
-        iSSAORadius.uValue.i = (SInt32)STEP(kauiSSAORadiusSteps, (UInt32)(iSSAORadius.uValue.i > 0 ? iSSAORadius.uValue.i : 0), bUp);
-        break;
-    case ROW_UISCALE:
-    {
-        // Live: the canvas shrinks or grows at once; past the size the largest menus fit, the scale holds.
-        float fBefore = InterfaceManager::QUIScale();
-        UInt32 uiCur = (UInt32)(fBefore * 100.0f + 0.5f);
-        iUIScale.uValue.i = (SInt32)STEP(kauiUIScaleSteps, uiCur, bUp);
-        if (InterfaceManager::QUIScale() == fBefore)
-            iUIScale.uValue.i = (SInt32)uiCur;
-        if (InterfaceManager* pInterface = InterfaceManager::Instance(false, false))
-            pInterface->UpdateScreenShape(0, 0);
-        break;
-    }
-    default:
-        return false;
-    }
-    SetPortRowText();
+    GatherDisplayChoices(xResolutions);
+    VideoMenu::bLODChangedStatus = 0;
+    bOriginalLODStatus = bDisplayLODLandINI.uValue.b;
+    VideoMenu::ucMessageFlags = 0;
+    pPage->Attach(this, pMenu);
+    PrepForVisibility(0);
     return true;
 }
+
+bool VideoMenu::DoKey(SInt32 aiKey)
+{
+    return pPage && pPage->Key(aiKey);
+}
+
+bool VideoMenu::DoGamepad(Interface::enumGamepadButtons aiButton, float afValue)
+{
+    return pPage && pPage->Gamepad(aiButton);
+}
+
+void VideoMenu::HarnessCommand(const char* apCommand)
+{
+    Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eVideoMenu);
+    VideoMenu* pMenu = pTile ? dynamic_cast<VideoMenu*>(pTile->GetMenu()) : 0;
+    if (pMenu && pMenu->pPage)
+        pMenu->pPage->Harness(apCommand);
+}
+
 #endif
 
 // Name & args src: OR PDB.
@@ -1568,8 +1750,11 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
 #else
 #ifdef VIBLIVION
-    if (aiID > NUM_TILES && DoPortClick(aiID))
+    if (pPage)
+    {
+        pPage->Click(aiID);   // Return closes the menu from inside: nothing after this
         return;
+    }
 #endif
     bool on;
     switch (aiID)
@@ -1579,7 +1764,6 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         UInt32* size = &xResolutions.Get(pCurrentRes).uiWidth;
 #ifdef VIBLIVION
         // Applied live after this frame (Renderer::ApplyDisplaySettings): no restart message.
-        Renderer::bFullScreen.uValue.b = s_iWindowMode != 0;
         Renderer::bApplyDisplay = true;
 #else
         if (size[0] != Renderer::iScreenWidth || size[1] != Renderer::iScreenHeight)
@@ -1983,7 +2167,6 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         iMinGrassSize.uValue.i = 80;
         Renderer::iShadowMapResolution.uValue.u = 1024;
 #endif
-        SetPortRowText();
 #else
         kRes.uiWidth = 640;
         kRes.uiHeight = 480;
@@ -2181,20 +2364,38 @@ bool VideoMenu::Create()
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
     float fDepth = Tile::GetMaximumDepth();
 #ifdef VIBLIVION
-    // Port rows; a menu of another shape (a mod's) loads as it is, without them.
-    Tile* pTile = ReadWithPortRows(pManager->GetMenusRoot());
+    // The port's menu in place of the retail file; a menu of another shape (a mod's) loads as it is.
+    SettingsPage* pPage = IsRetailFile() ? NewPage() : 0;
+    Tile* pTile = pPage ? pManager->GetMenusRoot()->ReadXMLText("Data\\Menus\\Options\\video_menu_port.xml", pPage->XML().c_str()) : 0;
     if (!pTile)
+    {
+        delete pPage;
+        pPage = 0;
         pTile = pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\video_menu.xml");
+    }
+    if (!pTile)
+        return false;
 #else
     Tile* pTile = pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\video_menu.xml");
 #endif
     Menu* pBase = pTile->GetMenu();
+#ifdef VIBLIVION
+    if (pPage && (!pBase || pBase->GetClass() != 0x3FA))
+    {
+        delete pPage;
+        pPage = 0;
+    }
+#endif
     if (!pBase)
         return false;
     if (pBase->GetClass() == 0x3FA)
     {
         pBase->SetMenuTile(dynamic_cast<TileMenu*>(pTile));
         VideoMenu* pMenu = dynamic_cast<VideoMenu*>(pBase);
+#ifdef VIBLIVION
+        if (pPage)
+            return pMenu->CreateModern(pPage, fDepth);
+#endif
         if (!pMenu->IsWellFormedMenu())
         {
             Warning("Video Menu Creation Failed... Are your menu and art resources up to date?");
@@ -2240,8 +2441,6 @@ bool VideoMenu::Create()
             pMenu->eCurrentAntiAliasingLevel = (_D3DMULTISAMPLE_TYPE)0;
         pMenu->SetAntiAliasingText();
 #ifdef VIBLIVION
-        s_iWindowMode = Renderer::QFullScreen() ? 1 : 0;
-        pMenu->SetPortRowText();
         Main::SnapshotVideoSettings();
 #endif
 #ifndef XENON // Xenon has a fixed output mode: no adapter mode list

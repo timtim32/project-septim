@@ -84,7 +84,8 @@ SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false)
 // Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
 SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
-// Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, WindowMode <0|1>, LogDisplay, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
+// Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, VideoMenu <command>, WindowMode <0|1>,
+// LogDisplay, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
 // LogPlayerStats, TestCondition <func>, DumpObseCommands <path>.
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
@@ -1265,6 +1266,8 @@ void FpsUnlock::HarnessTick()
                     }
                     else if (!_strnicmp(acCmd, "ScrollVideoMenu ", 16))
                         VideoMenu::HarnessScroll(atoi(acCmd + 16));
+                    else if (!_strnicmp(acCmd, "VideoMenu ", 10))
+                        VideoMenu::HarnessCommand(acCmd + 10);
                     else if (!_strnicmp(acCmd, "WindowMode ", 11))
                         Renderer::HarnessWindowMode(atoi(acCmd + 11) != 0);
                     else if (!_stricmp(acCmd, "LogDisplay"))
