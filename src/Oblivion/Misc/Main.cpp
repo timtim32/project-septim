@@ -2583,6 +2583,45 @@ static void AddCheatButtons(const char* apSection, const CheatLine* apLines, siz
         overlay::AddButton(apSection, apLines[i].pName, CheatRunLine, (void*)&apLines[i], !apLines[i].bNewRow);
 }
 
+// "Mark spot" (Cheats/Teleport): appends the player's spot to Viblivion-marks.txt in the game folder and to the RHI
+// log, one line per mark, for the bench harness (toolchain/tools/bench/bench.py --mark NAME places the player there):
+//   NAME | interior CELL or world WORLDSPACE | x y z | heading pitch (degrees; pitch positive looks down) | game hour
+//   | mode
+// NAME is the cell or worldspace with the time of day the mark was taken; rename it in the file. Mode 2: the free
+// camera (tfc) is on and the spot is the camera's (the harness puts it back with a FlyCam line); 1: the player with
+// collision off (tcl); 0: the player (feet; first person, the camera follows it).
+static void CheatMarkSpot(void*)
+{
+    if (!CheatsInWorld())
+        return;
+    TESObjectCELL* pCell = pPlayer->GetParentCell();
+    TESWorldSpace* pWorld = pCell->GetWorldSpace();
+    const char* pPlace = pWorld ? pWorld->GetFormEditorID() : pCell->GetFormEditorID();
+    if (!pPlace || !pPlace[0])
+        pPlace = "unknown";
+    bool bCam = pPlayer->IsFlyCam();
+    NiPoint3 kPos = bCam ? pPlayer->GetFlyCamPos() : pPlayer->GetLocationOnReference();
+    const NiPoint3& kAngle = pPlayer->GetAngleOnReference();
+    float fHeading = fmodf((bCam ? pPlayer->GetFlyCamHeading() : kAngle.z) * 57.29578f + 360.0f * 8.0f, 360.0f);
+    float fPitch = (bCam ? pPlayer->GetFlyCamPitch() : kAngle.x) * 57.29578f;
+    int iMode = bCam ? 2 : TES::QCollisionDisableFlag() ? 1 : 0;
+    Sky* pSky = Sky::GetInstance();
+    float fHour = pSky ? pSky->GetCurrentGameHour() : 12.0f;
+    time_t t = time(nullptr);
+    struct tm kTm = *localtime(&t);
+    char acLine[320];
+    _snprintf(acLine, sizeof(acLine) - 1, "%s-%02d%02d%02d | %s %s | %.0f %.0f %.0f | %.1f %.1f | %.2f | %d", pPlace,
+        kTm.tm_hour, kTm.tm_min, kTm.tm_sec, pWorld ? "world" : "interior", pPlace, kPos.x, kPos.y, kPos.z, fHeading,
+        fPitch, fHour, iMode);
+    acLine[sizeof(acLine) - 1] = 0;
+    if (FILE* pFile = fopen("Viblivion-marks.txt", "a"))
+    {
+        fprintf(pFile, "%s\n", acLine);
+        fclose(pFile);
+    }
+    rhi::Log("Mark spot: %s", acLine);
+}
+
 // The overlay's tab order and the Cheats tab, once; then the buttons clicked since the last frame.
 static void DebugOverlayTick()
 {
@@ -2595,6 +2634,7 @@ static void DebugOverlayTick()
             overlay::AddTab(pTab);
         for (const TeleportPreset& p : kaTeleports)
             overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
+        overlay::AddButton("Cheats/Teleport", "Mark spot", CheatMarkSpot, nullptr, false);
         AddCheatButtons("Cheats/Time", kaTimeCheats, sizeof(kaTimeCheats) / sizeof(kaTimeCheats[0]));
         AddCheatButtons("Cheats/Weather", kaWeatherCheats, sizeof(kaWeatherCheats) / sizeof(kaWeatherCheats[0]));
         AddCheatToggles("Cheats/Player and camera", kaPlayerCheats, sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));
