@@ -555,8 +555,8 @@ struct ReflectionParams
 enum ReplacementClass
 {
     kReplaceSLS = 1,  // ShadowLightShader exterior first pass (SLS2xxx: ambient, sun, texture)
-    kReplaceLand = 2, // terrain: land.p first pass and texture layers, landlighting.p additive passes
-    kReplaceWater = 3, // water surface: water.p with the wave normal map (WATER000, WATER001, WATER007)
+    kReplaceLand = 2,  // terrain: land.p first pass and texture layers, landlighting.p additive passes
+    kReplaceWater = 3,  // water surface: water.p with the wave normal map (WATER000, WATER001, WATER007)
     kReplaceClassCount = 3,
 };
 // Replacement shaders for the debug overlay: how many are registered and built, and the comparison counters
@@ -641,17 +641,17 @@ struct DebugViewParams
 // glint and a shore foam line. Sent once per world frame; the wind comes from the current water type.
 struct WaterParams
 {
-    int iStyle;               // 0 the original, 1 multi-scale, 2 hex tiling
-    float fWindVelocity;      // the water type's wind velocity (WATR, as the FFT spectrum takes it)
-    float fWindDirection;     // the water type's wind direction, degrees
+    int iStyle;  // 0 the original, 1 multi-scale, 2 hex tiling
+    float fWindVelocity;  // the water type's wind velocity (WATR, as the FFT spectrum takes it)
+    float fWindDirection;  // the water type's wind direction, degrees
     // The depth map's value at the waterline: the terrain writes (water height + 50 - terrain height) / uDepthRange
     // (TESWater.cpp, fWaterDepth), so 50 / uDepthRange.
     float fDepthWaterline;
-    float afTune[12];         // style tuning (VkWater.cpp, WaterBlock)
-    int iFoamStyle;           // 0 off, 1 soft line, 2 edge, 3 lace, 4 lapping (styles 1 and 2 only)
-    float fTime;              // seconds, wrapping, for the foam's motion
-    float afFoamTune[12];     // foam tuning (VkWater.cpp, WaterBlock)
-    float fObjectFoam;        // foam width around objects (world units along the view ray); 0 none
+    float afTune[12];  // style tuning (VkWater.cpp, WaterBlock)
+    int iFoamStyle;  // 0 off, 1 soft line, 2 edge, 3 lace, 4 lapping (styles 1 and 2 only)
+    float fTime;  // seconds, wrapping, for the foam's motion
+    float afFoamTune[12];  // foam tuning (VkWater.cpp, WaterBlock)
+    float fObjectFoam;  // foam width around objects (world units along the view ray); 0 none
 };
 
 // Receivers (the replacement SLS and terrain first-pass shaders) take the world normal from the depth: the view-space

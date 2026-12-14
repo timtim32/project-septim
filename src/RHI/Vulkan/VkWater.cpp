@@ -21,11 +21,11 @@ namespace
 // Mirrors kWaterBlockPS in VkReplacement.cpp (std140).
 struct WaterBlock
 {
-    float afStyle[4];     // style, wind velocity, wind direction (radians), the depth map's waterline
-    float afTune[3][4];   // WaterParams::afTune
-    float afFoam[4];      // foam style, time (seconds)
+    float afStyle[4];  // style, wind velocity, wind direction (radians), the depth map's waterline
+    float afTune[3][4];  // WaterParams::afTune
+    float afFoam[4];  // foam style, time (seconds)
     float afFoamTune[3][4];  // WaterParams::afFoamTune
-    float afObj[4];       // object foam: P22, P32, far, 1 when the depth chain is bound this frame (else 0)
+    float afObj[4];  // object foam: P22, P32, far, 1 when the depth chain is bound this frame (else 0)
 };
 
 }  // namespace

@@ -20,7 +20,15 @@ namespace
 {
 struct Row
 {
-    enum Kind { INT, BOOL, TEXT, CHOICE, BUTTON, TOGGLE } eKind;
+    enum Kind
+    {
+        INT,
+        BOOL,
+        TEXT,
+        CHOICE,
+        BUTTON,
+        TOGGLE
+    } eKind;
     const char* pLabel;
     int* pInt;
     bool* pBool;
@@ -238,33 +246,27 @@ void BuildRows(Section& s)
         ImGui::PushID(iRow++);
         switch (r.eKind)
         {
-        case Row::INT:
-            ImGui::SliderInt(r.pLabel, r.pInt, r.iMin, r.iMax, r.pFormat, ImGuiSliderFlags_AlwaysClamp);
-            break;
-        case Row::BOOL:
-            ImGui::Checkbox(r.pLabel, r.pBool);
-            break;
-        case Row::TEXT:
-            ImGui::TextUnformatted(r.pfnText ? r.pfnText() : "");
-            break;
-        case Row::CHOICE:
-            ImGui::Combo(r.pLabel, r.pInt, r.ppNames, r.iMax);
-            break;
-        case Row::BUTTON:
-            if (r.bSameLine && iRow > 1)
-                ImGui::SameLine();
-            if (ImGui::Button(r.pLabel))
-                s_kPending.push_back(Action{r.pfnAction, r.pContext});
-            break;
-        case Row::TOGGLE:
-        {
-            if (r.bSameLine && iRow > 1)
-                ImGui::SameLine();
-            bool bOn = r.pfnState && r.pfnState(r.pContext);
-            if (ImGui::Checkbox(r.pLabel, &bOn))
-                s_kPending.push_back(Action{r.pfnAction, r.pContext});
-            break;
-        }
+            case Row::INT:
+                ImGui::SliderInt(r.pLabel, r.pInt, r.iMin, r.iMax, r.pFormat, ImGuiSliderFlags_AlwaysClamp);
+                break;
+            case Row::BOOL: ImGui::Checkbox(r.pLabel, r.pBool); break;
+            case Row::TEXT: ImGui::TextUnformatted(r.pfnText ? r.pfnText() : ""); break;
+            case Row::CHOICE: ImGui::Combo(r.pLabel, r.pInt, r.ppNames, r.iMax); break;
+            case Row::BUTTON:
+                if (r.bSameLine && iRow > 1)
+                    ImGui::SameLine();
+                if (ImGui::Button(r.pLabel))
+                    s_kPending.push_back(Action{r.pfnAction, r.pContext});
+                break;
+            case Row::TOGGLE:
+            {
+                if (r.bSameLine && iRow > 1)
+                    ImGui::SameLine();
+                bool bOn = r.pfnState && r.pfnState(r.pContext);
+                if (ImGui::Checkbox(r.pLabel, &bOn))
+                    s_kPending.push_back(Action{r.pfnAction, r.pContext});
+                break;
+            }
         }
         ImGui::PopID();
     }
@@ -314,11 +316,12 @@ void BuildPanel()
     ImGui::SetNextWindowPos(ImVec2(fMargin, fMargin), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), kMax);
     if (ImGui::Begin("viblivion debug  (F10 / Cmd+D)", nullptr,
-            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar |
+                         ImGuiWindowFlags_NoScrollWithMouse))
     {
         ImVec2 kPos = ImGui::GetWindowPos(), kSize = ImGui::GetWindowSize();
         ImVec2 kClamped(fmaxf(fMargin, fminf(kPos.x, io.DisplaySize.x - fMargin - kSize.x)),
-            fmaxf(fMargin, fminf(kPos.y, io.DisplaySize.y - fMargin - kSize.y)));
+                        fmaxf(fMargin, fminf(kPos.y, io.DisplaySize.y - fMargin - kSize.y)));
         if (kClamped.x != kPos.x || kClamped.y != kPos.y)
             ImGui::SetWindowPos(kClamped);
         ImGui::Text("%.1f fps  (%.2f ms)", io.Framerate, io.Framerate > 0.0f ? 1000.0f / io.Framerate : 0.0f);
@@ -521,16 +524,17 @@ void AddText(const char* apSection, const char* (*apfnText)())
 void AddButton(const char* apSection, const char* apLabel, void (*apfnAction)(void*), void* apContext, bool abSameLine)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    Row r = {Row::BUTTON, apLabel, nullptr, nullptr, 0, 0, nullptr, nullptr, nullptr, apfnAction, apContext, abSameLine};
+    Row r = {Row::BUTTON, apLabel, nullptr, nullptr,    0,         0,
+             nullptr,     nullptr, nullptr, apfnAction, apContext, abSameLine};
     FindSection(apSection).kRows.push_back(r);
 }
 
 void AddToggle(const char* apSection, const char* apLabel, bool (*apfnState)(void*), void (*apfnAction)(void*),
-    void* apContext, bool abSameLine)
+               void* apContext, bool abSameLine)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    Row r = {Row::TOGGLE, apLabel, nullptr, nullptr, 0, 0, nullptr, nullptr, nullptr, apfnAction, apContext, abSameLine,
-        apfnState};
+    Row r = {Row::TOGGLE, apLabel, nullptr,    nullptr,   0,          0,        nullptr,
+             nullptr,     nullptr, apfnAction, apContext, abSameLine, apfnState};
     FindSection(apSection).kRows.push_back(r);
 }
 

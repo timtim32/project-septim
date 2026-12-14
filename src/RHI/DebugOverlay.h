@@ -31,11 +31,11 @@ void AddChoice(const char* apSection, const char* apLabel, int* apValue, const c
 void AddText(const char* apSection, const char* (*apfnText)());
 // A button; a click queues apfnAction(apContext) for RunActions. abSameLine puts it right of the row before.
 void AddButton(const char* apSection, const char* apLabel, void (*apfnAction)(void*), void* apContext,
-    bool abSameLine = false);
+               bool abSameLine = false);
 // A checkbox that shows apfnState(apContext) every frame; a click queues apfnAction(apContext) for RunActions, which
 // flips the state (the box follows once the state has changed).
 void AddToggle(const char* apSection, const char* apLabel, bool (*apfnState)(void*), void (*apfnAction)(void*),
-    void* apContext, bool abSameLine = false);
+               void* apContext, bool abSameLine = false);
 // Declares a tab's place: declared tabs come first, in the order declared, then the others in the order first used.
 void AddTab(const char* apName);
 // Runs the actions of the buttons clicked since the last call, in click order. Call on the main thread at a safe
