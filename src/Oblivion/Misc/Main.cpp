@@ -5004,9 +5004,6 @@ namespace
 const int kPshBudget[4] = {0, 2, 4, 6};
 const int kPshFaceSize[4] = {0, 256, 512, 512};
 const float kPshNear = 8.0f;
-// The player's own torch: the body casts (its shadow follows the torch), but nothing within this distance of the flame
-// along a face's axis, so the hand and the torch's handle do not black out the light below it.
-const float kPshTorchNear = 32.0f;
 const float kPshFadeSec = 0.3f;
 const float kPshHysteresis = 1.25f;
 const UInt32 kPshEvery = 8;   // static lights are redrawn every 8 frames (staggered by row) for doors and other movers
@@ -5378,9 +5375,12 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         bool bFirstCulled = pFirstPerson ? pFirstPerson->GetAppCulled() : true;
         if (pFirstPerson)
             pFirstPerson->SetAppCulled(true);
-        // The third person body casts only in third person (as the actor shadows), also from its own torch (with a
-        // farther near plane there, kPshTorchNear).
+        // The third person body casts only in third person (as the actor shadows), also from its own torch: the torch
+        // item itself (under the torch bone, around the flame) is hidden in those faces, so it does not black them out.
         NiAVObject* pBody = pPlayer ? pPlayer->Get3D(false) : 0;
+        BipedAnim* pBodyBiped = pPlayer ? pPlayer->GetBiped(false) : 0;
+        NiNode* pTorchBone = pBodyBiped ? pBodyBiped->GetParentBone(BIPED_BONE_TORCH) : 0;
+        bool bTorchCulled = pTorchBone ? pTorchBone->GetAppCulled() : true;
         bool bBodyCulled = pBody ? pBody->GetAppCulled() : true;
         bool bBodyHidden = pPlayer && !(pPlayer->Is3rdPerson() || GetVanityMode());
         NiAVObject* pLandLOD = Main::pLandLOD;
@@ -5418,6 +5418,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             bool bOwnTorch = PshIsPlayerLight(pNi);
             if (pBody)
                 pBody->SetAppCulled(bBodyCulled || bBodyHidden);
+            if (pTorchBone)
+                pTorchBone->SetAppCulled(bTorchCulled || bOwnTorch);
             ((NiLight*)s_spPshDepthLight->GetLight())->SetSpecularColor(NiColor(fRadius, 0.0f, 0.0f));
             NiCamera* pCam = s_spPshCamera;
             NiFrustum kFrustum(false);
@@ -5425,8 +5427,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             kFrustum.m_fRight = fTan;
             kFrustum.m_fTop = fTan;
             kFrustum.m_fBottom = -fTan;
-            kFrustum.m_fNear = bOwnTorch ? kPshTorchNear : kPshNear;
-            kFrustum.m_fFar = fRadius > kFrustum.m_fNear + 16.0f ? fRadius : kFrustum.m_fNear + 16.0f;
+            kFrustum.m_fNear = kPshNear;
+            kFrustum.m_fFar = fRadius;
             k.uiCasters = 0;
             for (int f = 0; f < 6; f++)
             {
@@ -5472,6 +5474,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             pLandLOD->SetAppCulled(bLandLODCulled);
         if (pBody)
             pBody->SetAppCulled(bBodyCulled);
+        if (pTorchBone)
+            pTorchBone->SetAppCulled(bTorchCulled);
         if (pFirstPerson)
             pFirstPerson->SetAppCulled(bFirstCulled);
         if (pGrass)
