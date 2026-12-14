@@ -233,6 +233,9 @@ SettingT<INISettingCollection> bUseQuadratic("bUseQuadratic:bLightAttenuation", 
 // DEST PC1.2.1 0x00A1B450 XB1.2.1 0x82A19098 PC1.2 0x00A1B170 PC1.1 0x009F1AB0 PC1.0 0x009E0430 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B08150 XB1.2.1 ? PC1.2 0x00B08150 PC1.1 0x00AF2494 PC1.0 0x00ADA754 XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> fFlickerMovement("fFlickerMovement:bLightAttenuation", 8.0f);
+#ifdef VIBLIVION
+bool PointShadowsEnabled();   // Main.cpp
+#endif
 // INIT PC1.2.1 0x009E23B0 XB1.2.1 0x829E3F18 PC1.2 0x009E20D0 PC1.1 0x009AAED0 PC1.0 0x009A1030 XB1.0 ?.
 // DEST PC1.2.1 0x00A1B480 XB1.2.1 0x82A190A8 PC1.2 0x00A1B1A0 PC1.1 0x009F1AC0 PC1.0 0x009E0440 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B08158 XB1.2.1 ? PC1.2 0x00B08158 PC1.1 0x00AF2518 PC1.0 0x00ADA7D8 XB1.0 ?. Name src: OR PDB
@@ -697,6 +700,13 @@ bool TESObjectLIGH::Update(NiPointer<NiPointLight> spLight, float* wantDimmer, E
             fZ = fZ0;
         else
             fZ = 0.0f;
+#ifdef VIBLIVION
+        // The point-light shadows: a flame that wanders up to fFlickerMovement units makes every shadow it casts
+        // dance (and redraws its six faces every frame), so it stays put while they are on; the brightness below
+        // still flickers. Off, the original movement.
+        if (PointShadowsEnabled())
+            fZ = 0.0f;
+#endif
         ppointLight->SetTranslate(NiPoint3(fS0 * fZ, fS1 * fZ, fZ * fS2));
         ppointLight->Update(0.0f, true);
         float fQ0 = sinf((float)(d2 * 3.0f));

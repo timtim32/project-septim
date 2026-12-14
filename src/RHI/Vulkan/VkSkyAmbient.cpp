@@ -154,7 +154,7 @@ bool VulkanDevice::ActivateRecvTag()
 
 bool VulkanDevice::RecvTagInPass() const
 {
-    if (m_uiRecvTagPresent != m_uiPresents || !m_kRecvTag.image || !m_apRT[0] || m_apRT[0]->m_pStorage != m_pRecvTagTarget)
+    if (PointShadowFaceActive() || m_uiRecvTagPresent != m_uiPresents || !m_kRecvTag.image || !m_apRT[0] || m_apRT[0]->m_pStorage != m_pRecvTagTarget)
         return false;
     for (uint32_t i = 1; i < kMaxRenderTargets; i++)
         if (m_apRT[i])

@@ -1240,6 +1240,14 @@ void FpsUnlock::HarnessTick()
                         pPlayer->SetHeading((float)atof(acCmd + 8) * 0.017453292f);
                         HarnessLogPos();
                     }
+                    else if (!_strnicmp(acCmd, "FlyCam ", 7) && pPlayer)
+                    {
+                        // FlyCam x y z heading pitch (degrees): the free camera (tfc) at that spot, as F10 Cheats >
+                        // Teleport > Mark spot records it with tfc on.
+                        float fX = 0.0f, fY = 0.0f, fZ = 0.0f, fHeading = 0.0f, fPitch = 0.0f;
+                        sscanf(acCmd + 7, "%f %f %f %f %f", &fX, &fY, &fZ, &fHeading, &fPitch);
+                        pPlayer->SetFlyCam(NiPoint3(fX, fY, fZ), fHeading * 0.017453292f, fPitch * 0.017453292f);
+                    }
                     else if (!_strnicmp(acCmd, "Face ", 5) && pPlayer)
                     {
                         float fX = 0.0f, fY = 0.0f;

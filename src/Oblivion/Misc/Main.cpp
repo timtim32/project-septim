@@ -2583,6 +2583,45 @@ static void AddCheatButtons(const char* apSection, const CheatLine* apLines, siz
         overlay::AddButton(apSection, apLines[i].pName, CheatRunLine, (void*)&apLines[i], !apLines[i].bNewRow);
 }
 
+// "Mark spot" (Cheats/Teleport): appends the player's spot to Viblivion-marks.txt in the game folder and to the RHI
+// log, one line per mark, for the bench harness (toolchain/tools/bench/bench.py --mark NAME places the player there):
+//   NAME | interior CELL or world WORLDSPACE | x y z | heading pitch (degrees; pitch positive looks down) | game hour
+//   | mode
+// NAME is the cell or worldspace with the time of day the mark was taken; rename it in the file. Mode 2: the free
+// camera (tfc) is on and the spot is the camera's (the harness puts it back with a FlyCam line); 1: the player with
+// collision off (tcl); 0: the player (feet; first person, the camera follows it).
+static void CheatMarkSpot(void*)
+{
+    if (!CheatsInWorld())
+        return;
+    TESObjectCELL* pCell = pPlayer->GetParentCell();
+    TESWorldSpace* pWorld = pCell->GetWorldSpace();
+    const char* pPlace = pWorld ? pWorld->GetFormEditorID() : pCell->GetFormEditorID();
+    if (!pPlace || !pPlace[0])
+        pPlace = "unknown";
+    bool bCam = pPlayer->IsFlyCam();
+    NiPoint3 kPos = bCam ? pPlayer->GetFlyCamPos() : pPlayer->GetLocationOnReference();
+    const NiPoint3& kAngle = pPlayer->GetAngleOnReference();
+    float fHeading = fmodf((bCam ? pPlayer->GetFlyCamHeading() : kAngle.z) * 57.29578f + 360.0f * 8.0f, 360.0f);
+    float fPitch = (bCam ? pPlayer->GetFlyCamPitch() : kAngle.x) * 57.29578f;
+    int iMode = bCam ? 2 : TES::QCollisionDisableFlag() ? 1 : 0;
+    Sky* pSky = Sky::GetInstance();
+    float fHour = pSky ? pSky->GetCurrentGameHour() : 12.0f;
+    time_t t = time(nullptr);
+    struct tm kTm = *localtime(&t);
+    char acLine[320];
+    _snprintf(acLine, sizeof(acLine) - 1, "%s-%02d%02d%02d | %s %s | %.0f %.0f %.0f | %.1f %.1f | %.2f | %d", pPlace,
+        kTm.tm_hour, kTm.tm_min, kTm.tm_sec, pWorld ? "world" : "interior", pPlace, kPos.x, kPos.y, kPos.z, fHeading,
+        fPitch, fHour, iMode);
+    acLine[sizeof(acLine) - 1] = 0;
+    if (FILE* pFile = fopen("Viblivion-marks.txt", "a"))
+    {
+        fprintf(pFile, "%s\n", acLine);
+        fclose(pFile);
+    }
+    rhi::Log("Mark spot: %s", acLine);
+}
+
 // The overlay's tab order and the Cheats tab, once; then the buttons clicked since the last frame.
 static void DebugOverlayTick()
 {
@@ -2595,6 +2634,7 @@ static void DebugOverlayTick()
             overlay::AddTab(pTab);
         for (const TeleportPreset& p : kaTeleports)
             overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
+        overlay::AddButton("Cheats/Teleport", "Mark spot", CheatMarkSpot, nullptr, false);
         AddCheatButtons("Cheats/Time", kaTimeCheats, sizeof(kaTimeCheats) / sizeof(kaTimeCheats[0]));
         AddCheatButtons("Cheats/Weather", kaWeatherCheats, sizeof(kaWeatherCheats) / sizeof(kaWeatherCheats[0]));
         AddCheatToggles("Cheats/Player and camera", kaPlayerCheats, sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));
@@ -3389,6 +3429,9 @@ SettingT<INISettingCollection> iSSRDebug("iSSRDebug:Display", 0);         // 1 p
 SettingT<INISettingCollection> bReplaceSLS("bReplaceSLS:Display", true);           // SLS2xxx exterior first pass
 SettingT<INISettingCollection> bReplaceLand("bReplaceLand:Display", true);         // terrain (land.p, landlighting.p)
 SettingT<INISettingCollection> bReplaceWater("bReplaceWater:Display", true);       // water surface (water.p)
+SettingT<INISettingCollection> bReplaceParallax("bReplaceParallax:Display", true); // parallax walls (PAR2xxx)
+SettingT<INISettingCollection> bReplaceSkin("bReplaceSkin:Display", true);         // faces, hair, eyes (SKIN, HAIR)
+SettingT<INISettingCollection> bReplaceVegetation("bReplaceVegetation:Display", true);  // grass, distant LOD, trees
 // The water surface style (improve-water-shading): 0 the original, 1 multi-scale, 2 hex tiling. Drawn by the replaced
 // water shaders, so it needs bReplaceWater; with it off the water is the original whatever the style. The defaults of
 // the style and its tuning are the values approved in game (2026-12-14).
@@ -3423,6 +3466,13 @@ SettingT<INISettingCollection> iSunShadowQuality("iSunShadowQuality:Display", 0)
 SettingT<INISettingCollection> iSunShadowDistance("iSunShadowDistance:Display", 8000); // world units
 SettingT<INISettingCollection> iSunShadowSoftness("iSunShadowSoftness:Display", 100);  // percent of one texel's filter
 SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);          // 1 tint by cascade, 2 map 0
+// Point-light shadows: the nearest, brightest point lights render cube depth maps into one atlas the backend owns
+// (RenderPointShadows below, RHI/Vulkan/VkPointShadows.cpp), sampled by the replacement SLS and land shaders for that
+// light's term only; indoors and outdoors. In the debug overlay, the Video menu and Oblivion.ini.
+SettingT<INISettingCollection> iPointShadowQuality("iPointShadowQuality:Display", 0);   // 0 off, 1 medium, 2 high, 3 ultra
+SettingT<INISettingCollection> iPointShadowSoftness("iPointShadowSoftness:Display", 100); // percent
+SettingT<INISettingCollection> iLightDebugLog("iLightDebugLog:Display", 0);   // light diagnostics in the RHI log
+SettingT<INISettingCollection> iPointShadowDebug("iPointShadowDebug:Display", 0);       // 1 tint by atlas row
 // Sky ambient (RHI.h, SkyAmbientParams): ambient that depends on which way a surface faces, from the weather colours,
 // for the replacement lighting shaders. In the debug overlay and Oblivion.ini.
 SettingT<INISettingCollection> iSkyAmbientStrength("iSkyAmbientStrength:Display", 50); // percent; 0 the flat ambient
@@ -4355,7 +4405,7 @@ static void DrawDebugViews()
 #ifdef VIBLIVION
 static const char* ReplacementStatusText()
 {
-    static char s_ac[256];
+    static char s_ac[384];
     const rhi::ReplacementStatus& k = rhi::g_kReplacementStatus;
     int n = snprintf(s_ac, sizeof(s_ac), "%u registered, %u built, %u kept original", k.uiRegistered, k.uiBuilt,
                      k.uiFailed);
@@ -4366,9 +4416,12 @@ static const char* ReplacementStatusText()
     if (iReplaceCompare.uValue.i && k.uiPixels)
     {
         n = (int)strlen(s_ac);
-        snprintf(s_ac + n, sizeof(s_ac) - n, "\nshaded per screen pixel: SLS %.2f, terrain %.2f, water %.2f",
+        snprintf(s_ac + n, sizeof(s_ac) - n,
+                 "\nshaded per screen pixel: SLS %.2f, terrain %.2f, water %.2f\nparallax %.2f, skin and hair %.2f, "
+                 "vegetation %.2f",
                  k.afShaded[rhi::kReplaceSLS - 1], k.afShaded[rhi::kReplaceLand - 1],
-                 k.afShaded[rhi::kReplaceWater - 1]);
+                 k.afShaded[rhi::kReplaceWater - 1], k.afShaded[rhi::kReplaceParallax - 1],
+                 k.afShaded[rhi::kReplaceSkin - 1], k.afShaded[rhi::kReplaceVegetation - 1]);
     }
     return s_ac;
 }
@@ -4460,6 +4513,9 @@ static void SetReplacementShaders()
         overlay::AddBool(kSection, "SLS exterior lighting", &bReplaceSLS.uValue.b);
         overlay::AddBool(kSection, "Terrain", &bReplaceLand.uValue.b);
         overlay::AddBool(kSection, "Water", &bReplaceWater.uValue.b);
+        overlay::AddBool(kSection, "Parallax", &bReplaceParallax.uValue.b);
+        overlay::AddBool(kSection, "Skin and hair", &bReplaceSkin.uValue.b);
+        overlay::AddBool(kSection, "Vegetation", &bReplaceVegetation.uValue.b);
         overlay::AddChoice(kSection, "Comparison", &iReplaceCompare.uValue.i, kapCompare, 3);
         overlay::AddText(kSection, ReplacementStatusText);
     }
@@ -4467,7 +4523,10 @@ static void SetReplacementShaders()
         return;
     uint32_t uiMask = (bReplaceSLS.uValue.b ? 1u << (rhi::kReplaceSLS - 1) : 0) |
                       (bReplaceLand.uValue.b ? 1u << (rhi::kReplaceLand - 1) : 0) |
-                      (bReplaceWater.uValue.b ? 1u << (rhi::kReplaceWater - 1) : 0);
+                      (bReplaceWater.uValue.b ? 1u << (rhi::kReplaceWater - 1) : 0) |
+                      (bReplaceParallax.uValue.b ? 1u << (rhi::kReplaceParallax - 1) : 0) |
+                      (bReplaceSkin.uValue.b ? 1u << (rhi::kReplaceSkin - 1) : 0) |
+                      (bReplaceVegetation.uValue.b ? 1u << (rhi::kReplaceVegetation - 1) : 0);
     static uint32_t s_uiLogged = ~0u;
     static int s_iLoggedCompare = -1;
     if (uiMask != s_uiLogged || iReplaceCompare.uValue.i != s_iLoggedCompare)
@@ -4750,6 +4809,13 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
     bool bFade = BSFadeNode::bFadeEnabled;
     BSFadeNode::bFadeEnabled = false;
     BSFadeNode::pShadowViewCamera = apCamera;
+    // The shadow scene's OnVisible culls and reorders the lights against the culling camera: from a shadow camera
+    // that would leave the main pass with the wrong lights in view (lights going out as the camera turns). The
+    // water pass does the same.
+    ShadowSceneNode* pSunScene = BSShaderManager::GetShadowSceneNode(0);
+    UInt8 ucSunLightUpdate = pSunScene ? pSunScene->bDisableLightUpdate : 0;
+    if (pSunScene)
+        pSunScene->bDisableLightUpdate = 1;
     UInt16 usOldMode = (UInt16)BSShaderManager::usRenderMode;
     BSShaderManager::SetRenderMode(5);
     ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
@@ -4870,6 +4936,8 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
     BSShaderManager::SetRenderMode(usOldMode);
     BSFadeNode::bFadeEnabled = bFade;
     BSFadeNode::pShadowViewCamera = nullptr;
+    if (pSunScene)
+        pSunScene->bDisableLightUpdate = ucSunLightUpdate;
     if (pLandLOD)
         pLandLOD->SetAppCulled(bLandLODCulled);
     if (pBody)
@@ -4986,6 +5054,876 @@ static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera,
         return;
     s_bWasOn = k.iCascades > 0;
     rhi::g_pActiveDevice->SetSunShadows(k);
+}
+
+// ---- point-light shadows ------------------------------------------------------------------------------------------
+// The nearest, brightest point lights (the player's torch first) take the atlas rows the preset gives (2/4/6); each
+// row is a light's cube map, rendered by the engine (render mode 5, the sun cascades' depth passes) face by face into
+// the backend's atlas (BeginPointShadowFace). Places change with hysteresis and fade in and out over 0.6 s; outdoors a
+// light's shadow fades as the sun outshines it. SetLight1x2x tells the backend which row each light slot of a pass has.
+namespace
+{
+const int kPshBudget[4] = {0, 4, 8, 12};
+const int kPshFaceSize[4] = {0, 256, 512, 512};
+const float kPshNear = 8.0f;
+const float kPshFadeSec = 0.6f;
+const float kPshHysteresis = 1.5f;
+// A light whose range is out of view keeps half its rank: lights in view come first, but turning around does not
+// swap the set (popping shadows).
+const float kPshOutOfView = 0.5f;
+const UInt32 kPshEvery = 8;   // static lights are redrawn every 8 frames (staggered by row) for doors and other movers
+
+struct PointShadowPlace
+{
+    // Raw pointers, never held: a light is read only while it is in this frame's candidates (the scene's light list),
+    // so a place never keeps a removed light (and its geometry list) alive.
+    ShadowSceneLight* spLight = nullptr;   // null: the place is empty
+    ShadowSceneLight* spNext = nullptr;    // the newcomer that takes the place once the weight reaches 0
+    float fWeight = 0.0f;                  // fade in / out
+    bool bLeaving = false;
+    float fStrength = 0.0f;                // weight x outshine, this frame
+    bool bValid = false;                   // the faces hold this light's cube
+    double adPos[3] = {};                  // where the faces were drawn from
+    float fRadius = 0.0f;
+    float afView[6][16] = {};
+    float afProj[16] = {};
+    UInt32 uiCasters = 0;
+    float fMs = 0.0f;
+};
+PointShadowPlace s_akPshPlace[rhi::kMaxPointShadowLights];
+int s_iPshRows = 0, s_iPshFace = 0;        // the atlas the backend has (as last sent)
+int s_iPshActive = 0;                      // places with a light this frame (0: receivers off)
+bool s_bPshSlots = false;                  // SetLight1x2x reports slots (between the receivers' on and off)
+UInt32 s_uiPshFrame = 0, s_uiPshFaceDraws = 0;
+std::chrono::steady_clock::time_point s_tPshLast;
+bool s_bPshTimeValid = false;
+NiPointer<NiCamera> s_spPshCamera;
+NiPointer<ShadowSceneLight> s_spPshDepthLight;   // the depth passes' light (as the sun's: specular red = range)
+NiPointer<BSRenderedTexture> s_spPshDummy;       // a small target the engine binds while the backend draws faces
+char s_acPshStatus[640] = "off (quality 0)";
+
+const char* PointShadowStatus()
+{
+    return s_acPshStatus;
+}
+
+void PointShadowsRegister()
+{
+    static bool s_bRegistered;
+    if (s_bRegistered)
+        return;
+    s_bRegistered = true;
+    static const char kSection[] = "Lighting/Point-light shadows";
+    static const char* const kapQuality[] = {"Off", "Medium (4 lights, 256)", "High (8 lights, 512)",
+                                             "Ultra (12 lights, 512, PCSS)"};
+    overlay::AddChoice(kSection, "Quality", &iPointShadowQuality.uValue.i, kapQuality, 4);
+    overlay::AddInt(kSection, "Softness", &iPointShadowSoftness.uValue.i, 0, 400, "%d%%");
+    static const char* const kapDebug[] = {"Off", "Tint by light"};
+    overlay::AddChoice(kSection, "Debug view", &iPointShadowDebug.uValue.i, kapDebug, 2);
+    static const char* const kapLog[] = {"Off", "On"};
+    overlay::AddChoice(kSection, "Light log", &iLightDebugLog.uValue.i, kapLog, 2);
+    overlay::AddText(kSection, PointShadowStatus);
+}
+
+float PshLuminance(const NiColor& c)
+{
+    return c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+}
+
+float PshSmoothstep(float a, float b, float x)
+{
+    float t = (x - a) / (b - a);
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The player's torch: a light under the player's first or third person body.
+bool PshIsPlayerLight(NiLight* apLight)
+{
+    if (!pPlayer)
+        return false;
+    NiAVObject* p1 = pPlayer->Get3D(true);
+    NiAVObject* p3 = pPlayer->Get3D(false);
+    for (NiAVObject* p = apLight->GetParent(); p; p = p->GetParent())
+        if (p == p1 || p == p3)
+            return true;
+    return false;
+}
+
+// The fixture that holds a light (candles, a lantern, a sconce: the reference's root BSFadeNode above the light) when
+// it is small against the light's radius. Its faces hide it: its meshes sit around the flame (wax, glass, the flame
+// cards, which are alpha blended and cast in render mode 5), so they would shadow everything around the light.
+NiAVObject* PshFixture(NiLight* apLight, float afRadius)
+{
+    for (NiAVObject* p = apLight->GetParent(); p; p = p->GetParent())
+        if (p->IsKindOf(&BSFadeNode::ms_RTTI))
+        {
+            float fBound = p->GetWorldBound().GetRadius();
+            return fBound < 256.0f && fBound < afRadius * 0.5f ? p : nullptr;
+        }
+    return nullptr;
+}
+
+// The light's brightness for the selection and the outshine: diffuse x dimmer, gone while the engine fades it out.
+float PshBrightness(ShadowSceneLight* apLight, NiLight* apNi)
+{
+    float fTint = apLight->fShadowLODDimmer;
+    if (fTint > 1.0f)
+        return 0.0f;
+    return PshLuminance(apNi->GetDiffuseColor()) * apNi->GetDimmer() * fTint;
+}
+}  // namespace
+
+// The receivers' half: true while the feature is on (quality, a device with the atlas, both receiver classes on).
+// Also TESLight's flicker (the flame stays put while the shadows are on).
+bool PointShadowsEnabled()
+{
+    return iPointShadowQuality.uValue.i > 0 && rhi::g_pActiveDevice && rhi::g_pActiveDevice->PointShadowAtlasFormat() &&
+           bReplaceSLS.uValue.b && bReplaceLand.uValue.b;
+}
+
+// BSShaderLightingProperty::SetLight1x2x and ResetLightSlots: the atlas row of a pass's light slot (-1: none).
+bool g_bPointShadowSlots;
+void PointShadowsSetSlot(int aiSlot, ShadowSceneLight* apLight)
+{
+    if (aiSlot < 0 || aiSlot > 3 || !rhi::g_pActiveDevice)
+        return;
+    int iRow = -1;
+    if (apLight)
+        for (int i = 0; i < s_iPshRows; i++)
+            if (s_akPshPlace[i].spLight == apLight && s_akPshPlace[i].fStrength > 0.0f && s_akPshPlace[i].bValid)
+            {
+                iRow = i;
+                break;
+            }
+    rhi::g_pActiveDevice->SetPointShadowSlot(aiSlot, iRow);
+}
+
+static void PointShadowsOff(const char* apWhy)
+{
+    strcpy(s_acPshStatus, apWhy);
+    s_iPshActive = 0;
+    for (PointShadowPlace& k : s_akPshPlace)
+        k = PointShadowPlace();
+    if (s_iPshRows && rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetPointShadowAtlas(0, 0);
+    s_iPshRows = s_iPshFace = 0;
+    s_spPshDummy = 0;
+}
+
+// Picks the frame's lights, fades them and renders the faces that need it, before the world draw.
+// Light diagnostics (iLightDebugLog, F10 "Light log"): what the engine does with the point lights, readable from the
+// log alone. Every frame: a line when the engine's view culling of a light flips, and a MISMATCH line when the
+// engine's verdict disagrees with an independent sphere-against-frustum test for three frames. Every 60 frames: a
+// table of all point lights. Every 30 frames: a probe of the mesh under the crosshair (its attached lights, the lights
+// of its passes, and per light a ray test from the light to the hit point).
+namespace {
+ShadowSceneLight* s_apLdId[256];
+int s_nLdId;
+UInt8 s_aucLdCull[256];
+UInt8 s_aucLdMismatch[256];
+
+int LdId(ShadowSceneLight* apLight)
+{
+    for (int i = 0; i < s_nLdId; i++)
+        if (s_apLdId[i] == apLight)
+            return i;
+    if (s_nLdId >= 256)
+        return 255;
+    s_apLdId[s_nLdId] = apLight;
+    s_aucLdCull[s_nLdId] = 2;
+    s_aucLdMismatch[s_nLdId] = 0;
+    return s_nLdId++;
+}
+
+bool LdOwnInView(const NiFrustumPlanes& akPlanes, const NiPoint3& akCenter, float afRadius)
+{
+    NiBound kBound;
+    kBound.m_kCenter = akCenter;
+    kBound.m_fRadius = afRadius;
+    for (UInt32 i = 0; i < NiFrustumPlanes::MAX_PLANES; i++)
+        if (akPlanes.IsPlaneActive(i) && kBound.WhichSide(akPlanes.GetPlane(i)) == 2)
+            return false;
+    return true;
+}
+
+bool LdUnderPlayer(NiAVObject* apObject)
+{
+    if (!pPlayer)
+        return false;
+    NiAVObject* p1 = pPlayer->Get3D(true);
+    NiAVObject* p3 = pPlayer->Get3D(false);
+    for (NiAVObject* p = apObject; p; p = p->GetParent())
+        if (p == p1 || p == p3)
+            return true;
+    return false;
+}
+
+const char* LdName(NiAVObject* apObject)
+{
+    return apObject && apObject->GetName() ? (const char*)apObject->GetName() : "?";
+}
+
+int LdRow(ShadowSceneLight* apLight, float* apfStrength)
+{
+    for (int r = 0; r < s_iPshRows; r++)
+        if (s_akPshPlace[r].spLight == apLight)
+        {
+            *apfStrength = s_akPshPlace[r].fStrength;
+            return r;
+        }
+    *apfStrength = 0.0f;
+    return -1;
+}
+
+// The first world hit on the segment from a (the light) to b (a surface), skipping the first afSkip units at a (the
+// light's own fixture) and the last 4 at b; null if the segment is clear.
+NiAVObject* LdBlocker(NiAVObject* apRoot, const NiPoint3& a, const NiPoint3& b, float afSkip, float* apfAt)
+{
+    NiPoint3 d = b - a;
+    float fLen = d.Length();
+    if (fLen < afSkip + 8.0f)
+        return nullptr;
+    d = d * (1.0f / fLen);
+    NiPick kPick;
+    kPick.SetTarget(apRoot);
+    kPick.SetPickType(NiPick::FIND_ALL);
+    kPick.SetSortType(NiPick::SORT);
+    kPick.SetIntersectType(NiPick::TRIANGLE_INTERSECT);
+    kPick.SetCoordinateType(NiPick::WORLD_COORDINATES);
+    kPick.SetFrontOnly(false);
+    kPick.SetObserveAppCullFlag(true);
+    if (!kPick.PickObjects(a, d, false))
+        return nullptr;
+    for (UInt32 i = 0; i < kPick.GetResults().GetSize(); i++)
+    {
+        NiPick::Record* pRec = kPick.GetResults().GetAt(i);
+        float fAt = pRec->GetDistance();
+        if (fAt > afSkip && fAt < fLen - 4.0f && !LdUnderPlayer(pRec->GetAVObject()))
+        {
+            *apfAt = fAt;
+            return pRec->GetAVObject();
+        }
+    }
+    return nullptr;
+}
+
+void LdProbe(NiAVObject* apRoot, NiCamera* apCamera, UInt32 auiFrame)
+{
+    NiPoint3 kCam = apCamera->GetWorldTranslate();
+    NiPoint3 kDir = apCamera->GetWorldDirection();
+    NiPick kPick;
+    kPick.SetTarget(apRoot);
+    kPick.SetPickType(NiPick::FIND_ALL);
+    kPick.SetSortType(NiPick::SORT);
+    kPick.SetIntersectType(NiPick::TRIANGLE_INTERSECT);
+    kPick.SetCoordinateType(NiPick::WORLD_COORDINATES);
+    kPick.SetFrontOnly(true);
+    kPick.SetObserveAppCullFlag(true);
+    NiPick::Record* pHit = nullptr;
+    if (kPick.PickObjects(kCam, kDir, false))
+        for (UInt32 i = 0; i < kPick.GetResults().GetSize() && !pHit; i++)
+            if (!LdUnderPlayer(kPick.GetResults().GetAt(i)->GetAVObject()))
+                pHit = kPick.GetResults().GetAt(i);
+    if (!pHit)
+    {
+        rhi::Log("Light probe %u: nothing under the crosshair", auiFrame);
+        return;
+    }
+    NiAVObject* pObj = pHit->GetAVObject();
+    NiPoint3 kHit = pHit->GetIntersection();
+    rhi::Log("Light probe %u: %s (in %s) at (%.0f %.0f %.0f), %.0f from the camera", auiFrame, LdName(pObj),
+             LdName(pObj->GetParent()), kHit.x, kHit.y, kHit.z, pHit->GetDistance());
+    BSShaderProperty* pProp = (BSShaderProperty*)pObj->GetProperty(NiProperty::SHADE);
+    SInt32 iType = pProp ? pProp->GetShaderPropertyType() : 0;
+    if (!pProp || iType < 1 || iType > 10)
+    {
+        rhi::Log("Light probe %u:   no lighting property (type %d)", auiFrame, (int)iType);
+        return;
+    }
+    BSShaderLightingProperty* pLit = (BSShaderLightingProperty*)pProp;
+    for (NiTListIterator kPos = pLit->kLights.GetHeadPos(); kPos;)
+    {
+        ShadowSceneLight* pL = pLit->kLights.GetNext(kPos);
+        NiLight* pNi = pL ? (NiLight*)pL->GetLight() : nullptr;
+        if (!pNi)
+            continue;
+        NiPoint3 kL = pNi->GetWorldTranslate();
+        float fR = pNi->GetSpecularColor().r;
+        float fD = (kL - kHit).Length();
+        float fStrength;
+        int iRow = LdRow(pL, &fStrength);
+        float fAt = 0.0f;
+        NiAVObject* pBlock = fD < fR ? LdBlocker(apRoot, kL, kHit, 24.0f, &fAt) : nullptr;
+        char acBlock[160];
+        if (fD >= fR)
+            snprintf(acBlock, sizeof(acBlock), "out of range");
+        else if (pBlock)
+            snprintf(acBlock, sizeof(acBlock), "BLOCKED by %s (in %s) %.0f from the light", LdName(pBlock),
+                     LdName(pBlock->GetParent()), fAt);
+        else
+            snprintf(acBlock, sizeof(acBlock), "clear");
+        rhi::Log("Light probe %u:   attached L%d r%.0f, %.0f to the hit (%.2f r), %s%s, shadow row %d s%.2f, ray %s",
+                 auiFrame, LdId(pL), fR, fD, fD / fR, pL->usFrustumCull == 0xFF ? "CULLED" : "in view",
+                 pNi->GetAppCulled() ? " APPCULLED" : "", iRow, fStrength, acBlock);
+    }
+    char ac[1024];
+    int n = snprintf(ac, sizeof(ac), "Light probe %u:   passes (state %d):", auiFrame, (int)pProp->iLastRenderPassState);
+    for (NiTListIterator kPos = pProp->pRenderPassList.GetHeadPos(); kPos && n < (int)sizeof(ac) - 64;)
+    {
+        BSShaderProperty::RenderPass* pPass = pProp->pRenderPassList.GetNext(kPos);
+        if (!pPass)
+            continue;
+        n += snprintf(ac + n, sizeof(ac) - n, " [pass 0x%X:", (unsigned)pPass->usPassEnum);
+        for (int i = 0; i < pPass->ucMaxNumLights && n < (int)sizeof(ac) - 16; i++)
+            n += pPass->ppSceneLights && pPass->ppSceneLights[i]
+                     ? snprintf(ac + n, sizeof(ac) - n, " L%d", LdId(pPass->ppSceneLights[i]))
+                     : snprintf(ac + n, sizeof(ac) - n, " -");
+        n += snprintf(ac + n, sizeof(ac) - n, "]");
+    }
+    rhi::Log("%s", ac);
+}
+}  // namespace
+
+static void LightDebug(NiAVObject* apRoot, NiCamera* apCamera)
+{
+    if (!iLightDebugLog.uValue.i || !apCamera || !apRoot)
+        return;
+    ShadowSceneNode* pScene = BSShaderManager::GetShadowSceneNode(0);
+    if (!pScene)
+        return;
+    static UInt32 s_uiFrame;
+    s_uiFrame++;
+    NiFrustumPlanes kPlanes;
+    kPlanes.Set(*apCamera);
+    NiPoint3 kCam = apCamera->GetWorldTranslate();
+    NiPoint3 kDir = apCamera->GetWorldDirection();
+    bool bTable = s_uiFrame % 60 == 1;
+    static char s_ac[8192];
+    int n = bTable ? snprintf(s_ac, sizeof(s_ac), "Light table %u: cam (%.0f %.0f %.0f) dir (%.2f %.2f %.2f):", s_uiFrame,
+                              kCam.x, kCam.y, kCam.z, kDir.x, kDir.y, kDir.z)
+                   : 0;
+    for (NiTListIterator kPos = pScene->lLightList.GetHeadPos(); kPos;)
+    {
+        ShadowSceneLight* pL = pScene->lLightList.GetNext(kPos);
+        if (!pL || !pL->bPointLight || pL->bAmbientLight)
+            continue;
+        NiLight* pNi = pL->spLight;
+        if (!pNi)
+            continue;
+        int id = LdId(pL);
+        float fR = pNi->GetSpecularColor().r;
+        NiPoint3 kL = pNi->GetWorldTranslate();
+        float fD = (kL - kCam).Length();
+        bool bCull = pL->usFrustumCull == 0xFF;
+        bool bOwn = LdOwnInView(kPlanes, kL, fR);
+        if (id < 256)
+        {
+            UInt8 ucPrev = s_aucLdCull[id];
+            if (ucPrev != 2 && ucPrev != (UInt8)bCull)
+                rhi::Log("Light cull %u: L%d %s (own test: %s), r%.0f d%.0f at (%.0f %.0f %.0f), cam (%.0f %.0f %.0f) "
+                         "dir (%.2f %.2f %.2f)", s_uiFrame, id, bCull ? "in view -> CULLED" : "culled -> IN VIEW",
+                         bOwn ? "in view" : "out of view", fR, fD, kL.x, kL.y, kL.z, kCam.x, kCam.y, kCam.z, kDir.x,
+                         kDir.y, kDir.z);
+            s_aucLdCull[id] = (UInt8)bCull;
+            if (bCull == bOwn)
+            {
+                if (++s_aucLdMismatch[id] == 3)
+                    rhi::Log("Light cull %u: MISMATCH L%d engine %s, own test %s, r%.0f d%.0f", s_uiFrame, id,
+                             bCull ? "culled" : "in view", bOwn ? "in view" : "out of view", fR, fD);
+            }
+            else
+                s_aucLdMismatch[id] = 0;
+        }
+        if (bTable && n < (int)sizeof(s_ac) - 200)
+        {
+            float fStrength;
+            int iRow = LdRow(pL, &fStrength);
+            n += snprintf(s_ac + n, sizeof(s_ac) - n,
+                          " [L%d (%.0f %.0f %.0f) r%.0f d%.0f %s%s dim%.2f lod%.2f%s%s geoms%u row%d s%.2f]", id, kL.x,
+                          kL.y, kL.z, fR, fD, bCull ? "CULLED" : "in", bCull == bOwn ? " (own differs)" : "",
+                          pNi->GetDimmer(), pL->fShadowLODDimmer, pNi->GetAppCulled() ? " APPCULLED" : "",
+                          pL->bCastShadow ? " CAST" : "", (unsigned)pL->lGeomList.GetSize(), iRow, fStrength);
+        }
+    }
+    if (bTable)
+        rhi::Log("%s", s_ac);
+    if (s_uiFrame % 30 == 15)
+        LdProbe(apRoot, apCamera, s_uiFrame);
+}
+
+void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
+{
+    PointShadowsRegister();
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetReceiverAudit(iLightDebugLog.uValue.i != 0);
+    LightDebug((NiAVObject*)(SceneGraph*)Main::spWorldRoot, apCamera);
+    s_iPshActive = 0;
+    int iQ = Clamp(iPointShadowQuality.uValue.i, 0, 3);
+    if (!iQ)
+    {
+        PointShadowsOff("off (quality 0)");
+        return;
+    }
+    if (!rhi::g_pActiveDevice || !apCamera || !tes)
+    {
+        PointShadowsOff("off (no device or camera)");
+        return;
+    }
+    if (!rhi::g_pActiveDevice->PointShadowAtlasFormat())
+    {
+        PointShadowsOff("off (the device has no filterable depth format)");
+        return;
+    }
+    if (!bReplaceSLS.uValue.b || !bReplaceLand.uValue.b)
+    {
+        PointShadowsOff("off (Enhanced Lighting is off)");
+        return;
+    }
+    if (BSShaderAccumulator::bFreezeGeometryBatch)
+        return;
+    int iRows = kPshBudget[iQ], iFace = kPshFaceSize[iQ];
+    if (iRows != s_iPshRows || iFace != s_iPshFace)
+    {
+        for (PointShadowPlace& k : s_akPshPlace)
+            k.bValid = false;
+        for (int i = iRows; i < rhi::kMaxPointShadowLights; i++)
+            s_akPshPlace[i] = PointShadowPlace();
+        rhi::g_pActiveDevice->SetPointShadowAtlas(iFace, iRows);
+        s_iPshRows = iRows;
+        s_iPshFace = iFace;
+        rhi::Log("Point shadows: atlas %d rows of 6 x %d", iRows, iFace);
+    }
+    auto tNow = std::chrono::steady_clock::now();
+    float fDt = s_bPshTimeValid ? std::chrono::duration<float>(tNow - s_tPshLast).count() : 0.0f;
+    s_tPshLast = tNow;
+    s_bPshTimeValid = true;
+    fDt = fDt < 0.1f ? fDt : 0.1f;
+    s_uiPshFrame++;
+
+    // Outdoors the sun outshines the lights: daylight x the sun's brightness over the light's.
+    float fSunLum = 0.0f;
+    Sky* pSky = tes->GetSky();
+    if (!tes->GetInterior() && pSky && pSky->GetLight())
+    {
+        NiLight* pSun = (NiLight*)pSky->GetLight();
+        fSunLum = SunDaylight(pSky->GetCurrentGameHour()) * PshLuminance(pSun->GetDiffuseColor()) * pSun->GetDimmer();
+    }
+
+    // Candidates: the scene's point lights with a radius, ranked by brightness x radius / distance, lights in view
+    // first, the player's torch before all.
+    struct Candidate
+    {
+        ShadowSceneLight* pLight;
+        float fRank;
+        float fOutshine;   // 1 - smoothstep(0.2, 0.8, outshine)
+    };
+    Candidate akCand[64];
+    int nCand = 0;
+    const NiPoint3& kCamPos = apCamera->GetWorldTranslate();
+    ShadowSceneNode* pScene = BSShaderManager::GetShadowSceneNode(0);
+    NiTListIterator kPos = pScene ? pScene->lLightList.GetHeadPos() : 0;
+    while (kPos && nCand < 64)
+    {
+        ShadowSceneLight* pL = pScene->lLightList.GetNext(kPos);
+        if (!pL || !pL->bPointLight || pL->bAmbientLight)
+            continue;
+        NiLight* pNi = pL->spLight;
+        if (!pNi || pNi->GetAppCulled())
+            continue;   // e.g. the player's other torch light (first / third person), which the engine keeps culled
+        float fRadius = pNi->GetSpecularColor().r;
+        float fBright = PshBrightness(pL, pNi);
+        if (!(fRadius > kPshNear * 2.0f) || !(fBright > 0.001f))
+            continue;
+        float fOut = 1.0f;
+        if (fSunLum > 0.0f)
+            fOut = 1.0f - PshSmoothstep(0.2f, 0.8f, fSunLum / fBright);
+        if (!(fOut > 0.0f))
+            continue;
+        NiPoint3 d = pNi->GetWorldTranslate() - kCamPos;
+        float fDist = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+        float fRank = fBright * fRadius / (fDist > 1.0f ? fDist : 1.0f);
+        if (pL->usFrustumCull == 0xFF)
+            fRank *= kPshOutOfView;   // its range is not in view
+        if (PshIsPlayerLight(pNi))
+            fRank = 1e30f;
+        akCand[nCand++] = {pL, fRank, fOut};
+    }
+    std::sort(akCand, akCand + nCand, [](const Candidate& a, const Candidate& b) { return a.fRank > b.fRank; });
+    auto Find = [&](ShadowSceneLight* p) -> const Candidate* {
+        for (int i = 0; i < nCand; i++)
+            if (akCand[i].pLight == p)
+                return &akCand[i];
+        return nullptr;
+    };
+    auto Placed = [&](ShadowSceneLight* p) {
+        for (int i = 0; i < iRows; i++)
+            if (s_akPshPlace[i].spLight == p || s_akPshPlace[i].spNext == p)
+                return true;
+        return false;
+    };
+    int nWant = nCand < iRows ? nCand : iRows;
+    // The best wanted light without a place, if any.
+    auto BestUnplaced = [&]() -> const Candidate* {
+        for (int i = 0; i < nWant; i++)
+            if (!Placed(akCand[i].pLight))
+                return &akCand[i];
+        return nullptr;
+    };
+    for (int r = 0; r < iRows; r++)
+    {
+        PointShadowPlace& k = s_akPshPlace[r];
+        if (!k.spLight)
+        {
+            if (const Candidate* c = BestUnplaced())
+            {
+                k = PointShadowPlace();
+                k.spLight = c->pLight;
+            }
+            continue;
+        }
+        const Candidate* pMine = Find(k.spLight);
+        if (k.bLeaving)
+        {
+            if (pMine && !k.spNext)
+                k.bLeaving = false;   // wanted again before a newcomer arrived
+            continue;
+        }
+        const Candidate* pBest = BestUnplaced();
+        if (!pMine || (pBest && pBest->fRank > pMine->fRank * kPshHysteresis))
+        {
+            k.bLeaving = true;
+            k.spNext = pBest ? pBest->pLight : nullptr;
+        }
+    }
+    // Fades; a leaving light hands its place over at weight 0.
+    float fStep = fDt / kPshFadeSec;
+    for (int r = 0; r < iRows; r++)
+    {
+        PointShadowPlace& k = s_akPshPlace[r];
+        if (!k.spLight)
+            continue;
+        if (k.bLeaving)
+        {
+            k.fWeight -= fStep;
+            if (k.fWeight <= 0.0f)
+            {
+                ShadowSceneLight* spNext = k.spNext;
+                k = PointShadowPlace();
+                if (spNext && Find(spNext))
+                    k.spLight = spNext;
+            }
+        }
+        else
+            k.fWeight = k.fWeight + fStep < 1.0f ? k.fWeight + fStep : 1.0f;
+        const Candidate* c = k.spLight ? Find(k.spLight) : nullptr;
+        k.fStrength = k.spLight ? k.fWeight * (c ? c->fOutshine : 0.0f) : 0.0f;
+        if (k.spLight && !c && k.bLeaving)
+            k.fStrength = k.fWeight;   // no longer a candidate (gone, out of range): fade from where it was
+    }
+
+    // Faces: redrawn when new, moved or resized, every frame while an actor is in range, else every kPshEvery frames.
+    NiPoint3 akActor[64];
+    int nActors = 0;
+    // The player's body casts only in third person (or vanity view): in first person it does not force redraws.
+    if (pPlayer && pPlayer->Get3D(false) && (pPlayer->Is3rdPerson() || GetVanityMode()))
+        akActor[nActors++] = pPlayer->Get3D(false)->GetWorldTranslate();
+    for (BSSimpleList<TESObjectREFR*>* pIter = g_processManager.GetActorsCloseToPlayer(); pIter && nActors < 64;
+         pIter = pIter->m_pkNext)
+    {
+        Actor* pActor = (Actor*)pIter->m_item;
+        if (pActor && pActor->Get3D())
+            akActor[nActors++] = pActor->Get3D()->GetWorldTranslate();
+    }
+    bool bAny = false;
+    bool abRedraw[rhi::kMaxPointShadowLights] = {};
+    for (int r = 0; r < iRows; r++)
+    {
+        PointShadowPlace& k = s_akPshPlace[r];
+        k.fMs = 0.0f;
+        if (!k.spLight || !(k.fStrength > 0.0f))
+            continue;
+        s_iPshActive = r + 1;
+        if (!Find(k.spLight))
+            continue;   // gone from the light list (fading out from its last faces): never read
+        NiLight* pNi = k.spLight->spLight;
+        if (!pNi)
+            continue;
+        NiPoint3 p = pNi->GetWorldTranslate();
+        float fRadius = pNi->GetSpecularColor().r;
+        double dX = p.x - k.adPos[0], dY = p.y - k.adPos[1], dZ = p.z - k.adPos[2];
+        bool bRedraw = !k.bValid || dX * dX + dY * dY + dZ * dZ > 0.25 || fabsf(fRadius - k.fRadius) > 1.0f ||
+                       (s_uiPshFrame + (UInt32)r) % kPshEvery == 0;
+        for (int a = 0; a < nActors && !bRedraw; a++)
+        {
+            NiPoint3 d = akActor[a] - p;
+            float fReach = fRadius + 128.0f;   // the actor's bound
+            bRedraw = d.x * d.x + d.y * d.y + d.z * d.z < fReach * fReach;
+        }
+        abRedraw[r] = bRedraw;
+        bAny |= bRedraw;
+    }
+    s_uiPshFaceDraws = 0;
+    if (bAny)
+    {
+        if (!s_spPshCamera)
+            s_spPshCamera = new NiCamera;
+        if (!s_spPshDepthLight)
+        {
+            s_spPshDepthLight = new ShadowSceneLight;
+            s_spPshDepthLight->SetLight(new NiDirectionalLight);
+        }
+        if (!s_spPshDummy)
+            s_spPshDummy = BSShaderManager::pTextureManager->CreateRenderedTexture(apRenderer, 32, 32, 0x72, 0, 0x100);
+        if (!s_spPshDummy)
+        {
+            PointShadowsOff("failed: no dummy target");
+            return;
+        }
+        // Render state for the depth passes, as the sun cascades: no sky, weather, water, grass, LOD or first person
+        // body; no fading.
+        NiAVObject* pSkyRoot = pSky ? pSky->GetRoot() : 0;
+        bool bSkyCulled = pSkyRoot ? pSkyRoot->GetAppCulled() : true;
+        if (pSkyRoot)
+            pSkyRoot->SetAppCulled(true);
+        NiAVObject* pWeather = Main::spWeatherRoot;
+        bool bWeatherCulled = pWeather ? pWeather->GetAppCulled() : true;
+        if (pWeather)
+            pWeather->SetAppCulled(true);
+        bool bWaterCulled = TESObjectCELL::IsNodeCulled(TESObjectCELL::CCN_WATER);
+        tes->ShowCellNode(TESObjectCELL::CCN_WATER, false, 1);
+        NiNode* pGrass = TESTerrainLODManager::GetGrassNode();
+        bool bGrassCulled = pGrass ? pGrass->GetAppCulled() : true;
+        if (pGrass)
+            pGrass->SetAppCulled(true);
+        NiAVObject* pFirstPerson = pPlayer ? pPlayer->Get3D(true) : 0;
+        bool bFirstCulled = pFirstPerson ? pFirstPerson->GetAppCulled() : true;
+        if (pFirstPerson)
+            pFirstPerson->SetAppCulled(true);
+        // The third person body casts only in third person (as the actor shadows), also from its own torch: the torch
+        // item itself (under the torch bone, around the flame) is hidden in those faces, so it does not black them out.
+        NiAVObject* pBody = pPlayer ? pPlayer->Get3D(false) : 0;
+        BipedAnim* pBodyBiped = pPlayer ? pPlayer->GetBiped(false) : 0;
+        NiNode* pTorchBone = pBodyBiped ? pBodyBiped->GetParentBone(BIPED_BONE_TORCH) : 0;
+        bool bTorchCulled = pTorchBone ? pTorchBone->GetAppCulled() : true;
+        bool bBodyCulled = pBody ? pBody->GetAppCulled() : true;
+        bool bBodyHidden = pPlayer && !(pPlayer->Is3rdPerson() || GetVanityMode());
+        NiAVObject* pLandLOD = Main::pLandLOD;
+        bool bLandLODCulled = pLandLOD ? pLandLOD->GetAppCulled() : true;
+        if (pLandLOD)
+            pLandLOD->SetAppCulled(true);
+        bool bFade = BSFadeNode::bFadeEnabled;
+        BSFadeNode::bFadeEnabled = false;
+        BSFadeNode::pShadowViewCamera = apCamera;
+        // As the sun cascades: the faces must not cull or reorder the scene's lights against their own cameras.
+        UInt8 ucLightUpdate = pScene ? pScene->bDisableLightUpdate : 0;
+        if (pScene)
+            pScene->bDisableLightUpdate = 1;
+        UInt16 usOldMode = (UInt16)BSShaderManager::usRenderMode;
+        BSShaderManager::SetRenderMode(5);
+        ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
+        BSShaderManager::pShadowMapLight = s_spPshDepthLight;
+        BSShaderManager::bSunShadowPass = true;
+        NiPointer<BSShaderAccumulator> spAccum(BSShaderManager::GetAccumulator());
+        NiPointer<NiAccumulator> spOldAccum(apRenderer->GetSorter());
+        apRenderer->SetAccumulator(spAccum);
+        rhi::ScopedEvent kEvent("pointshadow");
+
+        // Faces along +X, -X, +Y, -Y, +Z, -Z (world), a little over 90 degrees so the border overlaps the neighbours.
+        static const NiPoint3 kaDir[6] = {NiPoint3(1, 0, 0), NiPoint3(-1, 0, 0), NiPoint3(0, 1, 0),
+                                          NiPoint3(0, -1, 0), NiPoint3(0, 0, 1), NiPoint3(0, 0, -1)};
+        static const NiPoint3 kaUp[6] = {NiPoint3(0, 0, 1), NiPoint3(0, 0, 1), NiPoint3(0, 0, 1),
+                                         NiPoint3(0, 0, 1), NiPoint3(0, 1, 0), NiPoint3(0, 1, 0)};
+        float fTan = (float)iFace / (float)(iFace - 2 * rhi::kPointShadowBorder);
+        for (int r = 0; r < iRows; r++)
+        {
+            if (!abRedraw[r])
+                continue;
+            PointShadowPlace& k = s_akPshPlace[r];
+            NiLight* pNi = k.spLight->spLight;
+            auto t0 = std::chrono::steady_clock::now();
+            NiPoint3 p = pNi->GetWorldTranslate();
+            float fRadius = pNi->GetSpecularColor().r;
+            bool bOwnTorch = PshIsPlayerLight(pNi);
+            if (pBody)
+                pBody->SetAppCulled(bBodyCulled || bBodyHidden);
+            if (pTorchBone)
+                pTorchBone->SetAppCulled(bTorchCulled || bOwnTorch);
+            NiAVObject* pFixture = bOwnTorch ? nullptr : PshFixture(pNi, fRadius);
+            bool bFixtureCulled = pFixture ? pFixture->GetAppCulled() : true;
+            if (pFixture)
+                pFixture->SetAppCulled(true);
+            ((NiLight*)s_spPshDepthLight->GetLight())->SetSpecularColor(NiColor(fRadius, 0.0f, 0.0f));
+            NiCamera* pCam = s_spPshCamera;
+            NiFrustum kFrustum(false);
+            kFrustum.m_fLeft = -fTan;
+            kFrustum.m_fRight = fTan;
+            kFrustum.m_fTop = fTan;
+            kFrustum.m_fBottom = -fTan;
+            kFrustum.m_fNear = kPshNear;
+            kFrustum.m_fFar = fRadius;
+            k.uiCasters = 0;
+            for (int f = 0; f < 6; f++)
+            {
+                pCam->SetTranslate(p);
+                pCam->Update(0.0f, true);
+                pCam->LookAtWorldPoint(p + kaDir[f] * 1000.0f, kaUp[f]);
+                pCam->SetViewFrustum(kFrustum);
+                pCam->SetViewPort(NiRect<float>(0.0f, 1.0f, 1.0f, 0.0f));
+                pCam->Update(0.0f, true);
+                BSRenderedTexture::StartOffscreen(7, s_spPshDummy->GetRenderTargetGroup());
+                rhi::g_pActiveDevice->BeginPointShadowFace(r, f, true);
+                spAccum->StartAccumulating(pCam);
+                spAccum->m_bClearZEnabled = true;
+                UInt32 uiBefore = g_uiAccumObjectCount;
+                NiCullingProcess kCuller(0);
+                NiDrawScene(pCam, (NiAVObject*)(SceneGraph*)Main::spWorldRoot, kCuller, 0);
+                k.uiCasters += g_uiAccumObjectCount - uiBefore;
+                spAccum->bDrawOnFinish = true;
+                spAccum->FinishAccumulating();
+                memcpy(k.afView[f], apRenderer->GetD3DView(), sizeof(k.afView[f]));
+                memcpy(k.afProj, apRenderer->GetD3DProj(), sizeof(k.afProj));
+                rhi::g_pActiveDevice->EndPointShadowFace();
+                BSRenderedTexture::StopOffscreen();
+                s_uiPshFaceDraws++;
+            }
+            if (pFixture)
+                pFixture->SetAppCulled(bFixtureCulled);
+            k.adPos[0] = p.x;
+            k.adPos[1] = p.y;
+            k.adPos[2] = p.z;
+            k.fRadius = fRadius;
+            k.bValid = true;
+            k.fMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
+
+        apRenderer->SetAccumulator(spOldAccum);
+        if (spAccum->GetRefCount() < 2)
+            spAccum->IncRefCount();
+        BSShaderManager::pShadowMapLight = pOldShadowLight;
+        BSShaderManager::bSunShadowPass = false;
+        BSShaderManager::SetRenderMode(usOldMode);
+        BSFadeNode::bFadeEnabled = bFade;
+        BSFadeNode::pShadowViewCamera = nullptr;
+        if (pScene)
+            pScene->bDisableLightUpdate = ucLightUpdate;
+        if (pLandLOD)
+            pLandLOD->SetAppCulled(bLandLODCulled);
+        if (pBody)
+            pBody->SetAppCulled(bBodyCulled);
+        if (pTorchBone)
+            pTorchBone->SetAppCulled(bTorchCulled);
+        if (pFirstPerson)
+            pFirstPerson->SetAppCulled(bFirstCulled);
+        if (pGrass)
+            pGrass->SetAppCulled(bGrassCulled);
+        if (!bWaterCulled)
+            tes->ShowCellNode(TESObjectCELL::CCN_WATER, true, 1);
+        if (pWeather)
+            pWeather->SetAppCulled(bWeatherCulled);
+        if (pSkyRoot)
+            pSkyRoot->SetAppCulled(bSkyCulled);
+    }
+
+    int nLit = 0;
+    int iLen = snprintf(s_acPshStatus, sizeof(s_acPshStatus), "%d rows x %d, %u faces drawn:", iRows, iFace,
+                        s_uiPshFaceDraws);
+    for (int r = 0; r < iRows && iLen < (int)sizeof(s_acPshStatus); r++)
+    {
+        PointShadowPlace& k = s_akPshPlace[r];
+        if (!k.spLight)
+            continue;
+        nLit++;
+        iLen += snprintf(s_acPshStatus + iLen, sizeof(s_acPshStatus) - iLen, " [%.0f, %.2f, %u, %.1f ms]", k.fRadius,
+                         k.fStrength, k.uiCasters, k.fMs);
+    }
+    if (!nLit && iLen < (int)sizeof(s_acPshStatus))
+        snprintf(s_acPshStatus + iLen, sizeof(s_acPshStatus) - iLen, " no lights%s", fSunLum > 0.0f ? " (outshone)" : "");
+    static UInt32 s_uiLogFrames;
+    if (++s_uiLogFrames >= 600)
+    {
+        rhi::Log("Point shadows: %s", s_acPshStatus);
+        s_uiLogFrames = 0;
+    }
+}
+
+// Hands the lights to the receivers for the world draw (abOn) or turns the receivers off after it.
+static void SetPointShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera, bool abOn)
+{
+    g_bPointShadowSlots = false;
+    if (!rhi::g_pActiveDevice)
+        return;
+    static bool s_bWasOn;
+    rhi::PointShadowParams k = {};
+    if (abOn && s_iPshActive > 0 && apCamera)
+    {
+        apRenderer->SetCameraData(apCamera);
+        const float* pV = apRenderer->GetD3DView();
+        const float* pP = apRenderer->GetD3DProj();
+        const NiPoint3& kCamPos = apCamera->GetWorldTranslate();
+        double adInvView[16] = {pV[0], pV[4], pV[8], 0, pV[1], pV[5], pV[9], 0, pV[2], pV[6], pV[10], 0, 0, 0, 0, 1};
+        for (int i = 0; i < 3; i++)
+        {
+            k.afViewToWorld[i][0] = pV[i * 4 + 0];
+            k.afViewToWorld[i][1] = pV[i * 4 + 1];
+            k.afViewToWorld[i][2] = pV[i * 4 + 2];
+        }
+        k.iLights = s_iPshActive;
+        k.iFaceSize = s_iPshFace;
+        k.iRows = s_iPshRows;
+        float fTan = (float)s_iPshFace / (float)(s_iPshFace - 2 * rhi::kPointShadowBorder);
+        for (int r = 0; r < s_iPshActive; r++)
+        {
+            const PointShadowPlace& c = s_akPshPlace[r];
+            rhi::PointShadowLight& l = k.akLight[r];
+            if (!c.spLight || !c.bValid || !(c.fStrength > 0.0f))
+                continue;   // strength 0: the receivers skip the row
+            double d[3] = {c.adPos[0] - kCamPos.x, c.adPos[1] - kCamPos.y, c.adPos[2] - kCamPos.z};
+            for (int j = 0; j < 3; j++)
+                l.afPosView[j] = (float)(d[0] * pV[j] + d[1] * pV[4 + j] + d[2] * pV[8 + j]);
+            l.fRadius = c.fRadius;
+            l.fP22 = c.afProj[10];
+            l.fP32 = c.afProj[14];
+            l.fTanHalf = fTan;
+            l.fStrength = c.fStrength;
+            double adT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, kCamPos.x - c.adPos[0], kCamPos.y - c.adPos[1],
+                              kCamPos.z - c.adPos[2], 1};
+            double adM0[16];
+            MulD44(adInvView, adT, adM0);
+            for (int f = 0; f < 6; f++)
+            {
+                double adV[16], adP[16], adM[16];
+                for (int j = 0; j < 16; j++)
+                {
+                    adV[j] = c.afView[f][j];
+                    adP[j] = c.afProj[j];
+                }
+                MulD44(adM0, adV, adM);
+                MulD44(adM, adP, adM);
+                for (int j = 0; j < 16; j++)
+                    l.aafViewToFace[f][j] = (float)adM[j];
+            }
+        }
+        k.fP00 = pP[0];
+        k.fP11 = pP[5];
+        k.fP20 = pP[8];
+        k.fP21 = pP[9];
+        k.fP22 = pP[10];
+        k.fP32 = pP[14];
+        k.fSoftness = Clamp(iPointShadowSoftness.uValue.i, 0, 400) / 100.0f;
+        k.iPcss = iPointShadowQuality.uValue.i >= 3;
+        k.iDebug = iPointShadowDebug.uValue.i == 1;
+        if (pP[11] == 0.0f)
+            k.iLights = 0;   // orthographic world camera: nothing to reconstruct
+    }
+    g_bPointShadowSlots = k.iLights > 0;
+    if (!k.iLights && !s_bWasOn)
+        return;
+    s_bWasOn = k.iLights > 0;
+    rhi::g_pActiveDevice->SetPointShadows(k);
+    if (!k.iLights)
+        for (int i = 0; i < 4; i++)
+            rhi::g_pActiveDevice->SetPointShadowSlot(i, -1);
 }
 
 static const char* s_pVolumetricOff = "off (quality 0)";
@@ -5377,6 +6315,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     Main::DrawWorld_UpdateOffscreenBuffers(this);
 #ifdef VIBLIVION
     RenderSunShadows((NiD3DRenderer*)NiRenderer::GetRenderer(), Main::spWorldRoot->GetCamera());
+    RenderPointShadows((NiD3DRenderer*)NiRenderer::GetRenderer(), Main::spWorldRoot->GetCamera());
 #endif
     if (rhi::g_pActiveDevice)
     {
@@ -5481,6 +6420,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     }
 #ifdef VIBLIVION
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), true);
+    SetPointShadowReceivers(pRenderer, pScene->GetCamera(), true);
     SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), true);
     RequestReflections(pScene->GetCamera());
 #endif
@@ -5488,6 +6428,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
 #ifdef VIBLIVION
     FinishReflections();
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), false);
+    SetPointShadowReceivers(pRenderer, pScene->GetCamera(), false);
     SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), false);
 #endif
     if (pSun)
@@ -6131,14 +7072,15 @@ static bool SunShadowsOwnExterior()
     return s_iSunCascades > 0 && bReplaceSLS.uValue.b && bReplaceLand.uValue.b && tes && !tes->GetInterior();
 }
 
+// The trees' canopy mask (pass 0x20) is off while the sun cascades or the point-light shadows are on: the port's
+// shadows replace all of the original ones, so two kinds of shadow never mix.
 static void SunShadowsCanopyMask(bool abOwn)
 {
     static bool s_bHeld;
     static int s_iLogged = -1;
     if (s_iLogged != (int)abOwn)
     {
-        rhi::Log("Sun shadows: %s", abOwn ? "the cascades replace actor shadows and the canopy mask"
-                                          : "original actor shadows and canopy mask");
+        rhi::Log("Shadows: %s", abOwn ? "the port's shadows replace the canopy mask" : "original canopy mask");
         s_iLogged = abOwn;
     }
     if (abOwn && (BSShaderManager::iEnabledPasses & 0x20))
@@ -6176,6 +7118,10 @@ void __fastcall Main::DrawWorld_UpdateOffscreenBuffers(void* pass)
             ? Renderer::iActorShadowCountInt.uValue.u : Renderer::iActorShadowCountExt.uValue.u);
     }
     BSShaderManager::GetAccumulator();
+#ifdef VIBLIVION
+    // Outside the shadow block below: the canopy mask is its own setting and stays on with the actor shadows off.
+    SunShadowsCanopyMask(SunShadowsOwnExterior() || PointShadowsEnabled());
+#endif
     if (!BSShaderAccumulator::bRequestRenderPassesScenegraph && BSShaderManager::GetShadows())
     {
         BSSimpleList<TESObjectREFR*>* pActors = g_processManager.GetActorsCloseToPlayer();
@@ -6185,8 +7131,18 @@ void __fastcall Main::DrawWorld_UpdateOffscreenBuffers(void* pass)
             : Renderer::iActorShadowCountExt.uValue.i;
 #ifdef VIBLIVION
         bool bSunOwns = SunShadowsOwnExterior();
-        SunShadowsCanopyMask(bSunOwns);
         if (bSunOwns)
+            iMax = 0;
+        // The point-light shadows cast the actors into the atlas: one shadow per light, so no projected ones.
+        static int s_iPshLogged = -1;
+        bool bPshOwns = PointShadowsEnabled();
+        if (s_iPshLogged != (int)bPshOwns)
+        {
+            rhi::Log("Point shadows: %s", bPshOwns ? "the atlas replaces the projected actor shadows"
+                                                   : "original projected actor shadows");
+            s_iPshLogged = bPshOwns;
+        }
+        if (bPshOwns)
             iMax = 0;
 #endif
         BSShaderManager::pTextureManager->SetFrustumShadowTextureCount(NiRenderer::GetRenderer(), iMax);

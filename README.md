@@ -159,10 +159,18 @@ the port:
   in front of the water's height), 2 shows the found reflections alone
   (black where the search missed), 3 shows the search (red: steps used, green: how far it got, blue: found) (F10
   overlay only)
-- [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
-  hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
-  the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
-  the originals (Video menu: Lighting > Enhanced Lighting, with bReplaceLand; debug overlay: Replacement shaders)
+- [Display] bReplaceSLS=1: light objects (every lit ShadowLightShader permutation, SLS2xxx: one light, two and three
+  lights, specular, glow, canopy shadow; and Lighting30Shader's SM3/SM3LL, which draws hair, alpha-blended and morphing
+  objects with 3.0 shaders) with replacement shaders instead of the translated originals: one source per original
+  shader family that takes the original's macros, or for the generated loop and selection code the translation with
+  the lights' visibility patched in. They reproduce the originals exactly and carry the sun shadows, point-light
+  shadows and sky ambient. 0 draws the originals. Unlisted permutations and changed shader packages keep the originals
+  (Video menu: Lighting > Enhanced Lighting, with bReplaceLand; debug overlay: Replacement shaders)
+- [Display] bReplaceParallax=1, bReplaceSkin=1, bReplaceVegetation=1: the same for the parallax permutations
+  (PAR2xxx), the FaceGen skin, the eyes' reflection and the hair (SKIN2xxx, HAIR2xxx), and the tall grass
+  (GRASS2002-2005, DISTLOD2001) and the SpeedTree leaves, whose replaced vertex shader hands the sun's share of the
+  per-vertex light to the pixel shader so only that part is shadowed. 0 draws those originals (debug overlay:
+  Replacement shaders)
 - [Display] bReplaceLand=1: the same for the terrain (land.p first pass and texture layers, landlighting.p point-light
   passes); exact like bReplaceSLS, and the base for sun shadows on the ground. 0 draws the originals
 - [Display] bReplaceWater=1: the same for the water surface (water.p with the wave normal map: open water, water
@@ -187,6 +195,23 @@ the port:
 - [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Lighting >
   Softness)
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
+- [Display] iPointShadowQuality=0: shadows from point lights (torches, lanterns, fires), indoors and outdoors, 0 off,
+  1 medium (4 lights, 256 texel faces), 2 high (8 lights, 512), 3 ultra (12 lights, 512, contact-hardening soft
+  shadows) (Video menu: Lighting > Point-Light Shadows). The nearest, brightest lights (the player's torch first) render
+  cube depth maps into one depth-only atlas; a light's shadow darkens only that light's term on replaced objects and
+  the terrain, so it needs bReplaceSLS and bReplaceLand. Lights change places with a 0.6 s fade; outdoors a light's
+  shadow fades as the sun outshines it, so by day nothing is drawn. While it is on, the projected actor shadows are
+  off indoors and outdoors (actors cast into the atlas). Needs a depth format with filtered comparison (D16 or D32F);
+  without one it stays off with a log line
+- [Display] iPointShadowSoftness=100: the point shadows' filter width in percent (0-400; on ultra the light's size)
+  (F10 overlay only)
+- [Display] iPointShadowDebug=0: 1 tints each shadowed light's lit area by its atlas row (F10 overlay only)
+- [Display] iLightDebugLog=0: 1 writes light diagnostics to the RHI log (F10 "Light log"): a table of the point
+  lights, the engine's view-culling flips checked against an own frustum test, a probe of the mesh under the
+  crosshair (its lights, passes and what blocks each light), and a receiver audit per pixel shader (by package name:
+  draws with the sun cascades or a shadowed point light on, how many of them looked the shadows up, whether it is
+  replaced, "per-vertex lights" for the shaders that sum their lights in the vertex shader, and "GAP" for a lit
+  shader that takes no shadows)
 - [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Lighting >
   Sky Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
   horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes
@@ -290,3 +315,14 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
   shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog"), the volumetric lighting (`gpu_fx_vol`, "volumetric lighting"), the sun shafts (`gpu_fx_shafts`, "sun shafts") and the water reflections (`gpu_fx_ssr`, "reflections").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.
+
+To look at one spot: in game, F10 > Cheats > Teleport > Mark spot appends the spot to Viblivion-marks.txt in the game
+folder (the free camera's when tfc is on, else the player's; with the cell or worldspace and the game hour). Rename a
+mark in that file, list them with `bench.py marks`, and run one with `--mark NAME` instead of `--scenes`: the save
+(`--save`, default quicksave) loads, the camera goes to the mark at its hour (`--hour` overrides), and `--console
+"30:command;31:command"` adds timed console commands (seconds after the harness starts). The harness's own `FlyCam x y z
+heading pitch` line puts the free camera anywhere.
+
+```bash
+python3 -I toolchain/tools/bench/bench.py run --game-dir ~/games/oblivion --mark Hair-shadow --configs known-good --shots 14
+```

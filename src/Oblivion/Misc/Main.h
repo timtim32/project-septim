@@ -340,8 +340,9 @@ public:
     // FUNCTION PC1.2.1 0x004073D0 XB1.2.1 0x82118DB0 PC1.2 0x004073A0 PC1.1 0x00406220 PC1.0 0x00406350 XB1.0 ?.
     static void __fastcall DrawWorld_UpdateOffscreenBuffers(void* pass);
 #ifdef VIBLIVION
-    // Renders the sun shadow cascades before the world (Main.cpp, sun shadows).
+    // Render the sun shadow cascades and the point-light shadow atlas before the world (Main.cpp).
     static void RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera);
+    static void RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera);
 #endif
 };
 

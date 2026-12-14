@@ -123,6 +123,19 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         Log("Vulkan: water styles unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
     if (!m_bSkyMarkReady && m_bSkyAmbientReady)
         Log("Vulkan: occlusion on the sky ambient unavailable: the whole image keeps the occlusion multiply");
+    // Point-light shadow receivers: the PointShadow block (the atlas reuses sampler slots s13 and s14) and the rows of
+    // the light slots as a fragment push constant.
+    if (kBindings.size() + 1 <= m_uiMaxPushDescriptors && InitPointShadows())
+    {
+        kBindings.push_back({kBindingPointShadow, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, 0});
+        m_bPointShadowsReady = true;
+        m_iPshFormatPublic = m_ePshFormat == VK_FORMAT_D16_UNORM ? 16 : 32;
+    }
+    else
+    {
+        DestroyPointShadows();
+        Log("Vulkan: point-light shadow receivers unavailable (%u push descriptors)", m_uiMaxPushDescriptors);
+    }
     VkDescriptorSetLayoutCreateInfo kSet = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     kSet.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     kSet.bindingCount = (uint32_t)kBindings.size();
@@ -158,6 +171,9 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     kLayout.setLayoutCount = 2;
     kLayout.pSetLayouts = ahLayouts;
+    VkPushConstantRange kPushRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};  // the point-light shadow rows
+    kLayout.pushConstantRangeCount = 1;
+    kLayout.pPushConstantRanges = &kPushRange;
     if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hPipelineLayout) != VK_SUCCESS)
     {
         error = "pipeline layout";
@@ -458,6 +474,7 @@ bool VulkanDevice::EnsureGammaPass()
 void VulkanDevice::DestroyDrawResources()
 {
     LogShaderUsage();
+    LogReceiverAudit();
     StopPrewarm();
     SaveManifest();
     StopPipelineWorker();
@@ -470,6 +487,7 @@ void VulkanDevice::DestroyDrawResources()
     DestroyReflectionPass();
     DestroyReplacements();
     DestroySunShadows();
+    DestroyPointShadows();
     DestroyImage(m_kRecvTag);
     DestroyFrameDataPass();
     DestroyOverlayPass();
@@ -798,6 +816,68 @@ static inline uint32_t LowestBit(uint32_t v)
 }
 
 static DrawBindings s_kDraw;   // draws are recorded on one thread at a time (the worker, else the engine)
+
+// Receiver audit: what each pixel shader does with the sun cascades and the point-light shadows while they are on.
+void VulkanDevice::CountReceiverAudit()
+{
+    if (m_uiPresents - m_uiReceiverAuditLogged >= 1200)
+    {
+        LogReceiverAudit();
+        m_uiReceiverAuditLogged = m_uiPresents;
+    }
+    if (PointShadowFaceActive())
+        return;
+    bool bSun = m_kSunShadow.iCascades > 0;
+    uint32_t uiSlots = 0;
+    if (m_kPsh.iLights)
+        for (int i = 0; i < 4; i++)
+            if (m_aiPshRows[i] >= 0 && m_aiPshRows[i] < m_kPsh.iLights)
+                uiSlots |= 1u << i;
+    if (!bSun && !uiSlots)
+        return;
+    const ShaderModule* p = s_kDraw.ps;
+    ReceiverAudit& a = m_kReceiverAudit[m_pPS->m_kModule.codeHash];
+    if (bSun)
+    {
+        a.sunDraws++;
+        a.sunLooked += p->sunShadow && m_bSunShadowsReady;
+    }
+    if (uiSlots)
+    {
+        a.pointDraws++;
+        a.pointLooked += p->pointShadow && m_bPointShadowsReady;
+        a.slots |= uiSlots;
+    }
+    a.replClass = m_pPS->m_kModule.replClass;
+    a.replaced = p != &m_pPS->m_kModule;
+}
+
+void VulkanDevice::LogReceiverAudit()
+{
+    if (m_kReceiverAudit.empty())
+        return;
+    Log("Receiver audit: %zu pixel shaders by frame %llu", m_kReceiverAudit.size(), (unsigned long long)m_uiPresents);
+    // Gap: draws with the sun cascades or a shadowed point light on that did not look them up. Per vertex: the shader
+    // sums some lights per vertex (hair, SpeedTree), so part of its light stays unshadowed whatever it looks up.
+    for (const auto& e : m_kReceiverAudit)
+    {
+        const ReceiverAudit& a = e.second;
+        bool bPerVertex = false;
+        const char* pName = LitShaderName(e.first, bPerVertex);
+        bool bGap = a.sunLooked < a.sunDraws || a.pointLooked < a.pointDraws;
+        Log("Receiver audit: ps %016llx %s sun %llu/%llu point %llu/%llu slots 0x%X class %u%s%s%s",
+            (unsigned long long)e.first, pName ? pName : "-", (unsigned long long)a.sunLooked,
+            (unsigned long long)a.sunDraws, (unsigned long long)a.pointLooked, (unsigned long long)a.pointDraws,
+            a.slots, (unsigned)a.replClass, a.replaced ? " replaced" : "", bPerVertex ? " per-vertex lights" : "",
+            bGap ? " GAP" : "");
+    }
+}
+
+void VulkanDevice::SetReceiverAudit(bool bOn)
+{
+    Emit([this, bOn]() { m_bReceiverAudit = bOn; });
+}
+
 static VkBuffer s_hIB;
 static VkDeviceSize s_uiIBOffset;
 static VkIndexType s_eIBType;
@@ -859,6 +939,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         WaitShader(m_pPS->m_kModule);
     db.vs = m_pVS ? SelectReplacement(&m_pVS->m_kModule) : GetFFVertexShader(kFF);
     db.ps = m_pPS ? SelectReplacement(&m_pPS->m_kModule) : GetFFPixelShader(kFF);
+    if (db.ps && db.ps->readsSunVarying && (!m_pVS || db.vs == &m_pVS->m_kModule))
+        db.ps = &m_pPS->m_kModule;   // its vertex shader is the original: no sun term at location 3
     if (!db.vs || !db.ps || !db.vs->module || !db.ps->module)
         return false;
     VkCommandBuffer hCmd = MainCmd();
@@ -921,6 +1003,17 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
             akBound[kSunCascadeSlot0 + i] = {ahView[i], ahSampler[i], aeLayout[i]};
             uiSamplerMask |= 1u << (kSunCascadeSlot0 + i);
         }
+    }
+    bool bPointShadow = db.ps->pointShadow && m_bPointShadowsReady;
+    if (bPointShadow)
+    {
+        VkImageView ahView[2];
+        VkSampler ahSampler[2];
+        VkImageLayout aeLayout[2];
+        PreparePointShadowSlots(hCmd, ahView, ahSampler, aeLayout);
+        akBound[kPointShadowSlot] = {ahView[0], ahSampler[0], aeLayout[0]};
+        akBound[kPointShadowRawSlot] = {ahView[1], ahSampler[1], aeLayout[1]};
+        uiSamplerMask |= (1u << kPointShadowSlot) | (1u << kPointShadowRawSlot);
     }
     if (db.ps->skyAmbient && m_bSkyAmbientReady)
     {
@@ -1016,6 +1109,16 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     {
         k.rtFormats[1] = VK_FORMAT_R32G32_UINT;
         k.writeMask[1] = db.ps->writesTag ? 0x3 : 0;   // only receivers write the tag
+    }
+    if (PointShadowFaceActive())
+    {
+        // A point-light shadow face: depth only into the atlas, whatever the engine has bound.
+        memset(k.rtFormats, 0, sizeof(k.rtFormats));
+        memset(k.writeMask, 0, sizeof(k.writeMask));
+        k.blendEnable = 0;
+        k.dsFormat = m_kPshAtlas.format;
+        k.samples = 1;
+        m_uiPshFaceDraws++;
     }
     k.alphaTest = m_adwRS[D3DRS_ALPHATESTENABLE] && m_adwRS[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS;
     // Vertex attributes depend only on (vertex shader, declaration): cached for the last pair.
@@ -1124,7 +1227,19 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     uint32_t w = m_apRT[0] ? m_apRT[0]->Width() : (m_pDS ? m_pDS->Width() : 1);
     uint32_t h = m_apRT[0] ? m_apRT[0]->Height() : (m_pDS ? m_pDS->Height() : 1);
     ds.sc = {{0, 0}, {w, h}};
-    if (m_adwRS[D3DRS_SCISSORTESTENABLE])
+    if (PointShadowFaceActive())
+    {
+        // The face's rect in the atlas, whatever viewport the engine set (its cameras have the face's square frustum).
+        VkRect2D r = PointShadowFaceRect();
+        ds.vp.x = (float)r.offset.x + 0.5f;
+        ds.vp.y = (float)(r.offset.y + (int32_t)r.extent.height) + 0.5f;
+        ds.vp.width = (float)r.extent.width;
+        ds.vp.height = -(float)r.extent.height;
+        ds.vp.minDepth = 0.0f;
+        ds.vp.maxDepth = 1.0f;
+        ds.sc = r;
+    }
+    else if (m_adwRS[D3DRS_SCISSORTESTENABLE])
     {
         LONG x0 = std::max<LONG>(0, m_kScissor.left), y0 = std::max<LONG>(0, m_kScissor.top);
         LONG x1 = std::min<LONG>((LONG)w, m_kScissor.right), y1 = std::min<LONG>((LONG)h, m_kScissor.bottom);
@@ -1418,6 +1533,11 @@ SkipDynamic:
         PushCompareBuffer(hCmd);
     if (bSunShadow)
         PushSunShadowBlock(hCmd);
+    if (bPointShadow)
+    {
+        PushPointShadowBlock(hCmd);
+        PushPointShadowRows(hCmd);
+    }
     if (db.ps->skyAmbient && m_bSkyAmbientReady)
         PushSkyAmbientBlock(hCmd);
     if (db.ps->water && m_bWaterReady)
@@ -1519,6 +1639,8 @@ void VulkanDevice::DoDraw(D3DPRIMITIVETYPE eType, uint32_t uiVertexCount, uint32
     m_uiDrawCount++;
     m_uiFrameDraws++;
     m_kProf.draws++;
+    if (m_bReceiverAudit && m_pPS)
+        CountReceiverAudit();
     if (m_bShaderUsage && m_pPS)
     {
         ShaderUsage& u = m_kShaderUsage[m_pPS->m_kModule.codeHash];

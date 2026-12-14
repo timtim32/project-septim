@@ -1140,6 +1140,21 @@ public:
 #ifdef VIBLIVION
     // The free fly camera (ToggleFlyCam) is on, for the debug overlay.
     bool IsFlyCam() const { return bUFOMode; }
+    // The fly camera's position and rotation (radians: heading about z, pitch about x, positive looks down), for the
+    // debug overlay's Mark spot and the harness's FlyCam line.
+    const NiPoint3& GetFlyCamPos() const { return UFOCameraPos; }
+    float GetFlyCamHeading() const { return fUFOCameraHeading; }
+    float GetFlyCamPitch() const { return fUFOCameraPitch; }
+    // Turns the fly camera on (as ToggleFlyCam) and puts it at a position and rotation; UpdateUFOCamera applies them
+    // to the world camera from the next frame on.
+    void SetFlyCam(const NiPoint3& arPos, float afHeading, float afPitch)
+    {
+        if (!bUFOMode)
+            ToggleFlyCam();
+        UFOCameraPos = arPos;
+        fUFOCameraHeading = afHeading;
+        fUFOCameraPitch = afPitch;
+    }
 #endif
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x006697A0 XB1.2.1 0x82419640 PC1.2 0x00669250 PC1.1 0x00656090 PC1.0 0x006562F0 XB1.0 ?.

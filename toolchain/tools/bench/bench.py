@@ -3,7 +3,10 @@
 #
 #   python3 -I toolchain/tools/bench/bench.py run --game-dir DIR [--scenes B1,B6|all] [--configs off,user]
 #                                                 [--runs 3] [--set Display:iSSAOStrength=0 ...] [--label NAME]
-#                                                 [--shots 20,30]
+#                                                 [--shots 20,30] [--console "30:cmd;31:cmd"]
+#   python3 -I toolchain/tools/bench/bench.py run --game-dir DIR --mark NAME [--save quicksave] [--hour 16.5]
+#                                                 [--start 12] [--measure 20] (instead of --scenes)
+#   python3 -I toolchain/tools/bench/bench.py marks --game-dir DIR
 #   python3 -I toolchain/tools/bench/bench.py summary RUN_DIR
 #   python3 -I toolchain/tools/bench/bench.py compare RUN_A [RUN_B] [--a CONFIG] [--b CONFIG]
 #   python3 -I toolchain/tools/bench/bench.py restore
@@ -12,7 +15,9 @@
 # the game with the frame profiler on, and collects VkProfile.csv, the harness log and a screenshot. The ini is copied to
 # Oblivion.ini.bench-backup first and written back after every run, also when the game crashes or the runner is
 # interrupted; `restore` puts it back if the runner itself was killed. Configurations alternate per run (A B A B) to
-# spread thermal drift. Statistics cover the last Measure seconds before the harness quits; frames that created
+# spread thermal drift. --mark runs one spot taken in game with F10 Cheats > Teleport > Mark spot (Viblivion-marks.txt
+# in the game folder): the save loads, the player goes to the mark's cell or worldspace, then to its position, heading
+# and pitch, at the mark's hour; --console adds timed console commands (seconds after the harness starts) to the scene's. Statistics cover the last Measure seconds before the harness quits; frames that created
 # pipelines or compiled shaders are reported separately, as are load spikes.
 import argparse, csv, glob, hashlib, json, os, platform, shutil, signal, subprocess, sys, time
 
@@ -209,6 +214,65 @@ def scene_files(spec):
     return out
 
 
+# ---- marks (F10 Cheats > Teleport > Mark spot) ----------------------------------------------------------------------
+
+MARKS_FILE = 'Viblivion-marks.txt'
+
+
+def read_marks(game_dir):
+    """[(name, kind, place, (x, y, z), heading, pitch, hour, mode)] from the game folder's marks file (mode 0 the
+    player, 1 the player with collision off, 2 the free camera)."""
+    path = os.path.join(game_dir, MARKS_FILE)
+    out = []
+    if not os.path.exists(path):
+        return out
+    for line in open(path, encoding='latin-1'):
+        f = [x.strip() for x in line.split('|')]
+        if len(f) < 6 or line.lstrip().startswith(';'):
+            continue
+        kind, place = f[1].split(None, 1)
+        x, y, z = (float(v) for v in f[2].split())
+        heading, pitch = (float(v) for v in f[3].split())
+        out.append((f[0], kind, place, (x, y, z), heading, pitch, float(f[4]), int(f[5])))
+    return out
+
+
+def find_mark(game_dir, name):
+    marks = read_marks(game_dir)
+    hits = [m for m in marks if m[0] == name] or [m for m in marks if m[0].lower().startswith(name.lower())]
+    if not hits:
+        sys.exit(f'bench: no mark "{name}" in {os.path.join(game_dir, MARKS_FILE)} (bench.py marks lists them)')
+    return hits[-1]
+
+
+def mark_scene(a, game_dir, out):
+    """Writes a scene fragment for --mark into the run folder and returns its path."""
+    name, kind, place, (x, y, z), heading, pitch, hour, mode = find_mark(game_dir, a.mark)
+    go = f'coc {place}' if kind == 'interior' else f'player.positionworld {x:.0f} {y:.0f} {z:.0f} {heading:.0f} {place}'
+    cmds = ['1:set timescale to 1', f'2:{go}']
+    if mode in (1, 2):   # with the free camera too: the player then floats at the camera instead of falling
+        cmds.append('6:tcl')
+    # The player there (also with the free camera: the cell around the camera loads with the player), then the camera.
+    cmds += [f'7:player.setpos x {x:.0f}', f'7.2:player.setpos y {y:.0f}', f'7.4:player.setpos z {z:.0f}',
+             f'7.6:player.setangle z {heading:.1f}', f'7.8:player.setangle x {pitch:.1f}']
+    if mode == 2:
+        cmds.append(f'8:FlyCam {x:.1f} {y:.1f} {z:.1f} {heading:.2f} {pitch:.2f}')
+    path = os.path.join(out, 'M-' + ''.join(c if c.isalnum() or c in '-_' else '_' for c in name) + '.ini')
+    with open(path, 'w', encoding='latin-1') as f:
+        f.write(f'; Mark {name}: {kind} {place} at {x:.0f} {y:.0f} {z:.0f}, heading {heading:.1f}, pitch {pitch:.1f}\n')
+        f.write(f'[Bench]\nSave={a.save}\nStart={a.start:g}\nMeasure={a.measure:g}\n')
+        f.write(f'[General]\nfHarnessGameHour={a.hour if a.hour is not None else hour:g}\n')
+        f.write('sHarnessConsole=' + ';'.join(cmds) + '\n')
+    return path
+
+
+def cmd_marks(a):
+    game_dir = a.game_dir or os.environ.get('OBLIVION_DIR', '')
+    for name, kind, place, pos, heading, pitch, hour, mode in read_marks(game_dir):
+        print(f'{name}: {kind} {place} at {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}, heading {heading:.1f}, '
+              f'pitch {pitch:.1f}, hour {hour:.2f}, {("player", "player, no collision", "free camera")[mode]}')
+
+
 def machine_info(env):
     info = {'date': time.strftime('%Y-%m-%d %H:%M:%S'), 'macos': platform.mac_ver()[0], 'machine': platform.machine(),
             'vk_driver_files': env.get('VK_DRIVER_FILES', '') or env.get('VK_ICD_FILENAMES', '')}
@@ -240,9 +304,14 @@ def run_one(a, guard, game_dir, scene, cfg_name, cfg_sets, run_dir):
         text = ini_set(text, sec, k, v)
     for sec, k, v in cfg_sets:
         text = ini_set(text, sec, k, v)
+    console = ''
     for sec, k, v in frag:
         if sec.lower() != 'bench':
             text = ini_set(text, sec, k, v)
+            if sec == 'General' and k == 'sHarnessConsole':
+                console = v
+    if a.console:   # appended to the scene's console commands
+        text = ini_set(text, 'General', 'sHarnessConsole', ';'.join(c for c in (console, a.console) if c))
     for s in a.set:   # --set overrides the scene too (its console commands, hour)
         text = ini_set(text, *parse_set(s))
     shot = max(start - 1, 1)
@@ -300,7 +369,6 @@ def cmd_run(a):
     a.ini = a.ini or default_ini(a.exe)
     if not os.path.exists(a.exe) or not os.path.exists(a.ini):
         sys.exit(f'bench: missing {a.exe if not os.path.exists(a.exe) else a.ini}')
-    scenes = scene_files(a.scenes)
     configs = []
     for name in a.configs.split(','):
         path = os.path.join(HERE, 'settings', name + '.ini')
@@ -308,7 +376,10 @@ def cmd_run(a):
             sys.exit(f'bench: unknown settings set {name}')
         configs.append((name, read_fragment(path) + [parse_set(s) for s in a.set]))
     out = os.path.join(a.out, time.strftime('%Y%m%d-%H%M%S') + (f'-{a.label}' if a.label else ''))
+    if a.mark:
+        find_mark(game_dir, a.mark)   # before the run folder exists
     os.makedirs(out)
+    scenes = [mark_scene(a, game_dir, out)] if a.mark else scene_files(a.scenes)
     meta = machine_info(os.environ)
     meta.update(scenes=[os.path.basename(s) for s in scenes], configs=[c[0] for c in configs], runs=a.runs, set=a.set,
                 exe=os.path.abspath(a.exe))
@@ -446,6 +517,14 @@ def main():
     r.add_argument('--label', default='')
     r.add_argument('--out', default=os.path.join(REPO, 'build', 'macos', 'bench'))
     r.add_argument('--load-timeout', type=float, default=240.0, help='seconds allowed beyond the scene for loading')
+    r.add_argument('--console', default='', help='"T:command;T:command" (s after the harness starts), added to the scene\'s')
+    r.add_argument('--mark', default='', help='run at a spot from Viblivion-marks.txt (name or prefix) instead of --scenes')
+    r.add_argument('--save', default='quicksave', help='with --mark: the save to load first')
+    r.add_argument('--hour', type=float, default=None, help='with --mark: the game hour (default: the mark\'s)')
+    r.add_argument('--start', type=float, default=12.0, help='with --mark: seconds before the measurement')
+    r.add_argument('--measure', type=float, default=20.0, help='with --mark: seconds measured')
+    m = sub.add_parser('marks')
+    m.add_argument('--game-dir', default='')
     s = sub.add_parser('summary')
     s.add_argument('run')
     c = sub.add_parser('compare')
@@ -456,7 +535,7 @@ def main():
     sub.add_parser('restore')
     a = ap.parse_args()
     try:
-        {'run': cmd_run, 'summary': cmd_summary, 'compare': cmd_compare, 'restore': cmd_restore}[a.cmd](a)
+        {'run': cmd_run, 'summary': cmd_summary, 'compare': cmd_compare, 'restore': cmd_restore, 'marks': cmd_marks}[a.cmd](a)
     except KeyboardInterrupt as e:
         sys.exit(f'bench: interrupted ({e or "Ctrl+C"}); the game was stopped and the ini restored')
 

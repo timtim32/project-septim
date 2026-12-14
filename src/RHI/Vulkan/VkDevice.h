@@ -39,6 +39,11 @@ extern std::atomic<uint32_t> g_aStatPasses;
 
 class VulkanInstance;
 class VulkanDevice;
+
+// The package entry of a lit world pixel shader by its bytecode hash (VkReplacement.cpp, the generated table), or
+// nullptr; bPerVertex: the shader gets some of its lights summed per vertex (hair, SpeedTree), which no pixel-side
+// shadow can reach.
+const char* LitShaderName(uint64_t uiCode, bool& bPerVertex);
 class VkTextureObj;
 class VkCubeTextureObj;
 class VkVolumeTextureObj;
@@ -328,6 +333,9 @@ struct ShaderModule
     bool skyAmbient = false; // reads the SkyAmbient block (VkSkyAmbient.cpp)
     bool water = false;  // reads the Water block (VkWater.cpp)
     bool writesTag = false;  // writes the receiver tag at location 1 (VulkanDevice::m_kRecvTag)
+    bool pointShadow = false; // samples the point-light shadow atlas (s13, s14, the PointShadow block and the slot rows)
+    bool readsSunVarying = false; // pixel: reads the sun's per-vertex term at location 3, which only the replaced vertex
+                                  // shader writes (SpeedTree leaves, design D5); drawn only with that vertex shader
     std::unique_ptr<ShaderModule> repl, cmp;
 };
 
@@ -1349,6 +1357,54 @@ public:
     // contact shadow composite reads it.
     bool m_bSunRecord = false;          // the receiver tag is available
     uint64_t m_uiSunRecordPresent = ~0ull;  // the frame (m_uiPresents) the record was active in
+    // Point-light shadows (VkPointShadows.cpp).
+    bool InitPointShadows();          // the format check and the samplers (the binding is added by InitDrawResources)
+    void DestroyPointShadows();
+    void W_SetPointShadowAtlas(int iFaceSize, int iRows);
+    void W_BeginPointShadowFace(int iRow, int iFace, bool bClear);
+    void W_EndPointShadowFace();
+    void W_SetPointShadows(const PointShadowParams& kParams);
+    // Draws with a receiver module: the atlas (or the dummy) for s13 and s14 before rendering starts, then the block
+    // and the slot rows (push constant) once the pipeline is bound.
+    void PreparePointShadowSlots(VkCommandBuffer hCmd, VkImageView* pViews, VkSampler* pSamplers, VkImageLayout* pLayouts);
+    void PushPointShadowBlock(VkCommandBuffer hCmd);
+    void PushPointShadowRows(VkCommandBuffer hCmd);
+    bool PointShadowFaceActive() const { return m_iPshFaceRow >= 0; }
+    VkRect2D PointShadowFaceRect() const;
+    bool m_bPointShadowsReady = false;  // format, samplers, the binding and the push constant range exist
+    VkFormat m_ePshFormat = VK_FORMAT_UNDEFINED;
+    std::atomic<int> m_iPshFormatPublic{0};
+    GpuImage m_kPshAtlas;               // depth only, one allocation (iRows x 6 faces)
+    int m_iPshFaceSize = 0, m_iPshRows = 0;
+    int m_iPshFaceRow = -1, m_iPshFace = 0;   // the face being drawn (-1: none)
+    PointShadowParams m_kPsh = {};      // worker: the receivers' parameters
+    bool m_bPshBlockDirty = true;
+    VkBuffer m_hPshBlockBuffer = VK_NULL_HANDLE;
+    VkDeviceSize m_uiPshBlockOffset = 0;
+    uint64_t m_uiPshBlockSerial = ~0ull;
+    float m_afPshBlockViewport[6] = {};
+    int32_t m_aiPshRows[4] = {-1, -1, -1, -1};     // worker: the rows of light slots 0..3 for the next draws
+    // Receiver audit (SetReceiverAudit): per original pixel shader, cumulative over the session.
+    struct ReceiverAudit
+    {
+        uint64_t sunDraws = 0, sunLooked = 0;  // draws while the sun cascades are on; of those with the lookup
+        uint64_t pointDraws = 0, pointLooked = 0;  // draws with a shadowed light in a slot; of those with the lookup
+        uint32_t slots = 0;  // bit per slot that held a shadowed light
+        uint8_t replClass = 0;
+        bool replaced = false;
+    };
+    bool m_bReceiverAudit = false;
+    std::unordered_map<uint64_t, ReceiverAudit> m_kReceiverAudit;
+    uint64_t m_uiReceiverAuditLogged = 0;
+    void CountReceiverAudit();
+    void LogReceiverAudit();
+    void SetReceiverAudit(bool bOn) override;
+    int32_t m_aiPshPushed[4] = {-2, -2, -2, -2};   // what the bound command buffer has (-2: unknown)
+    VkPipeline m_hPshPushedPipeline = VK_NULL_HANDLE;
+    int32_t m_aiPshApiRows[4] = {-1, -1, -1, -1};  // front end: the last rows emitted
+    VkSampler m_hPshCompareSampler = VK_NULL_HANDLE, m_hPshRawSampler = VK_NULL_HANDLE;
+    GpuImage m_kPshDummy;               // 1x1 depth 1.0 (nothing in shadow)
+    uint32_t m_uiPshDraws = 0, m_uiPshFaceDraws = 0;
     // Waits for a queued shader (building it here if no worker has started it); bCancel drops it instead.
     void WaitShader(ShaderModule& m, bool bCancel = false);
     bool PrepareDraw(D3DPRIMITIVETYPE eType);
@@ -1394,6 +1450,12 @@ public:
     void SetReplacementShaders(uint32_t uiMask, int iCompare) override;
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
+    int PointShadowAtlasFormat() const override { return m_iPshFormatPublic.load(); }
+    void SetPointShadowAtlas(int iFaceSize, int iRows) override;
+    void BeginPointShadowFace(int iRow, int iFace, bool bClear) override;
+    void EndPointShadowFace() override;
+    void SetPointShadows(const PointShadowParams& kParams) override;
+    void SetPointShadowSlot(int iSlot, int iRow) override;
     void SetSkyAmbient(const SkyAmbientParams& kParams) override;
     void SetWaterParams(const WaterParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;

@@ -922,6 +922,7 @@ extern SettingT<INISettingCollection> bReplaceLand;
 extern SettingT<INISettingCollection> iSunShadowQuality;
 extern SettingT<INISettingCollection> iSunShadowDistance;
 extern SettingT<INISettingCollection> iSunShadowSoftness;
+extern SettingT<INISettingCollection> iPointShadowQuality;
 extern SettingT<INISettingCollection> iSkyAmbientStrength;
 extern SettingT<INISettingCollection> iSkyAmbientBounce;
 extern SettingT<INISettingCollection> iSkyAmbientContrast;
@@ -1433,6 +1434,9 @@ void BuildRows(SettingsPage& p)
     p.Child(R(TAB_LIGHTING, "Softness", "The blur of the sun shadows' edges.").Int(&iSunShadowSoftness)
         .Steps(kaiSunSoftSteps, N(kaiSunSoftSteps)).Format(SVF_PERCENT).Preset(100, 100, 100, 100).Default(100)
         .Flags(SRF_NEEDS_PARENT));
+    p.Add(R(TAB_LIGHTING, "Point-Light Shadows", "Shadows from the nearest torches, lanterns and fires (4, 8 or 12 "
+        "lights), indoors and out, in place of the original actor shadows.").Int(&iPointShadowQuality)
+        .Steps(kaiFour, 4).Names(kapQuality4).Rule(NeedsEnhanced).Preset(0, 1, 2, 3).Default(0));
     p.Add(R(TAB_LIGHTING, "Contact Shadows", "Small shadows where objects touch, traced on screen toward the sun.")
         .Int(&iContactShadowStrength).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
         .Preset(0, 50, 100, 100));
