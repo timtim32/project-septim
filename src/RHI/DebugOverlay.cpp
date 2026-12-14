@@ -8,6 +8,7 @@
 #include <SDL.h>
 
 #include <cfloat>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -19,7 +20,7 @@ namespace
 {
 struct Row
 {
-    enum Kind { INT, BOOL, TEXT, CHOICE } eKind;
+    enum Kind { INT, BOOL, TEXT, CHOICE, BUTTON } eKind;
     const char* pLabel;
     int* pInt;
     bool* pBool;
@@ -27,15 +28,29 @@ struct Row
     const char* pFormat;
     const char* (*pfnText)();
     const char* const* ppNames;
+    void (*pfnAction)(void*);
+    void* pContext;
+    bool bSameLine;
 };
 struct Section
 {
-    std::string kName;
+    std::string kName;     // as registered, "Tab/Header" or "Header"
+    std::string kTab;      // empty: the tab "Other"
+    std::string kHeader;
     std::vector<Row> kRows;
+};
+struct Action
+{
+    void (*pfn)(void*);
+    void* pContext;
 };
 
 std::recursive_mutex s_kLock;   // the intro movies pump and present from their own thread
 std::vector<Section> s_kSections;
+std::vector<std::string> s_kTabs;   // the declared tabs first (s_uiDeclaredTabs of them), then by first use
+size_t s_uiDeclaredTabs = 0;
+std::vector<Action> s_kPending;     // clicked buttons, for RunActions
+const char kOtherTab[] = "Other";
 ImGuiContext* s_pContext = nullptr;
 rhi::Texture* s_pFont = nullptr;
 rhi::Device* s_pFontDevice = nullptr;
@@ -48,14 +63,33 @@ UInt32 s_uiImageW = 1, s_uiImageH = 1;
 Uint64 s_uiLastTicks = 0;
 std::vector<uint8_t> s_kBlob;
 
+size_t FindTab(const std::string& akName)
+{
+    for (size_t i = 0; i < s_kTabs.size(); i++)
+        if (s_kTabs[i] == akName)
+            return i;
+    return s_kTabs.size();
+}
+
 Section& FindSection(const char* apName)
 {
     for (Section& s : s_kSections)
         if (s.kName == apName)
             return s;
     s_kSections.push_back(Section());
-    s_kSections.back().kName = apName;
-    return s_kSections.back();
+    Section& s = s_kSections.back();
+    s.kName = apName;
+    const char* pSlash = strchr(apName, '/');
+    if (pSlash)
+    {
+        s.kTab.assign(apName, pSlash - apName);
+        s.kHeader = pSlash + 1;
+        if (FindTab(s.kTab) == s_kTabs.size())
+            s_kTabs.push_back(s.kTab);
+    }
+    else
+        s.kHeader = apName;
+    return s;
 }
 
 void EnsureContext()
@@ -194,39 +228,107 @@ void MousePos(SInt32 aiX, SInt32 aiY)
     ImGui::GetIO().AddMousePosEvent(fX * s_uiImageW, fY * s_uiImageH);
 }
 
+void BuildRows(Section& s)
+{
+    ImGui::PushID(s.kName.c_str());
+    int iRow = 0;
+    for (Row& r : s.kRows)
+    {
+        ImGui::PushID(iRow++);
+        switch (r.eKind)
+        {
+        case Row::INT:
+            ImGui::SliderInt(r.pLabel, r.pInt, r.iMin, r.iMax, r.pFormat, ImGuiSliderFlags_AlwaysClamp);
+            break;
+        case Row::BOOL:
+            ImGui::Checkbox(r.pLabel, r.pBool);
+            break;
+        case Row::TEXT:
+            ImGui::TextUnformatted(r.pfnText ? r.pfnText() : "");
+            break;
+        case Row::CHOICE:
+            ImGui::Combo(r.pLabel, r.pInt, r.ppNames, r.iMax);
+            break;
+        case Row::BUTTON:
+            if (r.bSameLine && iRow > 1)
+                ImGui::SameLine();
+            if (ImGui::Button(r.pLabel))
+                s_kPending.push_back(Action{r.pfnAction, r.pContext});
+            break;
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+}
+
+// The sections of one tab (akTab empty: those without a tab) in a region that scrolls when they are taller than the
+// space left in the panel (akMax), so the frame rate and the tab bar stay in view.
+void BuildTab(const std::string& akTab, float afMinWidth, const ImVec2& akMax)
+{
+    float fLeft = akMax.y - ImGui::GetCursorPosY() - ImGui::GetStyle().WindowPadding.y;
+    float fMinHeight = ImGui::GetFrameHeightWithSpacing() * 3.0f;
+    if (fLeft < fMinHeight)
+        fLeft = fMinHeight;
+    float fMaxWidth = akMax.x - 2.0f * ImGui::GetStyle().WindowPadding.x;
+    if (afMinWidth > fMaxWidth)
+        afMinWidth = fMaxWidth;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(afMinWidth, 0.0f), ImVec2(fMaxWidth, fLeft));
+    if (ImGui::BeginChild("body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY))
+    {
+        for (Section& s : s_kSections)
+            if (s.kTab == akTab && ImGui::CollapsingHeader(s.kHeader.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                BuildRows(s);
+    }
+    ImGui::EndChild();
+}
+
+bool TabHasSections(const std::string& akTab)
+{
+    for (const Section& s : s_kSections)
+        if (s.kTab == akTab)
+            return true;
+    return false;
+}
+
 void BuildPanel()
 {
     ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(20.0f * s_fFontScale, 20.0f * s_fFontScale), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(380.0f * s_fFontScale, 0.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("viblivion debug  (F10 / Cmd+D)", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    // The panel stays inside the window: its size is capped here, its position is clamped after Begin.
+    float fMargin = 20.0f * s_fFontScale;
+    ImVec2 kMax(io.DisplaySize.x - 2.0f * fMargin, io.DisplaySize.y - 2.0f * fMargin);
+    if (kMax.x < 1.0f || kMax.y < 1.0f)
     {
+        fMargin = 0.0f;
+        kMax = io.DisplaySize;
+    }
+    ImGui::SetNextWindowPos(ImVec2(fMargin, fMargin), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), kMax);
+    if (ImGui::Begin("viblivion debug  (F10 / Cmd+D)", nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+    {
+        ImVec2 kPos = ImGui::GetWindowPos(), kSize = ImGui::GetWindowSize();
+        ImVec2 kClamped(fmaxf(fMargin, fminf(kPos.x, io.DisplaySize.x - fMargin - kSize.x)),
+            fmaxf(fMargin, fminf(kPos.y, io.DisplaySize.y - fMargin - kSize.y)));
+        if (kClamped.x != kPos.x || kClamped.y != kPos.y)
+            ImGui::SetWindowPos(kClamped);
         ImGui::Text("%.1f fps  (%.2f ms)", io.Framerate, io.Framerate > 0.0f ? 1000.0f / io.Framerate : 0.0f);
         ImGui::TextDisabled("Ctrl+click a slider to type a value");
-        for (Section& s : s_kSections)
+        float fMinWidth = 360.0f * s_fFontScale;
+        if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll))
         {
-            if (!ImGui::CollapsingHeader(s.kName.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-                continue;
-            ImGui::PushID(s.kName.c_str());
-            for (Row& r : s.kRows)
+            for (const std::string& kTab : s_kTabs)
             {
-                switch (r.eKind)
-                {
-                case Row::INT:
-                    ImGui::SliderInt(r.pLabel, r.pInt, r.iMin, r.iMax, r.pFormat, ImGuiSliderFlags_AlwaysClamp);
-                    break;
-                case Row::BOOL:
-                    ImGui::Checkbox(r.pLabel, r.pBool);
-                    break;
-                case Row::TEXT:
-                    ImGui::TextUnformatted(r.pfnText ? r.pfnText() : "");
-                    break;
-                case Row::CHOICE:
-                    ImGui::Combo(r.pLabel, r.pInt, r.ppNames, r.iMax);
-                    break;
-                }
+                if (!TabHasSections(kTab) || !ImGui::BeginTabItem(kTab.c_str()))
+                    continue;
+                BuildTab(kTab, fMinWidth, kMax);
+                ImGui::EndTabItem();
             }
-            ImGui::PopID();
+            if (TabHasSections(std::string()) && ImGui::BeginTabItem(kOtherTab))
+            {
+                BuildTab(std::string(), fMinWidth, kMax);
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
         }
     }
     ImGui::End();
@@ -405,6 +507,39 @@ void AddText(const char* apSection, const char* (*apfnText)())
     Row r = {Row::TEXT, "", nullptr, nullptr, 0, 0, nullptr, apfnText, nullptr};
     FindSection(apSection).kRows.push_back(r);
 }
+
+void AddButton(const char* apSection, const char* apLabel, void (*apfnAction)(void*), void* apContext, bool abSameLine)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    Row r = {Row::BUTTON, apLabel, nullptr, nullptr, 0, 0, nullptr, nullptr, nullptr, apfnAction, apContext, abSameLine};
+    FindSection(apSection).kRows.push_back(r);
+}
+
+void AddTab(const char* apName)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    std::string kName(apName);
+    size_t i = FindTab(kName);
+    if (i < s_uiDeclaredTabs)
+        return;
+    if (i < s_kTabs.size())
+        s_kTabs.erase(s_kTabs.begin() + i);
+    s_kTabs.insert(s_kTabs.begin() + s_uiDeclaredTabs++, kName);
+}
+
+void RunActions()
+{
+    std::vector<Action> kActions;
+    {
+        std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+        if (s_kPending.empty())
+            return;
+        kActions.swap(s_kPending);
+    }
+    for (const Action& a : kActions)
+        if (a.pfn)
+            a.pfn(a.pContext);
+}
 }  // namespace overlay
 
 #else   // no SDL: no overlay
@@ -420,6 +555,9 @@ void AddInt(const char*, const char*, int*, int, int, const char*) {}
 void AddBool(const char*, const char*, bool*) {}
 void AddChoice(const char*, const char*, int*, const char* const*, int) {}
 void AddText(const char*, const char* (*)()) {}
+void AddButton(const char*, const char*, void (*)(void*), void*, bool) {}
+void AddTab(const char*) {}
+void RunActions() {}
 }
 
 #endif
