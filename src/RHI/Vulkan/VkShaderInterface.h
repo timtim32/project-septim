@@ -56,9 +56,13 @@ enum : uint32_t
     kBindingCompare = 48,  // storage buffer: replacement comparison counters (comparison modules only)
     kBindingSunShadow = 49,    // uniform block SunShadow (sun shadow receivers only)
     kBindingSkyAmbient = 51,   // uniform block SkyAmbient (sky ambient receivers only)
+    kBindingWater = 52,        // uniform block Water (the replacement water shaders only)
     // Sky ambient receivers read the previous frame's ambient occlusion in pixel sampler slot s15 (the sun cascades
     // leave s13..s15 unread).
     kSkyAOSlot = 15,
+    // The replacement water shaders read the screen-space reflections' min/max depth chain (object foam) in pixel
+    // sampler slot s14 (their originals use s0..s4).
+    kWaterDepthSlot = 14,
     // Sun shadow receivers (replacement shaders whose originals use no sampler above s7) take the cascades in pixel
     // sampler slots: s8..s11 the depth with a comparison sampler, s12..s15 the same depth with a plain sampler.
     // Metal allows 16 samplers per stage, so they reuse slots instead of adding bindings.

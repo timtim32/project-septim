@@ -326,6 +326,7 @@ struct ShaderModule
     bool compare = false;    // this is a cmp module: draws push the comparison buffer
     bool sunShadow = false;  // samples the sun shadow cascades (s8..s15 and the SunShadow block, VkSunShadows.cpp)
     bool skyAmbient = false; // reads the SkyAmbient block (VkSkyAmbient.cpp)
+    bool water = false;      // reads the Water block (VkWater.cpp)
     bool writesTag = false;  // writes the receiver tag at location 1 (VulkanDevice::m_kRecvTag)
     std::unique_ptr<ShaderModule> repl, cmp;
 };
@@ -1049,6 +1050,21 @@ public:
     float m_afSkyBlockViewport[6] = {};
     void PushSkyAmbientBlock(VkCommandBuffer hCmd);
     void W_SetSkyAmbient(const SkyAmbientParams& kParams);
+    // Water style (VkWater.cpp): the Water block for the replacement water shaders, at binding 52.
+    WaterParams m_kWater = {};
+    bool m_bWaterReady = false;        // the set layout has the Water block
+    bool m_bWaterBlockDirty = true;
+    VkBuffer m_hWaterBlockBuffer = VK_NULL_HANDLE;
+    VkDeviceSize m_uiWaterBlockOffset = 0;
+    uint64_t m_uiWaterBlockSerial = ~0ull;
+    void PushWaterBlock(VkCommandBuffer hCmd);
+    void W_SetWaterParams(const WaterParams& kParams);
+    // Object foam: the frame whose SSR built the depth chain (m_kSsrPyr) before the water, and that run's P22, P32 and
+    // far (VkSSR.cpp); the water binds the chain in slot kWaterDepthSlot only in that frame.
+    uint64_t m_uiWaterChainPresent = ~0ull;
+    float m_afWaterChain[3] = {};
+    VkSampler m_hWaterDepthSampler = VK_NULL_HANDLE;   // nearest, clamp
+    void BindWaterDepth(VkCommandBuffer hCmd, VkImageView& hView, VkSampler& hSampler, VkImageLayout& eLayout);
     // Occlusion on the ambient term: the receivers mark the pixels they occluded in the receiver tag's r (below);
     // the composite skips the marked pixels in the frame the tag was active in.
     bool m_bSkyMarkReady = false;      // the receiver tag is available
@@ -1379,6 +1395,7 @@ public:
     void SetShaderUsageLog(bool bOn) override;
     void SetSunShadows(const SunShadowParams& kParams) override;
     void SetSkyAmbient(const SkyAmbientParams& kParams) override;
+    void SetWaterParams(const WaterParams& kParams) override;
     void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) override;
     void ApplyPostProcess(const PostProcessParams& kParams) override;
     void ApplyTonemap(Texture* pHdr, const TonemapParams& kParams) override;

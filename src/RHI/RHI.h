@@ -48,6 +48,7 @@ struct FrameParams;
 struct DebugViewParams;
 struct SunShadowParams;
 struct SkyAmbientParams;
+struct WaterParams;
 
 class Unknown
 {
@@ -324,6 +325,8 @@ public:
     virtual void SetSunShadows(const SunShadowParams& kParams) { (void)kParams; }
     // Sky ambient for the replacement lighting shaders from the next draw on (see SkyAmbientParams).
     virtual void SetSkyAmbient(const SkyAmbientParams& kParams) { (void)kParams; }
+    // The water style for the replacement water shaders from the next draw on (see WaterParams).
+    virtual void SetWaterParams(const WaterParams& kParams) { (void)kParams; }
     // The final post stage over the back buffer: after the image-space effects, before the interface.
     virtual void ApplyPostProcess(const PostProcessParams& kParams) { (void)kParams; }
     // The HDR final combine's unclipped result (pHdr, a float target the size of the current render target) mapped
@@ -553,7 +556,8 @@ enum ReplacementClass
 {
     kReplaceSLS = 1,  // ShadowLightShader exterior first pass (SLS2xxx: ambient, sun, texture)
     kReplaceLand = 2, // terrain: land.p first pass and texture layers, landlighting.p additive passes
-    kReplaceClassCount = 2,
+    kReplaceWater = 3, // water surface: water.p with the wave normal map (WATER000, WATER001, WATER007)
+    kReplaceClassCount = 3,
 };
 // Replacement shaders for the debug overlay: how many are registered and built, and the comparison counters
 // (set by the render thread; the counters are those of the last frame the comparison mode drew).
@@ -632,6 +636,24 @@ struct DebugViewParams
 // A shader with the flat ambient colour `flat` lights with max(flat, mix(flat, luma(flat) * F(n), fStrength)) per
 // channel: the sky sets the colour and the direction, the flat ambient the level and the floor.
 //
+// The water surface style (improve-water-shading): the replacement water shaders (kReplaceWater) shade the surface in
+// style 0 exactly as the originals; 1 multi-scale and 2 hex tiling break up the repeating wave pattern, add a sun
+// glint and a shore foam line. Sent once per world frame; the wind comes from the current water type.
+struct WaterParams
+{
+    int iStyle;               // 0 the original, 1 multi-scale, 2 hex tiling
+    float fWindVelocity;      // the water type's wind velocity (WATR, as the FFT spectrum takes it)
+    float fWindDirection;     // the water type's wind direction, degrees
+    // The depth map's value at the waterline: the terrain writes (water height + 50 - terrain height) / uDepthRange
+    // (TESWater.cpp, fWaterDepth), so 50 / uDepthRange.
+    float fDepthWaterline;
+    float afTune[12];         // style tuning (VkWater.cpp, WaterBlock)
+    int iFoamStyle;           // 0 off, 1 soft line, 2 edge, 3 lace, 4 lapping (styles 1 and 2 only)
+    float fTime;              // seconds, wrapping, for the foam's motion
+    float afFoamTune[12];     // foam tuning (VkWater.cpp, WaterBlock)
+    float fObjectFoam;        // foam width around objects (world units along the view ray); 0 none
+};
+
 // Receivers (the replacement SLS and terrain first-pass shaders) take the world normal from the depth: the view-space
 // position from gl_FragCoord, the draw's viewport and the projection below, its screen derivatives crossed (flat per
 // triangle), turned into the world by afViewToWorld. bOn is set around the world draw only, where that camera holds;
