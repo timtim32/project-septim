@@ -3361,6 +3361,7 @@ SettingT<INISettingCollection> bContactShadowDebug("bContactShadowDebug:Display"
 SettingT<INISettingCollection> iHeightFogDensity("iHeightFogDensity:Display", 0);     // percent; 0 = off
 SettingT<INISettingCollection> iHeightFogFalloff("iHeightFogFalloff:Display", 600);   // world units per e-fold
 SettingT<INISettingCollection> iHeightFogBase("iHeightFogBase:Display", 0);           // world units above the water
+SettingT<INISettingCollection> iHeightFogSky("iHeightFogSky:Display", 100);          // percent of the layer on the sky
 // Volumetric lighting (RHI/Vulkan/VkVolumetric.cpp): light scattered in the air, shadowed by the sun cascades; the
 // medium follows the height fog's layer (falloff and base) plus a haze. In the debug overlay and Oblivion.ini.
 SettingT<INISettingCollection> iVolumetricQuality("iVolumetricQuality:Display", 0);        // 0 off, 1 Medium .. 3 Ultra
@@ -3939,6 +3940,7 @@ static void ApplyHeightFog(NiD3DRenderer* apRenderer, bool abVolumetric)
         overlay::AddInt(kSection, "Density", &iHeightFogDensity.uValue.i, 0, 300, "%d%%");
         overlay::AddInt(kSection, "Falloff", &iHeightFogFalloff.uValue.i, 100, 10000, "%d units");
         overlay::AddInt(kSection, "Base above water", &iHeightFogBase.uValue.i, -5000, 5000, "%d units");
+        overlay::AddInt(kSection, "Sky", &iHeightFogSky.uValue.i, 0, 100, "%d%%");
         overlay::AddText(kSection, HeightFogStatus);
     }
     const rhi::FrameParams& f = s_kFrameParams;
@@ -3977,6 +3979,7 @@ static void ApplyHeightFog(NiD3DRenderer* apRenderer, bool abVolumetric)
     kParams.fDensity = Clamp(iHeightFogDensity.uValue.i, 0, 300) / 100.0f * 3.912f * 12.0f / f.fFogFar * s_fHeightFogHour;
     kParams.fFalloff = 1.0f / (float)Clamp(iHeightFogFalloff.uValue.i, 100, 10000);
     kParams.fBaseHeight = (bWater ? f.fWaterHeight : 0.0f) + (float)Clamp(iHeightFogBase.uValue.i, -5000, 5000);
+    kParams.fSkyShare = Clamp(iHeightFogSky.uValue.i, 0, 100) / 100.0f;   // exteriors only: the pass is off indoors
     static float s_fLoggedDensity = -1.0f;
     if (fabsf(kParams.fDensity - s_fLoggedDensity) > 0.1f * s_fLoggedDensity)
     {
@@ -5153,6 +5156,7 @@ static bool ApplyVolumetric(NiD3DRenderer* apRenderer)
     k.fExtinction = fDensity * 3.912f * 3.0f / f.fFogFar * fHour * fWeather;
     k.fFalloff = 1.0f / (float)Clamp(iHeightFogFalloff.uValue.i, 100, 10000);
     k.fBaseHeight = (bWater ? f.fWaterHeight : 0.0f) + (float)Clamp(iHeightFogBase.uValue.i, -5000, 5000);
+    k.fSkyShare = f.bInterior ? 0.0f : Clamp(iHeightFogSky.uValue.i, 0, 100) / 100.0f;
     k.fHaze = fDensity * 6.0e-5f * fHour * fWeather;
     // The air's light. Exteriors: the fog colour split by the ratio of the flat ambient to the sunlight, the ambient
     // share in the sky ambient's colour (its SH's mean, luminance 1). Interiors: the cell's ambient, no sun, a thin

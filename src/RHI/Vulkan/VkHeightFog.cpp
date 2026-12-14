@@ -5,7 +5,13 @@
 // a fog amount F = 1 - exp(-optical depth), and blends the weather's fog colour over the scene by only what F adds
 // to the engine's own fog at that distance: the engine already mixed the scene toward the same colour by
 // f = saturate((distance - fog near) / (fog far - fog near)), so the pass blends by (F - f) / (1 - f) where F > f.
-// The result is max(F, f) of fog: nothing changes at or beyond fog far, where f = 1. Sky pixels are left alone.
+// The result is max(F, f) of fog: nothing changes at or beyond fog far, where f = 1.
+//
+// Sky pixels (depth at the far plane) take the layer along their own ray up to fog far, with the optical depth scaled
+// by the sky share and no engine fog to subtract (the dome keeps its authored colours): F = 1 - exp(-share x depth).
+// A ray just above a fogged hill top runs on through the same layer, so the sky beside a silhouette gets at least the
+// hill's fog and the layer shows no edge there; rays that climb out of the layer collect little. Share 0 leaves the
+// sky untouched (fix-fog-sky-edge).
 
 #include "RHI/Vulkan/VkDevice.h"
 
@@ -34,7 +40,7 @@ struct HfPushConstants
     float afR1[4];     // w: P32
     float afR2[4];     // w: camera height above the base height (world units)
     float afFog[4];    // rgb: the weather's fog colour; a: extinction at the base height (per world unit)
-    float afPrm[4];    // x: height falloff (per world unit); y: fog near; z: fog far
+    float afPrm[4];    // x: height falloff (per world unit); y: fog near; z: fog far; w: sky share (0..1)
 };
 static_assert(sizeof(HfPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 
@@ -46,9 +52,11 @@ const char kHfFragment[] =
     "void main() {\n"
     "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
     "    float d = texelFetch(uDepth, p, 0).r;\n"
-    "    if (d >= 0.999999) discard;\n"   // sky: the dome has its own horizon colours
-    "    float z = pc.r1.w / (d - pc.r0.w);\n"
-    "    vec3 v = vec3(z * ((vec2(p) + 0.5) * pc.view.xy + pc.view.zw), z);\n"
+    "    bool sky = d >= 0.999999;\n"
+    "    if (sky && pc.prm.w <= 0.0) discard;\n"   // sky share 0: the dome keeps its own horizon colours
+    "    vec3 v = vec3((vec2(p) + 0.5) * pc.view.xy + pc.view.zw, 1.0);\n"
+    // Sky: the ray to fog far; otherwise the pixel's view position.
+    "    v *= sky ? pc.prm.z / length(v) : pc.r1.w / (d - pc.r0.w);\n"
     "    float L = length(v);\n"
     // The ray's total change in world height, and the closed form of the integral of a * exp(-b * h) along it:
     // a * exp(-b * h0) * L * (1 - exp(-x)) / x with x = b * dz (1 - x / 2 near 0).
@@ -57,8 +65,8 @@ const char kHfFragment[] =
     "    float h0 = clamp(b * pc.r2.w, -20.0, 80.0);\n"
     "    float x = max(b * dz, -40.0);\n"
     "    float g = abs(x) < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;\n"
-    "    float F = 1.0 - exp(-pc.fog.a * exp(-h0) * L * g);\n"
-    "    float fe = clamp((L - pc.prm.y) / max(pc.prm.z - pc.prm.y, 1.0), 0.0, 1.0);\n"
+    "    float F = 1.0 - exp(-pc.fog.a * exp(-h0) * L * g * (sky ? pc.prm.w : 1.0));\n"
+    "    float fe = sky ? 0.0 : clamp((L - pc.prm.y) / max(pc.prm.z - pc.prm.y, 1.0), 0.0, 1.0);\n"
     "    outColor = vec4(pc.fog.rgb, max(F - fe, 0.0) / max(1.0 - fe, 1e-4));\n"
     "}\n";
 
@@ -198,6 +206,7 @@ void VulkanDevice::W_ApplyHeightFog(const HeightFogParams& k)
     kPC.afPrm[0] = k.fFalloff;
     kPC.afPrm[1] = f.fFogNear;
     kPC.afPrm[2] = f.fFogFar;
+    kPC.afPrm[3] = k.fSkyShare;
 
     // The depth buffer readable by the fragment shader (an execution and memory dependency on its writes even when
     // it already is in its sampled layout).
