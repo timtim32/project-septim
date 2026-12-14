@@ -46,10 +46,10 @@
 - [x] 5.1 Build with `ninja -C build/macos`.
 - [x] 5.2 Smoke run: one short City Isle run on Save 9 at 60 fps, audio muted, with the cheat lines as harness console
   commands. Verify: Harness.log shows each line ran, positions as in 4.2, the run ends normally at 59.8 fps (capped).
-- [ ] 5.3 In-game check of the panel, on the ultrawide window and on a 1280x720 window: all five tabs, the longest tab
+- [x] 5.3 In-game check of the panel, on the ultrawide window and on a 1280x720 window: all five tabs, the longest tab
   scrolls to its last section, the panel dragged half off screen comes back, a switch to the smaller window keeps it
   inside, a slider in each tab still changes its effect. Verify: every step behaves as in the debug-overlay spec.
-- [ ] 5.4 In-game check of the Cheats tab on the ultrawide window, by clicking: Pier from City Isle and from an
+- [x] 5.4 In-game check of the Cheats tab on the ultrawide window, by clicking: Pier from City Isle and from an
   interior; Sunset glint twice (collision stays off), then Pier (collision on, standing); Weye shore and Vilverin;
   18:00 + Time scale 1 (dusk holds); Rain then Clear (immediate); HUD twice; Water twice; every toggle's box matches its
   state, also after `tgm` typed in the console. Verify: every step behaves as in the debug-cheats spec.
