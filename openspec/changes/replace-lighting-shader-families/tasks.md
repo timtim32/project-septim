@@ -18,16 +18,16 @@
 
 ## 4. Parallax
 
-- [ ] 4.1 `PARALLAX` in the ADTS, AD, DiffusePt and Specular sources (PAR2000–2029), class parallax; verify the off state exact, the parallax walls of the Market District shadowed at noon, and PAR2004/2025 taking the point shadows in an interior
+- [x] 4.1 `PARALLAX` in the ADTS, AD, DiffusePt and Specular sources (PAR2000–2029), class parallax; verify the off state exact, the parallax walls of the Market District shadowed at noon, and PAR2004/2025 taking the point shadows in an interior
 
 ## 5. Skin and hair
 
-- [ ] 5.1 `FACEGENBLEND` in the ADTS, AD and DiffusePt sources (SKIN2000–2009), class skin and hair; verify the off state exact and an NPC's face in a building's shadow as dark as the ground
+- [x] 5.1 `FACEGENBLEND` in the ADTS, AD and DiffusePt sources (SKIN2000–2009), class skin and hair; verify the off state exact and an NPC's face in a building's shadow as dark as the ground
 - [ ] 5.2 Hair source: the primary light per pixel takes its visibility (the sun's cascades or the point's row); the per-vertex lights stay; verify the off state exact and hair darkened in shadow
 
 ## 6. AD and DiffusePt families
 
-- [ ] 6.1 AD source (folds `kSlsAmbDiffPS`): `LIGHTS=2/3`, `SI`, `PROJ_SHADOW`; DiffusePt source (folds `kDiffusePtPS`); verify the off state exact for every permutation that draws and the receiver audit clean in the Anvil castle and Vilverin
+- [x] 6.1 AD source (folds `kSlsAmbDiffPS`): `LIGHTS=2/3`, `SI`, `PROJ_SHADOW`; DiffusePt source (folds `kDiffusePtPS`); verify the off state exact for every permutation that draws and the receiver audit clean in the Anvil castle and Vilverin
 
 ## 7. Vegetation
 

@@ -197,3 +197,15 @@ revert; no data changes.
     Lighting30Shader.
   - Remaining receiver gaps in the Market District: GRASS2002, STLEAF2001 (tasks 7.1, 7.2) and SLS2080/2081, the
     engine's own SimpleShadow actor-shadow pass (not a lit receiver; out of scope).
+- **AD and DiffusePt families** (task 6.1, and with it the AD/DiffusePt parts of 4.1 and 5.1): the rows without a
+  hand source (SLS2027–2030, 2032–2034, PAR2012–2021, SKIN2004–2009) are patched translations by light colour
+  (`PatchLightColours`, which also takes hair's c2): every read of c2–c4 becomes the colour times its light's
+  visibility (c2 the sun, in DiffusePt point slot 0; c3, c4 point slots 1, 2). In all 23 translations c2–c4 are read
+  only as light colours (checked), so the patch is exact by construction with the features off; the cost is lookups
+  on pixels facing away from a light. These rows write no record or sky mark (`kHookNoTag`); SLS2031/2035/2036 keep
+  their hand sources. Offline: all compile off, on and as the comparison module.
+  - Run `rlsf7` (quicksave, then Vilverin at 14 s, features off, then on at 42 s): registry "130 rows (SLS 79, terrain
+    7, water 3, parallax 29, skin and hair 12)"; with the features off every drawn row 0.000000: PAR2002/2010/2024,
+    SKIN2000–2002, SLS2000/2001/2003/2005/2009/2018/2031/2039/2041/2048/2049/2066–2068, SM3LL003/010/011/013
+    [measured]. With point shadows on SKIN2002, SKIN2006 (patched AD), SLS2009/2021/2031/2041 look up their slots'
+    rows on every draw. The patched AD/DiffusePt rows did not draw with the features off (off state unmeasured).

@@ -1762,10 +1762,14 @@ layout(set = 0, binding = 30) uniform sampler2D wtr_depth;
 // the sun's diffuse term (multiplied by c9 again), so it is skipped.
 const char kSm3LightingPatch[] = "";
 
-// HairShader's hair.p (HAIR2000-2002, one bytecode; its point lights are per-vertex, in v0): no source of its own
-// either. The sun's colour c2 feeds every sun term (the wrapped diffuse, the rim, the highlight), so the replacement is
-// the translation's shader_main with c2 read as the sun's colour times its visibility (PatchSunColour).
-const char kSunColourPatch[] = "";
+// Patched translations by light colour (design D7): HairShader's hair.p (HAIR2000-2002, one bytecode; its point
+// lights are per-vertex, in v0) and the AD and DiffusePt families' rows without a hand source (SLS2027-2034,
+// PAR2012-2021, SKIN2004-2009). In these the light colours c2-c4 are read only as such and feed every term of their
+// light (diffuse, rim, wrap, highlight), so the replacement is the translation's shader_main with each colour read as
+// the colour times its light's visibility (PatchLightColours): c2 the sun (DiffusePt: point slot 0), c3 and c4 point
+// slots 1 and 2. Exact with the features off. The visibility is looked up wherever the colour is non-zero, also on
+// pixels facing away from the light.
+const char kLightColourPatch[] = "";
 
 // The translation's shader_main (from "\nvoid shader_main() {" to the entry point) as repl_main: oC0 becomes a local
 // that is returned, and after each multiply by c9 (the sun's colour: the diffuse term, then in the SPECULAR
@@ -1827,25 +1831,57 @@ std::string PatchSm3Lighting(std::string kMain, int iSkip)
     return iSun ? kOut : std::string();
 }
 
-// The translation's shader_main as repl_main with every read of psc.c[2] replaced by repl_sun, the sun's colour
-// times its visibility. Exact with the sun shadows off (repl_sun is c2). Empty when the code does not read c2.
-std::string PatchSunColour(std::string kMain)
+// The translation's shader_main as repl_main with the reads of the light colours psc.c[2]-psc.c[4] replaced by
+// repl_l0-repl_l2, each its colour times its light's visibility (bPointsOnly: c2 is point slot 0, not the sun).
+// Empty when the code reads none of them.
+std::string PatchLightColours(std::string kMain, bool bPointsOnly)
 {
-    size_t uiHead = kMain.find("void shader_main() {\n");
     size_t uiClose = kMain.rfind("\n}\n");
-    if (uiHead != 0 || uiClose == std::string::npos || kMain.find("psc.c[2]") == std::string::npos)
+    if (kMain.rfind("void shader_main() {\n", 0) != 0 || uiClose == std::string::npos)
         return std::string();
     std::string kBody = kMain.substr(21, uiClose + 1 - 21);
     std::string kTail = kMain.substr(uiClose + 3);
-    for (size_t i = 0; (i = kBody.find("psc.c[2]", i)) != std::string::npos; i += 8)
-        kBody.replace(i, 8, "repl_sun");
+    bool abUsed[3] = {};
+    for (int iSlot = 0; iSlot < 3; iSlot++)
+    {
+        char acFrom[16], acTo[16];
+        snprintf(acFrom, sizeof(acFrom), "psc.c[%d]", iSlot + 2);
+        snprintf(acTo, sizeof(acTo), "repl_l%d", iSlot);
+        for (size_t i = 0; (i = kBody.find(acFrom, i)) != std::string::npos; i += 7)
+        {
+            kBody.replace(i, 8, acTo);
+            abUsed[iSlot] = true;
+        }
+    }
+    if (!abUsed[0] && !abUsed[1] && !abUsed[2])
+        return std::string();
     for (size_t i = 0; (i = kBody.find("oC0", i)) != std::string::npos; i += 6)
         kBody.replace(i, 3, "repl_c");
     for (size_t i = 0; (i = kBody.find("return;", i)) != std::string::npos; i += 14)
         kBody.replace(i, 7, "return repl_c;");
-    return "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n    vec4 repl_sun = psc.c[2];\n"
-           "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n    repl_sun.xyz *= ssh_sun_visibility_for(psc.c[2].xyz);\n#endif\n" +
-           kBody + "#ifdef SUN_SHADOWS\n    repl_c.rgb *= ssh_tint;\n#endif\n    return repl_c;\n}\n" + kTail;
+    std::string kHead = "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n";
+    std::string kPoint;
+    for (int iSlot = 0; iSlot < 3; iSlot++)
+    {
+        if (!abUsed[iSlot])
+            continue;
+        char acLine[160];
+        snprintf(acLine, sizeof(acLine), "    vec4 repl_l%d = psc.c[%d];\n", iSlot, iSlot + 2);
+        kHead += acLine;
+        if (iSlot == 0 && !bPointsOnly)
+            continue;
+        snprintf(acLine, sizeof(acLine), "    repl_l%d.xyz *= psh_visibility_for(psc.c[%d].xyz, %d);\n", iSlot, iSlot + 2,
+                 iSlot);
+        kPoint += acLine;
+    }
+    if (abUsed[0] && !bPointsOnly)
+        kHead += "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n    repl_l0.xyz *= ssh_sun_visibility_for(psc.c[2].xyz);\n"
+                 "#endif\n";
+    if (!kPoint.empty())
+        kHead += "#ifdef POINT_SHADOWS\n    psh_prepare();\n" + kPoint + "#endif\n";
+    return kHead + kBody +
+           "#ifdef SUN_SHADOWS\n    repl_c.rgb *= ssh_tint;\n#endif\n"
+           "#ifdef POINT_SHADOWS\n    repl_c.rgb *= psh_tint;\n#endif\n    return repl_c;\n}\n" + kTail;
 }
 
 // The hand-written sources still in use, by package entry: the generated row gives the hash, sampler mask and
@@ -1897,8 +1933,14 @@ bool FamilyRow(const GeneratedShader& g, ReplacementEntry& e)
     }
     if (!strcmp(g.pFamily, "hair"))
     {
-        e.pSource = kSunColourPatch;
+        e.pSource = kLightColourPatch;
         e.uiHooks = kHookSun | kHookNoTag;
+        return true;
+    }
+    if (!strcmp(g.pFamily, "AD") || !strcmp(g.pFamily, "DiffusePt"))
+    {
+        e.pSource = kLightColourPatch;
+        e.uiHooks = (!strcmp(g.pFamily, "AD") ? kHookSun : 0) | kHookPoint | kHookNoTag;
         return true;
     }
     if (!strcmp(g.pFamily, "EnvMap") && strstr(g.pMacros, "EYE"))
@@ -2033,17 +2075,18 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         uiEntry > uiMain)
         kSource = PatchSm3Lighting(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
                                    strstr(e->pDefines, "FACEGENBLEND") ? 1 : 0);
-    if (e->pSource == kSunColourPatch && uiMain != std::string::npos && uiEntry != std::string::npos &&
+    if (e->pSource == kLightColourPatch && uiMain != std::string::npos && uiEntry != std::string::npos &&
         uiEntry > uiMain)
-        kSource = PatchSunColour(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1));
+        kSource = PatchLightColours(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
+                                    strstr(e->pDefines, "LIGHTS=") && !(e->uiHooks & kHookSun));
     const char* pSource = e->pSource && !kSource.empty() ? kSource.c_str() : nullptr;
     char acWhy[160] = "";
     if (!pSource)
     {
         if (e->pSource == kSm3LightingPatch)
             snprintf(acWhy, sizeof(acWhy), "no sun term (c9 multiply) in the translation");
-        else if (e->pSource == kSunColourPatch)
-            snprintf(acWhy, sizeof(acWhy), "the translation does not read the sun's colour (c2)");
+        else if (e->pSource == kLightColourPatch)
+            snprintf(acWhy, sizeof(acWhy), "the translation reads no light colour (c2-c4)");
         else
             snprintf(acWhy, sizeof(acWhy), "no source for class %u", (unsigned)e->uiClass);
     }
