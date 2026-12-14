@@ -39,6 +39,11 @@ extern std::atomic<uint32_t> g_aStatPasses;
 
 class VulkanInstance;
 class VulkanDevice;
+
+// The package entry of a lit world pixel shader by its bytecode hash (VkReplacement.cpp, the generated table), or
+// nullptr; bPerVertex: the shader gets some of its lights summed per vertex (hair, SpeedTree), which no pixel-side
+// shadow can reach.
+const char* LitShaderName(uint64_t uiCode, bool& bPerVertex);
 class VkTextureObj;
 class VkCubeTextureObj;
 class VkVolumeTextureObj;

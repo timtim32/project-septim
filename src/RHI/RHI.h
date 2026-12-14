@@ -602,7 +602,10 @@ enum ReplacementClass
     kReplaceSLS = 1,  // ShadowLightShader exterior first pass (SLS2xxx: ambient, sun, texture)
     kReplaceLand = 2,  // terrain: land.p first pass and texture layers, landlighting.p additive passes
     kReplaceWater = 3,  // water surface: water.p with the wave normal map (WATER000, WATER001, WATER007)
-    kReplaceClassCount = 3,
+    kReplaceParallax = 4,  // ParallaxShader (PAR2xxx: the ADTS, AD, DiffusePt and Specular families with PARALLAX)
+    kReplaceSkin = 5,  // SkinShader (SKIN2xxx, FaceGen heads), HairShader (HAIR2xxx) and the eyes (EnvMap EYE)
+    kReplaceVegetation = 6,  // tall grass (GRASS2xxx), distant LOD (DISTLOD2001) and SpeedTree leaves and fronds
+    kReplaceClassCount = 6,
 };
 // Replacement shaders for the debug overlay: how many are registered and built, and the comparison counters
 // (set by the render thread; the counters are those of the last frame the comparison mode drew).

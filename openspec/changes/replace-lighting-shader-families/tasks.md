@@ -2,13 +2,13 @@
 
 ## 1. Registry and tools
 
-- [ ] 1.1 Generator tool in toolchain/tools/: parse the macro tables in src/BSShader/*Shader.cpp (SLS, PAR, SKIN, HAIR, GRASS, DISTLOD, SpeedTree), hash the package-010 bytecode, write the generated include (hash, name, family, macros, sampler mask, constant count); verify it lists every row of audit.md that lights geometry
-- [ ] 1.2 `kEntries` built from the generated include, with the classes of D4 and their ini switches, overlay rows and mask bits; verify with the log that the new classes register and switch live
-- [ ] 1.3 Receiver audit marks per-vertex lights (hair, SpeedTree) apart from gaps, and prints package names; verify in one City Isle run
+- [x] 1.1 Generator tool in toolchain/tools/: parse the macro tables in src/BSShader/*Shader.cpp (SLS, PAR, SKIN, HAIR, GRASS, DISTLOD, SpeedTree), hash the package-010 bytecode, write the generated include (hash, name, family, macros, sampler mask, constant count); verify it lists every row of audit.md that lights geometry
+- [x] 1.2 `kEntries` built from the generated include, with the classes of D4 and their ini switches, overlay rows and mask bits; verify with the log that the new classes register and switch live
+- [x] 1.3 Receiver audit marks per-vertex lights (hair, SpeedTree) apart from gaps, and prints package names; verify in one City Isle run
 
 ## 2. ADTS family
 
-- [ ] 2.1 ADTS source with the original macros (folds `kSlsExteriorPS` and `kSlsPointSpecPS`): one light, `LIGHTS=2`, `SPECULAR`, `SI`, `HAIR`, `PROJ_SHADOW`, `MODELSPACENORM`, `STBB`; verify comparison mode max diff 0 for every SLS20xx ADTS permutation that draws, with the features off
+- [x] 2.1 ADTS source with the original macros (folds `kSlsExteriorPS` and `kSlsPointSpecPS`): one light, `LIGHTS=2`, `SPECULAR`, `SI`, `HAIR`, `PROJ_SHADOW`, `MODELSPACENORM`, `STBB`; verify comparison mode max diff 0 for every SLS20xx ADTS permutation that draws, with the features off
 - [ ] 2.2 Sun and point hooks per term (D3) for the ADTS permutations; verify the cobblestone street in front of the Merchant's Inn at noon takes the buildings' shadows (shot), and the receiver audit lists no ADTS permutation without the lookup
 
 ## 3. Specular and EnvMap

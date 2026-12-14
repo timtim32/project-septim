@@ -21,6 +21,7 @@
 #include <atomic>
 #include <string.h>
 #include <string>
+#include <vector>
 
 namespace rhi
 {
@@ -33,6 +34,15 @@ namespace vk
 namespace
 {
 
+// The shader hooks a registry row takes, where the backend has their resources (BuildReplacement).
+enum : uint8_t
+{
+    kHookSun = 1,     // SUN_SHADOWS: the sun's terms take the cascades
+    kHookSky = 2,     // SKY_AMBIENT: the flat ambient takes the sky ambient
+    kHookPoint = 4,   // POINT_SHADOWS: each point light's terms take its slot's row
+    kHookWater = 8,   // WATER_STYLES: the water style block
+};
+
 struct ReplacementEntry
 {
     uint64_t uiCode;     // FNV-1a 64 of the original bytecode
@@ -42,8 +52,39 @@ struct ReplacementEntry
     const char* pDefines;
     uint32_t uiSamplers; // the original's sampler mask the source expects
     uint32_t uiConsts;   // the original's float constant count the source expects
-    const char* pSource = nullptr;  // the class source when the class has more than one (the land class)
+    const char* pSource;
+    uint8_t uiHooks;     // kHook*
 };
+
+// Every pixel shader the engine compiles for lit world geometry, from its macro tables and the package-010
+// bytecode (toolchain/tools/gen_replacement_table.py; replace-lighting-shader-families design D2).
+struct GeneratedShader
+{
+    uint64_t uiCode;
+    const char* pName;
+    const char* pFamily;   // the HLSL file: ADTS, AD, DiffusePt, Specular, EnvMap, land, landlighting, hair, ...
+    const char* pMacros;   // the engine's macros for this permutation
+    uint32_t uiSamplers;
+    uint32_t uiConsts;
+};
+const GeneratedShader kGenerated[] = {
+#include "ReplacementTable.inc"
+};
+
+// The class of a generated shader: by its shader class (package prefix), the terrain by its HLSL file.
+uint8_t ClassOf(const GeneratedShader& g)
+{
+    if (!strncmp(g.pName, "PAR", 3))
+        return kReplaceParallax;
+    if (!strncmp(g.pName, "SKIN", 4) || !strncmp(g.pName, "HAIR", 4) ||
+        (!strcmp(g.pFamily, "EnvMap") && strstr(g.pMacros, "EYE")))
+        return kReplaceSkin;
+    if (!strncmp(g.pName, "GRASS", 5) || !strncmp(g.pName, "DISTLOD", 7) || !strncmp(g.pName, "ST", 2))
+        return kReplaceVegetation;
+    if (!strcmp(g.pFamily, "land") || !strcmp(g.pFamily, "landlighting"))
+        return kReplaceLand;
+    return kReplaceSLS;
+}
 
 // Sun shadow receivers, shared by the classes whose sun term takes the cascades (SLS and land.p). Spliced in front
 // of the class source when the backend can bind the cascades (SUN_SHADOWS, and SUN_RECORD for the record).
@@ -517,25 +558,40 @@ void ssh_record(vec3 sun, vec3 light, float visAll, bool killed) {
 #endif
 )glsl";
 
-// ShadowLightShader exterior first pass, pixel stage (package 013, ps_2_x). One source for the family; the defines
-// select the permutation as the original HLSL did. Inputs, all from the original vertex shaders:
-//   t0.xy  base and normal map coordinates          t1.xyz  sun direction in tangent space
-//   t2.xyz point light direction (POINT_LIGHT)      t3.xyz  half vector (SPECULAR)
-//   t4     attenuation map coordinates, xy and zw (POINT_LIGHT)
-//   t7     shadow map (xy) and shadow mask (zw) coordinates (SHADOW_MAP); fade (x, FADE_NOISE)
-//   v0     vertex colour                             v1      fog colour (rgb) and fog amount (w)
-// Constants: c1 AmbientColor (a = material alpha), c2 PSLightColor (sun), c3 the point light's colour, c6
-// EmittanceColor, c7 Toggles (x > 0: vertex colours, y > 0: fog in the shader, z: specular power). Samplers: s0
-// BaseMap, s1 NormalMap (a = gloss), s4 GlowMap, s5 AttenuationMap, s6 ShadowMap, s7 ShadowMaskMap.
-// Defines:
-//   SUN_SCALE    the sun is scaled by this constant (0.85 in SLS2006)
-//   SHADOW_MAP   the sun is scaled by mask * (shadow - 1) + 1 (the canopy and actor shadow maps)
-//   GLOW         the glow map times EmittanceColor adds to the ambient
-//   POINT_LIGHT  one point light, attenuated by two lookups of the attenuation map
-//   SPECULAR     specular from the half vector and the normal map's gloss, shadowed with the sun
-//   FADE_NOISE   no vertex colours; discarded where t7.x > 0.1, darkened by a noise lookup of s6 at t0 * 20
-// Every expression keeps the original's order of additions and multiply-adds, so both compile alike.
-const char kSlsExteriorPS[] = R"glsl(
+// ShadowLightShader's ADTS.p, pixel stage (package 010, ps_2_x): the first pass of a lit object (ambient, the sun or the
+// first light, one more point light, specular, the texture), for SLS2000-2022 and the parallax and skin classes
+// (replace-lighting-shader-families). The original macros select the permutation:
+//   PROJ_SHADOW    the sun is scaled by mask * (shadow - 1) + 1 (the canopy and actor shadow maps, s6 at t7.xy and s7
+//                  at t7.zw)
+//   SI             the glow map (s4) times EmittanceColor (c6) adds to the ambient
+//   HAIR           the hair layer (s4, blended by its alpha) over the base, tinted by c6 through v0.y; its highlight
+//                  runs along the hair (SPECULAR)
+//   LIGHTS=2       one point light (c3): direction t2, attenuation map s5 at t4 (with SPECULAR: t5, and t4 its half
+//                  vector)
+//   SPECULAR       the sun's highlight from the half vector t3 and the normal map's gloss (s1 alpha)
+//   STBB           the sun scaled by 0.85 (SpeedTree branches)
+//   LODLANDCLIP    no vertex colours; darkened by a noise lookup of s6 at t0 * 20, and without PROJ_SHADOW discarded
+//                  where t7.x > 0.1 (MODELSPACENORM: the normal map is in model space, the same in the pixel stage)
+// Other inputs: t0.xy base and normal map coordinates, t1.xyz the sun's direction, v0 vertex colour, v1 fog colour and
+// amount. Constants: c1 AmbientColor (a = material alpha), c2 the sun's colour, c7 Toggles (x > 0: vertex colours,
+// y > 0: fog in the shader, z: specular power). Every expression keeps the translation's order of additions and
+// multiply-adds, so both compile alike; each light's terms take their own visibility (design D3).
+const char kAdtsPS[] = R"glsl(
+#ifdef PROJ_SHADOW
+#define SHADOW_MAP
+#endif
+#ifdef SI
+#define GLOW
+#endif
+#if defined(LIGHTS) && LIGHTS == 2
+#define POINT_LIGHT
+#endif
+#ifdef STBB
+#define SUN_SCALE 0.85
+#endif
+#ifdef LODLANDCLIP
+#define FADE_NOISE
+#endif
 #define AmbientColor psc.c[1]
 #define PSLightColor psc.c[2]
 #define PointColor psc.c[3]
@@ -553,7 +609,103 @@ vec3 sls_fog(vec3 p, vec3 q) {
     return Toggles.y > 0.0 ? fogged : lit;
 }
 
+#ifdef HAIR
+vec3 sls_hair_albedo(vec3 base) {
+    vec4 layer = texture(s4, t0.xy);
+    vec3 tint = v0.yyy * (vec3(-0.5) + EmittanceColor.rgb) + vec3(0.5);
+    return (tint + tint) * mix(base, layer.rgb, layer.www);
+}
 
+#ifdef SPECULAR
+// The hair's highlight: along the strand t (the normal bent toward +z), from the angle between the light and the half
+// vector around it.
+float sls_hair_spec(vec3 n, vec3 h, float gloss) {
+    vec2 a = n.xy * 0.5;
+    float aw = n.z * 0.5 + 1.0;
+    vec3 b = n * 0.5 + vec3(-0.0, -0.0, 1.0);
+    float d = a.x * b.x;
+    d = a.y * b.y + d;
+    d = aw * b.z + d;
+    vec3 t = b * min(inversesqrt(abs(d)), 3.402823466e+38);
+    float th = dot(t, h);
+    float x = clamp(abs(-th + dot(t, t1.xyz)), 0.0, 1.0);
+    return (gloss * 0.7) * d3d_pow(-x + 1.0, 30.0);
+}
+#endif
+#endif
+
+#if defined(SPECULAR) && defined(POINT_LIGHT)
+// SPECULAR LIGHTS=2 (SLS2021, SLS2022 with SI): t3 and t4 the sun's and the point light's half vectors, t5 the
+// attenuation map coordinates.
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    ssh_sun_prepare();
+#endif
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
+    vec4 nmap = texture(s1, t0.xy);
+    vec3 hp = sls_normalize(t4.xyz);
+    vec3 nb = nmap.xyz + vec3(-0.5);
+    nb = nb + nb;
+    vec3 n = sls_normalize(nb);
+    float specP = nmap.w * d3d_pow(clamp(dot(n, hp), 0.0, 1.0), Toggles.z);
+    vec3 lp = sls_normalize(t2.xyz);
+    float ndlP = dot(n, lp);
+    float edgeP = specP * max(ndlP + 0.5, 0.0);
+    float sP = (-ndlP + 0.2 >= 0.0) ? edgeP : specP;
+    vec3 specPoint = vec3(sP) * PointColor.xyz;
+    float atten = clamp(-texture(s5, t5.zw).x + (-texture(s5, t5.xy).x + 1.0), 0.0, 1.0);
+    vec4 base = texture(s0, t0.xy);
+    vec3 hs = sls_normalize(t3.xyz);
+    float specS = nmap.w * d3d_pow(clamp(dot(n, hs), 0.0, 1.0), Toggles.z);
+    float ndlS = dot(n, t1.xyz);
+    float edgeS = specS * max(ndlS + 0.5, 0.0);
+    float sS = (-ndlS + 0.2 >= 0.0) ? edgeS : specS;
+    vec3 pointSpec = clamp(specPoint * vec3(atten), 0.0, 1.0);
+    vec3 sunSpec = clamp(vec3(sS) * PSLightColor.xyz, 0.0, 1.0);
+    vec3 albedo = Toggles.x <= 0.0 ? base.xyz : base.xyz * v0.xyz;
+    vec3 point = vec3(clamp(ndlP, 0.0, 1.0)) * PointColor.xyz;
+    point = vec3(atten) * point;
+    vec3 sun = PSLightColor.xyz * vec3(clamp(ndlS, 0.0, 1.0));
+#ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility_for(sun + sunSpec);
+    sun *= sunVis;
+    sunSpec *= sunVis;
+#endif
+#ifdef POINT_SHADOWS
+    float pointVis = psh_visibility_for(point + pointSpec, 1);
+    point *= pointVis;
+    pointSpec *= pointVis;
+#endif
+    vec3 specular = pointSpec + sunSpec;
+    vec3 ambientBase = AmbientColor.xyz;
+#ifdef SKY_AMBIENT
+    ambientBase = sky_ambient(ambientBase);
+#endif
+#ifdef GLOW
+    vec3 ambient = EmittanceColor.xyz * texture(s4, t0.xy).xyz + ambientBase;
+#else
+    vec3 ambient = ambientBase;
+#endif
+    vec3 light = max((sun + point) + ambient, 0.0);
+    vec3 lit = light * albedo + specular;
+    vec3 color = Toggles.y <= 0.0 ? lit : mix(lit, v1.xyz, v1.www);
+#ifdef SUN_SHADOWS
+    color *= ssh_tint;
+#endif
+#ifdef POINT_SHADOWS
+    color *= psh_tint;
+#endif
+#ifdef SUN_RECORD
+    ssh_record(sun, light, sunVis, false);
+#endif
+#ifdef SKY_AMBIENT
+    sky_mark(base.w * AmbientColor.w, false);
+#endif
+    return vec4(color, base.w * AmbientColor.w);
+}
+#else
 vec4 repl_main() {
 #ifdef SUN_SHADOWS
     ssh_sun_prepare();
@@ -562,7 +714,9 @@ vec4 repl_main() {
     psh_prepare();
 #endif
 #ifdef FADE_NOISE
+#ifndef SHADOW_MAP
     if (-(t7.x + -0.1) < 0.0) d3d_killed = true;
+#endif
     float noise = texture(s6, t0.xy * 20.0).x;
 #endif
     vec4 nmap = texture(s1, t0.xy);
@@ -570,7 +724,11 @@ vec4 repl_main() {
     vec3 n = sls_normalize(nmap.xyz * 2.0 - 1.0);
 #ifdef SPECULAR
     float ndl = dot(n, t1.xyz);
+#ifdef HAIR
+    float spec = sls_hair_spec(n, sls_normalize(t3.xyz), nmap.a);
+#else
     float spec = nmap.a * d3d_pow(clamp(dot(n, sls_normalize(t3.xyz)), 0.0, 1.0), Toggles.z);
+#endif
     float edge = spec * max(ndl + 0.5, -0.0);
     vec3 specular = clamp((-ndl + 0.2 >= 0.0 ? edge : spec) * PSLightColor.rgb, 0.0, 1.0);
     vec3 sun = clamp(ndl, 0.0, 1.0) * PSLightColor.rgb;
@@ -592,9 +750,7 @@ vec4 repl_main() {
 #ifdef SHADOW_MAP
     vec3 shadow = texture(s7, t7.zw).x * (texture(s6, t7.xy).rgb - 1.0) + 1.0;
     sun *= shadow;
-#endif
 #ifdef SPECULAR
-#ifdef SHADOW_MAP
     specular *= shadow;
 #endif
 #endif
@@ -619,16 +775,18 @@ vec4 repl_main() {
 #else
     vec3 light = max(sun + ambient, 0.0);
 #endif
-#ifdef FADE_NOISE
-    vec3 color = sls_fog(base.rgb * light, vec3(noise * 0.5 + 0.5));
-#else
+#if defined(HAIR)
+    vec3 albedo = sls_hair_albedo(base.rgb);
+#elif !defined(FADE_NOISE)
     vec3 albedo = Toggles.x > 0.0 ? base.rgb * v0.rgb : base.rgb;
-#ifdef SPECULAR
+#endif
+#if defined(SPECULAR)
     vec3 lit = light * albedo + specular;
     vec3 color = Toggles.y > 0.0 ? mix(lit, v1.rgb, v1.www) : lit;
+#elif defined(FADE_NOISE)
+    vec3 color = sls_fog(base.rgb * light, vec3(noise * 0.5 + 0.5));
 #else
     vec3 color = sls_fog(light, albedo);
-#endif
 #endif
 #ifdef SUN_SHADOWS
     color *= ssh_tint;
@@ -637,7 +795,7 @@ vec4 repl_main() {
     color *= psh_tint;
 #endif
 #ifdef SUN_RECORD
-#ifdef FADE_NOISE
+#if defined(FADE_NOISE) && !defined(SHADOW_MAP)
     bool sshKilled = d3d_killed;
 #else
     bool sshKilled = false;
@@ -649,7 +807,7 @@ vec4 repl_main() {
     ssh_record(sun, light, visAll, sshKilled);
 #endif
 #ifdef SKY_AMBIENT
-#ifdef FADE_NOISE
+#if defined(FADE_NOISE) && !defined(SHADOW_MAP)
     sky_mark(base.a * AmbientColor.a, d3d_killed);
 #else
     sky_mark(base.a * AmbientColor.a, false);
@@ -657,82 +815,7 @@ vec4 repl_main() {
 #endif
     return vec4(color, base.a * AmbientColor.a);
 }
-)glsl";
-
-// ShadowLightShader ambient pass with specular and one point light, ADTS.p SPECULAR LIGHTS=2 (SLS2021, package 010,
-// ps_2_x; interiors). Inputs: t0.xy base and normal map coordinates, t1.xyz sun direction, t2.xyz point light
-// direction, t3.xyz and t4.xyz the sun's and the point light's half vectors, t5 attenuation map coordinates (xy and zw),
-// v0 vertex colour, v1 fog colour and amount. Constants: c1 AmbientColor (a = material alpha), c2 the sun's colour, c3
-// the point light's (light slot 1), c7 Toggles. Samplers: s0 BaseMap, s1 NormalMap (a = gloss), s5 AttenuationMap.
-// The expression shape follows the translation (its c0_def and c4_def stay).
-const char kSlsPointSpecPS[] = R"glsl(
-vec3 sls_normalize(vec3 v) {
-    return v * vec3(min(inversesqrt(dot(v, v)), FLT_MAX));
-}
-
-vec4 repl_main() {
-#ifdef SUN_SHADOWS
-    ssh_sun_prepare();
 #endif
-#ifdef POINT_SHADOWS
-    psh_prepare();
-#endif
-    vec4 nmap = texture(s1, t0.xy);
-    vec3 hp = sls_normalize(t4.xyz);
-    vec3 nb = nmap.xyz + c0_def.xxx;
-    nb = nb + nb;
-    vec3 n = sls_normalize(nb);
-    float specP = nmap.w * d3d_pow(clamp(dot(n, hp), 0.0, 1.0), psc.c[7].z);
-    vec3 lp = sls_normalize(t2.xyz);
-    float ndlP = dot(n, lp);
-    float edgeP = specP * max(ndlP + c0_def.z, c0_def.w);
-    float sP = (-ndlP + c0_def.y >= 0.0) ? edgeP : specP;
-    vec3 specPoint = vec3(sP) * psc.c[3].xyz;
-    float atten = clamp(-texture(s5, t5.zw).x + (-texture(s5, t5.xy).x + c4_def.x), 0.0, 1.0);
-    vec4 base = texture(s0, t0.xy);
-    vec3 hs = sls_normalize(t3.xyz);
-    float specS = nmap.w * d3d_pow(clamp(dot(n, hs), 0.0, 1.0), psc.c[7].z);
-    float ndlS = dot(n, t1.xyz);
-    float edgeS = specS * max(ndlS + c0_def.z, c0_def.w);
-    float sS = (-ndlS + c0_def.y >= 0.0) ? edgeS : specS;
-    vec3 pointSpec = clamp(specPoint * vec3(atten), 0.0, 1.0);
-    vec3 sunSpec = clamp(vec3(sS) * psc.c[2].xyz, 0.0, 1.0);
-    vec3 albedo = psc.c[7].x <= 0.0 ? base.xyz : base.xyz * v0.xyz;
-    vec3 point = vec3(clamp(ndlP, 0.0, 1.0)) * psc.c[3].xyz;
-    point = vec3(atten) * point;
-    vec3 sun = psc.c[2].xyz * vec3(clamp(ndlS, 0.0, 1.0));
-#ifdef SUN_SHADOWS
-    float sunVis = ssh_sun_visibility_for(sun + sunSpec);
-    sun *= sunVis;
-    sunSpec *= sunVis;
-#endif
-#ifdef POINT_SHADOWS
-    float pointVis = psh_visibility_for(point + pointSpec, 1);
-    point *= pointVis;
-    pointSpec *= pointVis;
-#endif
-    vec3 specular = pointSpec + sunSpec;
-    vec3 ambientBase = psc.c[1].xyz;
-#ifdef SKY_AMBIENT
-    ambientBase = sky_ambient(ambientBase);
-#endif
-    vec3 light = max((sun + point) + ambientBase, c0_def.www);
-    vec3 lit = light * albedo + specular;
-    vec3 color = psc.c[7].y <= 0.0 ? lit : mix(lit, v1.xyz, v1.www);
-#ifdef SUN_SHADOWS
-    color *= ssh_tint;
-#endif
-#ifdef POINT_SHADOWS
-    color *= psh_tint;
-#endif
-#ifdef SUN_RECORD
-    ssh_record(sun, light, sunVis, false);
-#endif
-#ifdef SKY_AMBIENT
-    sky_mark(base.w * psc.c[1].w, false);
-#endif
-    return vec4(color, base.w * psc.c[1].w);
-}
 )glsl";
 
 // ShadowLightShader lighting pass with two point lights, AD.p LIGHTS=3 (SLS2031, package 010, ps_2_x; interiors): the
@@ -1454,49 +1537,101 @@ layout(set = 0, binding = 52, std140) uniform Water {
 layout(set = 0, binding = 30) uniform sampler2D wtr_depth;
 )glsl";
 
-const ReplacementEntry kEntries[] = {
-    {0x1730d4b5ddbc93daull, true, kReplaceSLS, "SLS2000.pso", "", 0x03, 8},
-    {0x4dd74cbc15f69576ull, true, kReplaceSLS, "SLS2001.pso", "FADE_NOISE", 0x43, 8},
-    {0xe69ffe796cecd0c8ull, true, kReplaceSLS, "SLS2003.pso", "SHADOW_MAP", 0xC3, 8},
-    {0x5400766592bb3925ull, true, kReplaceSLS, "SLS2005.pso", "SHADOW_MAP GLOW", 0xD3, 8},
-    {0x4e18460f8526df27ull, true, kReplaceSLS, "SLS2006.pso", "SUN_SCALE=0.85", 0x03, 8},
-    {0xa1743b488e3b5c9eull, true, kReplaceSLS, "SLS2012.pso", "SHADOW_MAP POINT_LIGHT", 0xE3, 8},
-    {0xd4e10c7441c338b0ull, true, kReplaceSLS, "SLS2018.pso", "SHADOW_MAP SPECULAR", 0xC3, 8},
-    // Interior passes with point lights (add-point-light-shadows survey, Vilverin): sun and one point light, the same
-    // with specular, and the lighting-only pass with two point lights.
-    {0xd9b5311ad6f3ee4dull, true, kReplaceSLS, "SLS2009.pso", "POINT_LIGHT", 0x23, 8},
-    {0xe48492c5f597f7d7ull, true, kReplaceSLS, "SLS2021.pso", "", 0x23, 8, kSlsPointSpecPS},
-    {0xcc549554898b5335ull, true, kReplaceSLS, "SLS2031.pso", "", 0x13, 5, kSlsAmbDiffPS},
+// The hand-written sources still in use, by package entry: the generated row gives the hash, sampler mask and
+// constant count, this table the source, its defines and hooks. The family sources (FamilyRow) replace them.
+struct HandRow
+{
+    const char* pName;
+    const char* pDefines;
+    const char* pSource;
+    uint8_t uiHooks;
+};
+const HandRow kHandRows[] = {
+    // The lighting pass with two point lights (add-point-light-shadows survey, Vilverin).
+    {"SLS2031.pso", "", kSlsAmbDiffPS, kHookSun | kHookSky | kHookPoint},
     // The extra point lights of a mesh with more lights than its first pass takes (DIFFUSEPT2/3, interiors).
-    {0xc68c680608894da4ull, true, kReplaceSLS, "SLS2035.pso", "LIGHTS=2", 0x09, 4, kDiffusePtPS},
-    {0xec75258975449373ull, true, kReplaceSLS, "SLS2036.pso", "LIGHTS=3", 0x09, 5, kDiffusePtPS},
+    {"SLS2035.pso", "LIGHTS=2", kDiffusePtPS, kHookPoint},
+    {"SLS2036.pso", "LIGHTS=3", kDiffusePtPS, kHookPoint},
     // Terrain (package 010 hashes; the 002-009 packages hold other bytecode for the same entries). The permutations
     // that drew in the survey (extend-replacement-shaders design); SI, the ambient-free land passes and the specular
     // and shadowed landlighting passes never drew, so they keep their translations.
-    {0xd68cb3e6a2e887afull, true, kReplaceLand, "SLS2048.pso", "PROJ_SHADOW ALPHA=c0_def.z", 0x0F, 3, kLandPS},
-    {0x938efae6b3250190ull, true, kReplaceLand, "SLS2049.pso", "PROJ_SHADOW LANDALPHA", 0x0F, 5, kLandPS},
-    {0xe4b3988129d509b9ull, true, kReplaceLand, "SLS2066.pso", "ALPHA=c0_def.y", 0x03, 3, kLandPS},
-    {0x7ed80b9a1aa98530ull, true, kReplaceLand, "SLS2067.pso", "LANDALPHA", 0x03, 5, kLandPS},
-    {0xcd8c6ebe1c7d28f4ull, true, kReplaceLand, "SLS2068.pso", "LANDLO LIGHT_UNPACKED", 0x07, 3, kLandPS},
-    {0x010c941bc548049bull, true, kReplaceLand, "SLS2050.pso", "ALPHA=c0_def.y", 0x03, 5, kLandLightingPS},
-    {0xe7b0a9f118d02ca4ull, true, kReplaceLand, "SLS2053.pso", "LANDALPHA", 0x03, 7, kLandLightingPS},
-    // Water surface (package 010 hashes, the same in 003-019): the permutations with the wave normal map that drew at
-    // City Isle. LOD water (WATER012) has no normal map and interior water (WATER004) did not draw: translations.
-    {0x9a8b3ecb02535001ull, true, kReplaceWater, "WATER000.pso", "DEPTH", 0x0F, 12, kWaterPS},
-    {0xd7bdd3b9bc457e42ull, true, kReplaceWater, "WATER001.pso", "", 0x07, 12, kWaterPS},
-    {0xde23dfa951c9b4e4ull, true, kReplaceWater, "WATER007.pso", "DEPTH WADING", 0x1F, 13, kWaterPS},
+    {"SLS2048.pso", "PROJ_SHADOW ALPHA=c0_def.z", kLandPS, kHookSun | kHookSky},
+    {"SLS2049.pso", "PROJ_SHADOW LANDALPHA", kLandPS, kHookSun | kHookSky},
+    {"SLS2066.pso", "ALPHA=c0_def.y", kLandPS, kHookSun | kHookSky},
+    {"SLS2067.pso", "LANDALPHA", kLandPS, kHookSun | kHookSky},
+    {"SLS2068.pso", "LANDLO LIGHT_UNPACKED", kLandPS, kHookSun | kHookSky},
+    {"SLS2050.pso", "ALPHA=c0_def.y", kLandLightingPS, kHookPoint},
+    {"SLS2053.pso", "LANDALPHA", kLandLightingPS, kHookPoint},
 };
 
-const char* SourceOf(const ReplacementEntry* e)
+// Rows outside the generated table.
+const ReplacementEntry kExtraRows[] = {
+    // Water surface (package 010 hashes, the same in 003-019): the permutations with the wave normal map that drew at
+    // City Isle. LOD water (WATER012) has no normal map and interior water (WATER004) did not draw: translations.
+    {0x9a8b3ecb02535001ull, true, kReplaceWater, "WATER000.pso", "DEPTH", 0x0F, 12, kWaterPS, kHookWater},
+    {0xd7bdd3b9bc457e42ull, true, kReplaceWater, "WATER001.pso", "", 0x07, 12, kWaterPS, kHookWater},
+    {0xde23dfa951c9b4e4ull, true, kReplaceWater, "WATER007.pso", "DEPTH WADING", 0x1F, 13, kWaterPS, kHookWater},
+};
+
+// A generated shader's row from its family source, or false when its family has no source yet (it keeps its
+// translation).
+bool FamilyRow(const GeneratedShader& g, ReplacementEntry& e)
 {
-    if (e->pSource)
-        return e->pSource;
-    return e->uiClass == kReplaceSLS ? kSlsExteriorPS : nullptr;
+    bool bPoint = strstr(g.pMacros, "LIGHTS=2") != nullptr;
+    if (!strcmp(g.pFamily, "ADTS") && e.uiClass == kReplaceSLS)
+    {
+        e.pSource = kAdtsPS;
+        e.uiHooks = kHookSun | kHookSky | (bPoint ? kHookPoint : 0);
+        return true;
+    }
+    return false;
+}
+
+// The registry: one row per bytecode, in the generated table's order, then the extra rows. A bytecode that two
+// package entries share (GRASS2002 and DISTLOD2001, HAIR2000-2002) takes the first entry's row.
+const std::vector<ReplacementEntry>& Entries()
+{
+    static const std::vector<ReplacementEntry> s_kEntries = []() {
+        std::vector<ReplacementEntry> v;
+        auto Seen = [&](uint64_t h) {
+            for (const ReplacementEntry& e : v)
+                if (e.uiCode == h)
+                    return true;
+            return false;
+        };
+        for (const GeneratedShader& g : kGenerated)
+        {
+            if (Seen(g.uiCode))
+                continue;
+            ReplacementEntry e = {g.uiCode, true, ClassOf(g), g.pName, g.pMacros, g.uiSamplers, g.uiConsts, nullptr, 0};
+            for (const HandRow& h : kHandRows)
+                if (!strcmp(h.pName, g.pName))
+                {
+                    e.pDefines = h.pDefines;
+                    e.pSource = h.pSource;
+                    e.uiHooks = h.uiHooks;
+                }
+            if (e.pSource || FamilyRow(g, e))
+                v.push_back(e);
+        }
+        for (const ReplacementEntry& e : kExtraRows)
+            v.push_back(e);
+        uint32_t auiClass[kReplaceClassCount] = {};
+        for (const ReplacementEntry& e : v)
+            auiClass[e.uiClass - 1]++;
+        Log("Vulkan: replacement registry: %u rows (SLS %u, terrain %u, water %u, parallax %u, skin and hair %u, "
+            "vegetation %u) from %u generated shaders",
+            (uint32_t)v.size(), auiClass[kReplaceSLS - 1], auiClass[kReplaceLand - 1], auiClass[kReplaceWater - 1],
+            auiClass[kReplaceParallax - 1], auiClass[kReplaceSkin - 1], auiClass[kReplaceVegetation - 1],
+            (uint32_t)(sizeof(kGenerated) / sizeof(kGenerated[0])));
+        return v;
+    }();
+    return s_kEntries;
 }
 
 const ReplacementEntry* Find(uint64_t uiCode, bool bPixel)
 {
-    for (const ReplacementEntry& e : kEntries)
+    for (const ReplacementEntry& e : Entries())
         if (e.uiCode == uiCode && e.bPixel == bPixel)
             return &e;
     return nullptr;
@@ -1504,7 +1639,6 @@ const ReplacementEntry* Find(uint64_t uiCode, bool bPixel)
 
 std::atomic<uint32_t> s_uiBuilt{0}, s_uiFailed{0};
 
-const uint32_t kNumEntries = (uint32_t)(sizeof(kEntries) / sizeof(kEntries[0]));
 
 // Comparison counters per registry entry (std430), one buffer per frame slot.
 struct CompareCounters
@@ -1534,17 +1668,29 @@ void repl_compare(vec4 a, vec4 b) {
 
 }  // namespace
 
+const char* LitShaderName(uint64_t uiCode, bool& bPerVertex)
+{
+    for (const GeneratedShader& g : kGenerated)
+        if (g.uiCode == uiCode)
+        {
+            bPerVertex = !strcmp(g.pFamily, "hair") || !strcmp(g.pFamily, "leaf") || !strcmp(g.pFamily, "frond");
+            return g.pName;
+        }
+    bPerVertex = false;
+    return nullptr;
+}
+
 void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, bool bCount)
 {
     const ReplacementEntry* e = Find(m.codeHash, m.pixel);
     if (!e)
         return;
-    const char* pSource = SourceOf(e);
+    const char* pSource = e->pSource;
     size_t uiMain = kGlsl.find("\nvoid shader_main() {");
     size_t uiEntry = kGlsl.find("\nvoid main() {");
     char acWhy[160] = "";
     if (!pSource)
-        snprintf(acWhy, sizeof(acWhy), "no source for class %u", e->uiClass);
+        snprintf(acWhy, sizeof(acWhy), "no source for class %u", (unsigned)e->uiClass);
     else if (!m.pixel)
         snprintf(acWhy, sizeof(acWhy), "vertex shader replacements are not supported yet");
     else if (m.info.samplerMask != e->uiSamplers)
@@ -1579,26 +1725,18 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         }
         p += n + (q ? 1 : 0);
     }
-    // Exterior lighting and the terrain's first pass receive the sun shadow cascades where the backend can bind them;
-    // landlighting has no sun term.
-    bool bSunShadow =
-        ((e->uiClass == kReplaceSLS && pSource != kDiffusePtPS) || pSource == kLandPS) && m_bSunShadowsReady;
+    // The row's hooks, where the backend has their resources: the sun's terms take the cascades, the flat ambient the
+    // sky ambient, the point lights' terms their rows, the water the style block.
+    bool bSunShadow = (e->uiHooks & kHookSun) && m_bSunShadowsReady;
     if (bSunShadow)
         kDefines += m_bSunRecord ? "#define SUN_SHADOWS\n#define SUN_RECORD\n" : "#define SUN_SHADOWS\n";
-    // The same shaders take the sky ambient on their flat ambient term.
-    bool bSky = ((e->uiClass == kReplaceSLS && pSource != kDiffusePtPS) || pSource == kLandPS) && m_bSkyAmbientReady;
+    bool bSky = (e->uiHooks & kHookSky) && m_bSkyAmbientReady;
     if (bSky)
         kDefines += "#define SKY_AMBIENT\n";
-    // The permutations that light with point lights take the point-light shadows.
-    bool bPointShadow =
-        m_bPointShadowsReady &&
-        ((e->uiClass == kReplaceSLS && (strstr(e->pDefines, "POINT_LIGHT") || pSource == kSlsPointSpecPS ||
-                                        pSource == kSlsAmbDiffPS || pSource == kDiffusePtPS)) ||
-         pSource == kLandLightingPS);
+    bool bPointShadow = (e->uiHooks & kHookPoint) && m_bPointShadowsReady;
     if (bPointShadow)
         kDefines += "#define POINT_SHADOWS\n";
-    // The water shaders take the style block.
-    bool bWater = e->uiClass == kReplaceWater && m_bWaterReady;
+    bool bWater = (e->uiHooks & kHookWater) && m_bWaterReady;
     if (bWater)
         kDefines += "#define WATER_STYLES\n";
     std::string kHead = kGlsl.substr(0, uiVersionEnd) + kDefines + kGlsl.substr(uiVersionEnd, uiMain - uiVersionEnd);
@@ -1660,8 +1798,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     {
         std::string kCmpEntry = kEntry;
         kCmpEntry.insert(uiCall + kCall.size(), "    repl_compare(oC0, repl_main());\n");
-        std::string kIndex = "#define REPL_INDEX " + std::to_string(e - kEntries) + "\n#define REPL_COUNT " +
-                             std::to_string(kNumEntries) + "\n";
+        std::string kIndex = "#define REPL_INDEX " + std::to_string(e - Entries().data()) +
+                             "\n#define REPL_COUNT " + std::to_string(Entries().size()) + "\n";
         std::string kCmp = kHead + kIndex + kCompareBlock + pSource + kGlsl.substr(uiMain, uiEntry - uiMain) + kCmpEntry;
         snprintf(acName, sizeof(acName), "ps_%016llx_cmp", (unsigned long long)m.codeHash);
         c = NewModule();
@@ -1690,6 +1828,7 @@ const ShaderModule* VulkanDevice::SelectReplacement(const ShaderModule* p) const
 
 void VulkanDevice::PushCompareBuffer(VkCommandBuffer hCmd)
 {
+    const uint32_t kNumEntries = (uint32_t)Entries().size();
     GpuBuffer& b = m_akCompareBuf[m_uiFrame];
     if (!b.buffer)
     {
@@ -1714,7 +1853,9 @@ void VulkanDevice::PushCompareBuffer(VkCommandBuffer hCmd)
 // frame (the totals for the overlay; per registry entry in the log every 300 frames that drew any).
 void VulkanDevice::CompareFrameEnd()
 {
-    static CompareCounters s_akFrame[kNumEntries];
+    const std::vector<ReplacementEntry>& kEntries = Entries();
+    const uint32_t kNumEntries = (uint32_t)kEntries.size();
+    static std::vector<CompareCounters> s_akFrame(kNumEntries);
     static bool s_bAny;
     static uint32_t s_uiFrames;
     GpuBuffer& b = m_akCompareBuf[m_uiFrame];
@@ -1762,10 +1903,12 @@ void VulkanDevice::CompareFrameEnd()
     for (uint32_t i = 0; i < kReplaceClassCount; i++)
         k.afShaded[i] = fScreen > 0 ? (float)(auiClass[i] / fScreen) : 0.0f;
     if (bLog)
-        Log("Vulkan: replacement coverage: SLS %.3f, terrain %.3f, water %.3f shaded pixels per screen pixel (%ux%u)",
+        Log("Vulkan: replacement coverage: SLS %.3f, terrain %.3f, water %.3f, parallax %.3f, skin and hair %.3f, "
+            "vegetation %.3f shaded pixels per screen pixel (%ux%u)",
             k.afShaded[kReplaceSLS - 1], k.afShaded[kReplaceLand - 1], k.afShaded[kReplaceWater - 1],
+            k.afShaded[kReplaceParallax - 1], k.afShaded[kReplaceSkin - 1], k.afShaded[kReplaceVegetation - 1],
             m_kSwapExtent.width, m_kSwapExtent.height);
-    memset(s_akFrame, 0, sizeof(s_akFrame));
+    memset(s_akFrame.data(), 0, sizeof(CompareCounters) * s_akFrame.size());
     s_bAny = false;
 }
 
@@ -1776,7 +1919,7 @@ void VulkanDevice::W_SetReplacementShaders(uint32_t uiMask, int iCompare)
             (unsigned long long)m_uiPresents);
     m_uiReplMask = uiMask;
     m_iReplCompare = m_bFragmentAtomics ? iCompare : 0;
-    g_kReplacementStatus.uiRegistered = kNumEntries;
+    g_kReplacementStatus.uiRegistered = (uint32_t)Entries().size();
     g_kReplacementStatus.uiBuilt = s_uiBuilt.load();
     g_kReplacementStatus.uiFailed = s_uiFailed.load();
     if (!m_iReplCompare)

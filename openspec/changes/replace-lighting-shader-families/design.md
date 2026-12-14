@@ -125,3 +125,31 @@ revert; no data changes.
 - Whether the PROJ_SHADOW permutations should still apply the original canopy texture while the cascades are on.
   Today the cascades turn the canopy mask off, so those permutations do not draw then. This does not change the
   sources: the macro stays.
+
+## Implementation notes (2026-12-14)
+
+- **Generator** (`toolchain/tools/gen_replacement_table.py`, task 1.1): 131 rows from the macro tables (SLS 76, PAR 30,
+  SKIN 10, HAIR 3, GRASS 7, DISTLOD 1, SpeedTree 4) [verified]. The hashes match the audit's extraction for all 131;
+  the sampler masks and constant counts (read from the bytecode by the translator's rules) match the 11 hand-written
+  rows; every lit row of audit.md is in it. `--check` compares with the checked-in include.
+- **Registry** (task 1.2): `Entries()` builds the rows from the include: class by package prefix, source and hooks from
+  `FamilyRow` (the family sources) or `kHandRows` (the hand-written sources not yet folded: AD, DiffusePt, land,
+  landlighting); water stays in `kExtraRows`. Each row carries explicit hooks (`kHookSun`, `kHookSky`, `kHookPoint`,
+  `kHookWater`) instead of the per-source checks. New classes 4-6 with `bReplaceParallax`, `bReplaceSkin`,
+  `bReplaceVegetation`, overlay rows and coverage. Run `rlsf1` [measured]: "36 rows (SLS 26, terrain 7, water 3, ...)
+  from 131 generated shaders"; switching parallax off and on mid-run logged mask 0x3F → 0x37 → 0x3F.
+- **Receiver audit** (task 1.3): lines carry the package entry, "per-vertex lights" for hair and SpeedTree, and "GAP"
+  where draws did not look up a shadow that was on.
+- **ADTS source** (`kAdtsPS`, task 2.1): folds `kSlsExteriorPS` and `kSlsPointSpecPS`, takes the original macros
+  (PROJ_SHADOW, SI, HAIR with the hair layer and its strand highlight, LIGHTS=2, SPECULAR, STBB, LODLANDCLIP) for
+  SLS2000-2022. Offline: all 23 permutations compile with the hooks off, on, and as the comparison module (glslc).
+  - Run `rlsf1` (quicksave, Market District, 13:00, comparison, features off): SLS2000/2001/2003/2005/2018 and the
+    terrain 0.000000 in every window. With the features on the street (SLS2015) takes the cascades on every draw
+    (12 686/12 686) [measured].
+  - Run `rlsf2` (the same with `bDoCanopyShadowPass=0`, then `coc Vilverin`): SLS2000/2001/2002/2015 0.000000 in the
+    Market District, SLS2000/2009/2031 0.000000 in Vilverin; with point shadows on SLS2009 and SLS2021 look up the
+    atlas on every draw [measured].
+  - Not drawn in these runs, so not yet measured: SLS2004, 2006-2008, 2010-2014, 2016, 2017, 2019-2022.
+- **Found:** the distant land draws with Lighting30Shader's `SM3LL000`-`013` (packages 012/013/016/017, about 30 draws
+  a frame in the Market District), which the audit's table does not list (it took Lighting30Shader as absent from
+  package 010). It does not take the cascades; open question below.

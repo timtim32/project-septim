@@ -3389,6 +3389,9 @@ SettingT<INISettingCollection> iSSRDebug("iSSRDebug:Display", 0);         // 1 p
 SettingT<INISettingCollection> bReplaceSLS("bReplaceSLS:Display", true);           // SLS2xxx exterior first pass
 SettingT<INISettingCollection> bReplaceLand("bReplaceLand:Display", true);         // terrain (land.p, landlighting.p)
 SettingT<INISettingCollection> bReplaceWater("bReplaceWater:Display", true);       // water surface (water.p)
+SettingT<INISettingCollection> bReplaceParallax("bReplaceParallax:Display", true); // parallax walls (PAR2xxx)
+SettingT<INISettingCollection> bReplaceSkin("bReplaceSkin:Display", true);         // faces, hair, eyes (SKIN, HAIR)
+SettingT<INISettingCollection> bReplaceVegetation("bReplaceVegetation:Display", true);  // grass, distant LOD, trees
 // The water surface style (improve-water-shading): 0 the original, 1 multi-scale, 2 hex tiling. Drawn by the replaced
 // water shaders, so it needs bReplaceWater; with it off the water is the original whatever the style. The defaults of
 // the style and its tuning are the values approved in game (2026-12-14).
@@ -4362,7 +4365,7 @@ static void DrawDebugViews()
 #ifdef VIBLIVION
 static const char* ReplacementStatusText()
 {
-    static char s_ac[256];
+    static char s_ac[384];
     const rhi::ReplacementStatus& k = rhi::g_kReplacementStatus;
     int n = snprintf(s_ac, sizeof(s_ac), "%u registered, %u built, %u kept original", k.uiRegistered, k.uiBuilt,
                      k.uiFailed);
@@ -4373,9 +4376,12 @@ static const char* ReplacementStatusText()
     if (iReplaceCompare.uValue.i && k.uiPixels)
     {
         n = (int)strlen(s_ac);
-        snprintf(s_ac + n, sizeof(s_ac) - n, "\nshaded per screen pixel: SLS %.2f, terrain %.2f, water %.2f",
+        snprintf(s_ac + n, sizeof(s_ac) - n,
+                 "\nshaded per screen pixel: SLS %.2f, terrain %.2f, water %.2f\nparallax %.2f, skin and hair %.2f, "
+                 "vegetation %.2f",
                  k.afShaded[rhi::kReplaceSLS - 1], k.afShaded[rhi::kReplaceLand - 1],
-                 k.afShaded[rhi::kReplaceWater - 1]);
+                 k.afShaded[rhi::kReplaceWater - 1], k.afShaded[rhi::kReplaceParallax - 1],
+                 k.afShaded[rhi::kReplaceSkin - 1], k.afShaded[rhi::kReplaceVegetation - 1]);
     }
     return s_ac;
 }
@@ -4467,6 +4473,9 @@ static void SetReplacementShaders()
         overlay::AddBool(kSection, "SLS exterior lighting", &bReplaceSLS.uValue.b);
         overlay::AddBool(kSection, "Terrain", &bReplaceLand.uValue.b);
         overlay::AddBool(kSection, "Water", &bReplaceWater.uValue.b);
+        overlay::AddBool(kSection, "Parallax", &bReplaceParallax.uValue.b);
+        overlay::AddBool(kSection, "Skin and hair", &bReplaceSkin.uValue.b);
+        overlay::AddBool(kSection, "Vegetation", &bReplaceVegetation.uValue.b);
         overlay::AddChoice(kSection, "Comparison", &iReplaceCompare.uValue.i, kapCompare, 3);
         overlay::AddText(kSection, ReplacementStatusText);
     }
@@ -4474,7 +4483,10 @@ static void SetReplacementShaders()
         return;
     uint32_t uiMask = (bReplaceSLS.uValue.b ? 1u << (rhi::kReplaceSLS - 1) : 0) |
                       (bReplaceLand.uValue.b ? 1u << (rhi::kReplaceLand - 1) : 0) |
-                      (bReplaceWater.uValue.b ? 1u << (rhi::kReplaceWater - 1) : 0);
+                      (bReplaceWater.uValue.b ? 1u << (rhi::kReplaceWater - 1) : 0) |
+                      (bReplaceParallax.uValue.b ? 1u << (rhi::kReplaceParallax - 1) : 0) |
+                      (bReplaceSkin.uValue.b ? 1u << (rhi::kReplaceSkin - 1) : 0) |
+                      (bReplaceVegetation.uValue.b ? 1u << (rhi::kReplaceVegetation - 1) : 0);
     static uint32_t s_uiLogged = ~0u;
     static int s_iLoggedCompare = -1;
     if (uiMask != s_uiLogged || iReplaceCompare.uValue.i != s_iLoggedCompare)
