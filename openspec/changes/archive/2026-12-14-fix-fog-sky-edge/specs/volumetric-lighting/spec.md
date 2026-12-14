@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Adds light scattered in the air, shadowed by the world and coloured by the current weather.
+
 ## ADDED Requirements
 
 ### Requirement: Sky behind the volume
