@@ -1,0 +1,57 @@
+# Tasks
+
+## 1. Build option and DevTools skeleton
+
+- [ ] 1.1 `VIBLIVION_DEV_TOOLS` CMake option (default ON) with its define and the `src/DevTools/` sources (D18). `package_release.py` passes `-DVIBLIVION_DEV_TOOLS=OFF` and the Switch toolchain forces it off. Verify: `ninja -C build/macos` builds with it ON, and a second build folder configured OFF builds too.
+- [ ] 1.2 Event ring (`devtools::Event`, 4096 entries, safe to write from the RHI worker thread; D9), with inline no-ops when the option is off. Verify: a debug log line counts the events of one City Isle run, and the OFF build still links.
+
+## 2. Shader sources as files (lands as its own commit)
+
+- [ ] 2.1 `toolchain/tools/extract_shaders.py`: finds the hand-written GLSL constants and concatenated `"#version 450"` sources in `src/RHI/Vulkan/*.cpp` (not DxsoTranslator or VkFixedFunction), writes them to `src/RHI/Vulkan/shaders/<pass>/<name>.glsl` and replaces each with `shaders::Source("<pass>/<name>")` (D12). Verify: a second run of the script on the result changes nothing.
+- [ ] 2.2 `toolchain/tools/embed_shaders.py` plus a CMake step that writes `ShaderSources.inc` as byte arrays, and `shaders::Source`, which in dev builds reads `VIBLIVION_SHADER_SOURCE_DIR` first and otherwise the embedded copy. Verify: the build reconfigures when a `.glsl` file changes, and the OFF build reads no files (no shader path in `fs_usage` / no open of the folder).
+- [ ] 2.3 Run the extraction and prove the move: log the hash of every source passed to `CompileModule`, then compare the lists from one City Isle run before and one after. Verify: the lists are identical.
+- [ ] 2.4 README: where the shader files live, and how to run `extract_shaders.py` on a branch that still has shader strings. Verify: the steps work on a scratch branch.
+
+## 3. Channel and commands
+
+- [ ] 3.1 Loopback TCP server thread (port 0, POSIX sockets and Winsock), `vibctl.port` in the user folder, one JSON line per message, a request queue (D1). Verify: the game started normally writes the port file, and a connection to the machine's LAN address is refused.
+- [ ] 3.2 Shared command table: move `HarnessTick`'s `sHarnessConsole` if/else chain into `src/DevTools/Commands.cpp`; the channel's queue drains right after `overlay::RunActions()`; pending continuations; the frame number in each reply (D2). Verify: a bench.py run with a `--console` timeline (FlyCam, Heading, a plain console command) gives the same Harness.log lines as before.
+- [ ] 3.3 `state`, `get` and `set` (lookup by name; live = bound to an overlay row, otherwise `needs restart` or `needs apply`; D4), and `console` with captured output (D3). Verify in one run: the `state` fields, a `set`/`get` round trip, a restart-only setting reported, and `console "GetPos z"` returning the height line.
+- [ ] 3.4 `cam`, `mark` (marks file and its hour) and `focus REF [--angle]` (D11). Verify in one run: after `mark`, the `state` camera equals the mark; `focus 14 --angle front` frames the player, and replaying the reply's camera with `cam` gives the same `state` camera.
+- [ ] 3.5 `wait in-world | frames N | seconds S | shaders-idle` with time-outs, `events [--since] [--type]`, and the event hooks: compile, pipeline, setting, cell, load phases, RHI warnings, and the validation messenger with `VIBLIVION_VALIDATION=1` (D9). Verify: `wait frames 30` advances 30 frames, a time-out fails with exit code 3, and `events --type setting` lists the earlier `set`.
+- [ ] 3.6 `shot [x0 y0 x1 y1] [--scale S]` with crop and box-filter scale in the game, captured before the overlay pass (D10). Verify: the PNG has the asked size, and with the overlay panel open the shot does not contain it (the probed pixels under the panel match a shot with the panel closed).
+- [ ] 3.7 README section "Live control": the option, the port file, every command with an example, and the exit codes. Verify: each example runs as written.
+
+## 4. Shader reload and watching
+
+- [ ] 4.1 `rhi::Device::ReloadShaders` (virtual no-op, `Emit`, `W_ReloadShaders`): the source-to-module map, recompile of changed sources, dropping of dependent pipelines (prewarmed and optimized included), reset of the bound-state caches (D13). `vibctl reload-shaders` reports the files, modules and ms. Verify: an edit to the CAS sharpening shader shows after the command (a `region`-like check: the mean of a cropped shot changes), with no validation events.
+- [ ] 4.2 A failed compile keeps every old module and posts `shader failed` with the file, line and message. Verify: a deliberate syntax error leaves the image unchanged (identical crops), and `events --type shader` gives the line.
+- [ ] 4.3 File watcher (500 ms mtime polling, 200 ms debounce) that queues a reload at the safe point (D14). Verify: saving a replacement-family file changes the focused model within 2 s, with no command.
+- [ ] 4.4 README: shader reload and watching, and what is not reloaded (C++, the generated shaders). Verify: it matches the behaviour seen in 4.1–4.3.
+
+## 5. Status line
+
+- [ ] 5.1 A one-line status at the bottom left via ImGui's foreground draw list, also with the panel closed. It shows the last command and result, shader errors for 10 s, and hides 60 s after the last command (D15). Verify: it shows after `focus` and after a compile error, is gone a minute later, and a shot taken while it shows does not contain it.
+
+## 6. Runs
+
+- [ ] 6.1 `vibctl start [--save NAME] [--mark NAME] [--set ...]`: a run folder under `build/<platform>/runs/` with symlinks into the game folder, a copy of the user's ini and of the one save, `VIBLIVION_USER_DIR` and working folder set to it, `current.json` (D5). Verify: after a run that sets settings and is killed with `kill -9`, the user's ini has the same checksum as before, and their Saves folder is unchanged.
+- [ ] 6.2 Run defaults (sound and music off, 60 fps cap, always active), `fHarnessMaxRunTime` in the game and the detached watchdog (D7). Verify: `get` returns the defaults, and a run with `--set General:fHarnessMaxRunTime=20` quits by itself after 20 s.
+- [ ] 6.3 The shared lock `viblivion-run.lock` in vibctl and bench.py, with stale detection, waiting and `--no-wait` (D6). Verify: a second `vibctl start` waits while a run is going and names it; with `--no-wait` it fails at once.
+- [ ] 6.4 Fast to the world: no intro, no missing-content dialog, `fHarnessLoadDelay=0` meaning "menu ready", and load-phase events (D8). Verify: `events --type load` lists the phases, and the time to in-world is lower than with the old 1.5 s delay in the same session.
+- [ ] 6.5 `quit`: a normal exit, waiting for the process, freeing the lock, and replying with the run folder. Verify: the lock is free after `quit`, and the run folder holds RHI.log and Harness.log.
+- [ ] 6.6 Windows: the run folder works with `bUseMyGamesDirectory=0` and the working folder (D5), and sockets use Winsock. Verify: the Windows build compiles (CI or the cross-platform lint). A Windows run is checked when a Windows machine is at hand.
+- [ ] 6.7 README: running `vibctl start`/`quit`, the run folder, the lock shared with bench.py, and the time limit. Verify: the steps work as written.
+
+## 7. vibctl CLI and checks
+
+- [ ] 7.1 `toolchain/tools/vibctl/vibctl.py` (standard library only) and its `vibctl` wrapper: game selection (current run, `--attach user`, `--port`), compact formatters per command, `--json`, exit codes 0/1/2/3 (D16). Verify: each command prints one compact line or table, and `--json` prints the raw reply.
+- [ ] 7.2 `vibctl check FILE [--attach]`: the parser (comments, `start`, commands, `expect` with `== != < <= > >= contains ~=`), PASS/FAIL with the actual values, stop after a failed command, and the game it started quit at the end (D17). Verify: a check file with a passing, a failing and a missing-field expectation prints all three correctly and exits non-zero.
+- [ ] 7.3 `toolchain/tools/checks/smoke.chk`: start at City Isle from the newest save; `state` (worldspace, not interior); a `set`/`get` round trip; `console`; `focus 14`; `quit`. Verify: it passes in one run of under a minute after load.
+- [ ] 7.4 README: check files, the `expect` syntax, and where checks live. Verify: the smoke check example runs as written.
+
+## 8. Build and in-game check
+
+- [ ] 8.1 Build with the option ON (`ninja -C build/macos`) and OFF (a second build folder). Verify: both build, and the OFF game opens no port (`lsof -i -P -p <pid>` shows none).
+- [ ] 8.2 One short smoke run at City Isle: the newest save, sound off, 60 fps cap, settings switched through `vibctl` within the run. Verify: `smoke.chk` passes; `reload-shaders` after an edit, and a syntax error, behave as in 4.1–4.2.
+- [ ] 8.3 In-game check on the ultrawide window, with the user watching: their own running game is reachable with `--attach user`; `focus` on an NPC in the Market District; a hair shader edit shows live through the file watcher; the status line names each step. Verify: the user confirms they could follow it.
