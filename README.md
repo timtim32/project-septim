@@ -168,8 +168,9 @@ the port:
   (Video menu: Lighting > Enhanced Lighting, with bReplaceLand; debug overlay: Replacement shaders)
 - [Display] bReplaceParallax=1, bReplaceSkin=1, bReplaceVegetation=1: the same for the parallax permutations
   (PAR2xxx), the FaceGen skin, the eyes' reflection and the hair (SKIN2xxx, HAIR2xxx), and the tall grass
-  (GRASS2002-2005, DISTLOD2001). 0 draws those originals. SpeedTree leaves and fronds sum their lights per vertex and
-  keep the originals (debug overlay: Replacement shaders)
+  (GRASS2002-2005, DISTLOD2001) and the SpeedTree leaves, whose replaced vertex shader hands the sun's share of the
+  per-vertex light to the pixel shader so only that part is shadowed. 0 draws those originals (debug overlay:
+  Replacement shaders)
 - [Display] bReplaceLand=1: the same for the terrain (land.p first pass and texture layers, landlighting.p point-light
   passes); exact like bReplaceSLS, and the base for sun shadows on the ground. 0 draws the originals
 - [Display] bReplaceWater=1: the same for the water surface (water.p with the wave normal map: open water, water
