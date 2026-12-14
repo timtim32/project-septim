@@ -6731,14 +6731,15 @@ static bool SunShadowsOwnExterior()
     return s_iSunCascades > 0 && bReplaceSLS.uValue.b && bReplaceLand.uValue.b && tes && !tes->GetInterior();
 }
 
+// The trees' canopy mask (pass 0x20) is off while the sun cascades or the point-light shadows are on: the port's
+// shadows replace all of the original ones, so two kinds of shadow never mix.
 static void SunShadowsCanopyMask(bool abOwn)
 {
     static bool s_bHeld;
     static int s_iLogged = -1;
     if (s_iLogged != (int)abOwn)
     {
-        rhi::Log("Sun shadows: %s", abOwn ? "the cascades replace actor shadows and the canopy mask"
-                                          : "original actor shadows and canopy mask");
+        rhi::Log("Shadows: %s", abOwn ? "the port's shadows replace the canopy mask" : "original canopy mask");
         s_iLogged = abOwn;
     }
     if (abOwn && (BSShaderManager::iEnabledPasses & 0x20))
@@ -6776,6 +6777,10 @@ void __fastcall Main::DrawWorld_UpdateOffscreenBuffers(void* pass)
             ? Renderer::iActorShadowCountInt.uValue.u : Renderer::iActorShadowCountExt.uValue.u);
     }
     BSShaderManager::GetAccumulator();
+#ifdef VIBLIVION
+    // Outside the shadow block below: the canopy mask is its own setting and stays on with the actor shadows off.
+    SunShadowsCanopyMask(SunShadowsOwnExterior() || PointShadowsEnabled());
+#endif
     if (!BSShaderAccumulator::bRequestRenderPassesScenegraph && BSShaderManager::GetShadows())
     {
         BSSimpleList<TESObjectREFR*>* pActors = g_processManager.GetActorsCloseToPlayer();
@@ -6785,7 +6790,6 @@ void __fastcall Main::DrawWorld_UpdateOffscreenBuffers(void* pass)
             : Renderer::iActorShadowCountExt.uValue.i;
 #ifdef VIBLIVION
         bool bSunOwns = SunShadowsOwnExterior();
-        SunShadowsCanopyMask(bSunOwns);
         if (bSunOwns)
             iMax = 0;
         // The point-light shadows cast the actors into the atlas: one shadow per light, so no projected ones.
