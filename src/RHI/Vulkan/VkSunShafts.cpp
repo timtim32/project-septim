@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <math.h>
 #include <string.h>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -38,55 +39,16 @@ struct ShPushConstants
 };
 static_assert(sizeof(ShPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 
-const char kShCommon[] =
-    "#version 450\n"
-    "layout(push_constant) uniform PC { vec4 sun; vec4 view; vec4 pass; vec4 color; } pc;\n"
-    "layout(binding = 0) uniform sampler2D uTex;\n"     // linear: the scene (mask) or the shafts
-    "layout(binding = 1) uniform sampler2D uDepth;\n"   // point: the world depth (mask only)
-    "layout(location = 0) out vec4 outColor;\n";
+static std::string kShCommon() { return shaders::Source("sunshafts/sh_common"); }
 
 // One half-resolution pixel covers 2x2 full-resolution pixels: the sky share of their depths times the brightness of
 // their (bilinear) average colour, clamped so the sun disc does not dominate.
-const char kShMask[] =
-    "void main() {\n"
-    "    vec2 uv = gl_FragCoord.xy * pc.sun.zw;\n"
-    "    vec2 full = pc.view.xy + uv / pc.view.zw;\n"
-    "    ivec2 p = ivec2(full - 0.5);\n"
-    "    float sky = 0.0;\n"
-    "    for (int i = 0; i < 4; i++)\n"
-    "        sky += texelFetch(uDepth, p + ivec2(i & 1, i >> 1), 0).r >= 0.999999 ? 0.25 : 0.0;\n"
-    "    vec3 c = texture(uTex, full / vec2(textureSize(uTex, 0))).rgb;\n"
-    "    float b = min(dot(c, vec3(0.2126, 0.7152, 0.0722)), 4.0);\n"
-    "    vec2 d = (uv - pc.sun.xy) * vec2(pc.pass.y, 1.0);\n"
-    "    float f = clamp(1.0 - length(d) / pc.pass.x, 0.0, 1.0);\n"
-    "    outColor = vec4(sky * b * pow(f, pc.pass.z), 0.0, 0.0, 1.0);\n"
-    "}\n";
+static std::string kShMask() { return shaders::Source("sunshafts/sh_mask"); }
 
 // Radial blur toward the sun with exponentially decaying weights, normalised by their sum.
-const char kShBlur[] =
-    "void main() {\n"
-    "    vec2 uv = gl_FragCoord.xy * pc.sun.zw;\n"
-    "    int n = int(pc.pass.z);\n"
-    "    vec2 dt = (pc.sun.xy - uv) * (pc.pass.x / float(n));\n"
-    "    float s = 0.0, w = 1.0, sw = 0.0;\n"
-    "    for (int i = 0; i < n; i++) {\n"
-    "        s += texture(uTex, uv + dt * float(i)).r * w;\n"
-    "        sw += w;\n"
-    "        w *= pc.pass.y;\n"
-    "    }\n"
-    "    outColor = vec4(s / sw, 0.0, 0.0, 1.0);\n"
-    "}\n";
+static std::string kShBlur() { return shaders::Source("sunshafts/sh_blur"); }
 
-const char kShAdd[] =
-    "void main() {\n"
-    "    vec2 uv = (gl_FragCoord.xy - pc.view.xy) * pc.view.zw;\n"
-    "    vec3 c = texture(uTex, uv).r * pc.color.rgb;\n"
-    "    if (pc.color.w > 0.5) {\n"   // debug: a ring at the sun's position
-    "        float r = length((uv - pc.sun.xy) / pc.view.zw);\n"
-    "        if (r > 6.0 && r < 9.0) c = vec3(1.0, 0.0, 1.0);\n"
-    "    }\n"
-    "    outColor = vec4(c, 1.0);\n"
-    "}\n";
+static std::string kShAdd() { return shaders::Source("sunshafts/sh_add"); }
 
 }   // namespace
 
@@ -172,17 +134,17 @@ bool VulkanDevice::EnsureSunShaftPass()
     struct
     {
         VkShaderModule* ph;
-        const char* pBody;
+        std::string pBody;
         const char* pName;
-    } akPS[3] = {{&m_hShMaskPS, kShMask, "sun_shaft_mask_ps"},
-                 {&m_hShBlurPS, kShBlur, "sun_shaft_blur_ps"},
-                 {&m_hShAddPS, kShAdd, "sun_shaft_add_ps"}};
+    } akPS[3] = {{&m_hShMaskPS, kShMask(), "sun_shaft_mask_ps"},
+                 {&m_hShBlurPS, kShBlur(), "sun_shaft_blur_ps"},
+                 {&m_hShAddPS, kShAdd(), "sun_shaft_add_ps"}};
     for (auto& e : akPS)
     {
         if (*e.ph)
             continue;
         ShaderModule kMod;
-        if (!CompileModule(std::string(kShCommon) + e.pBody, true, e.pName, kMod, false))
+        if (!CompileModule(std::string(kShCommon()) + e.pBody, true, e.pName, kMod, false))
             return false;
         *e.ph = kMod.module;
     }

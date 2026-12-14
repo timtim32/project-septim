@@ -2116,6 +2116,16 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
             d->m_aProfShadersCompiled.fetch_add(1, std::memory_order_relaxed);
         }
     } kTimer = {this, tCompile, bCount};
+    // VIBLIVION_LOG_SHADER_HASHES=1: every source's name, FNV-1a hash and size to the RHI log, so two builds can be
+    // shown to compile the same text (the move of the shaders into files was checked this way).
+    static const bool s_bLogHashes = getenv("VIBLIVION_LOG_SHADER_HASHES") != nullptr;
+    if (s_bLogHashes)
+    {
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (unsigned char c : glsl)
+            h = (h ^ c) * 0x100000001b3ull;
+        Log("RHI: shader source %s %016llx %zu", pName ? pName : "?", (unsigned long long)h, glsl.size());
+    }
     if (!m_kCompiler.Compile(glsl, eStage, pName, kSpirv, kLog))
     {
         static std::atomic<int> s_iFails{0};

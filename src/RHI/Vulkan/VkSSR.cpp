@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <math.h>
 #include <string.h>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -49,176 +50,28 @@ struct SsrPushConstants
 static_assert(sizeof(SsrPushConstants) == 28 * sizeof(float), "m_afSsrPendingPC keeps these");
 static_assert(sizeof(SsrPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 
-const char kSsrCommon[] =
-    "#version 450\n"
-    "layout(push_constant) uniform PC { vec4 view; vec4 proj; vec4 proj2; vec4 up; vec4 misc; vec4 size; vec4 extra; } pc;\n"
-    "layout(binding = 0) uniform sampler2D uTex;\n"        // linear: the scene (march) or the reflections (write)
-    "layout(binding = 1) uniform sampler2D uDepth;\n"      // point: the depth buffer
-    "layout(binding = 2) uniform sampler2D uPyr;\n"        // point: the min/max chain
-    "layout(location = 0) out vec4 outColor;\n"
-    // View-space position of a full-resolution pixel position at view depth z.
-    "vec3 ViewPos(vec2 full, float z) {\n"
-    "    vec2 ndc = vec2((full.x - pc.view.x) / pc.view.z * 2.0 - 1.0, 1.0 - (full.y - pc.view.y) / pc.view.w * 2.0);\n"
-    "    return vec3((ndc - pc.proj.zw) * z / pc.proj.xy, z);\n"
-    "}\n";
+static std::string kSsrCommon() { return shaders::Source("ssr/ssr_common"); }
 
 // One half-resolution texel h stands for the full-resolution pixel (2h) of the viewport (the depth pyramid's linear
 // depth convention). The march runs in pyramid space (half-resolution texels of the depth buffer) and compares
 // normalised view depth (z / far), interpolating 1/z along the screen-space ray (exact under perspective).
-const char kSsrMarch[] =
-    "vec2 ToPyr(vec3 p) {\n"
-    "    vec2 ndc = p.xy * pc.proj.xy / p.z + pc.proj.zw;\n"
-    "    return (pc.view.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * pc.view.zw) * 0.5;\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 h = ivec2(gl_FragCoord.xy);\n"
-    "    ivec2 f = ivec2(pc.view.xy) + h * 2;\n"
-    "    outColor = vec4(0.0);\n"
-    "    float fFar = pc.proj2.z, fNear = pc.proj2.w;\n"
-    // Where the pixel's view ray meets the water plane, if it does, in front of the far plane and of the scene.
-    "    vec3 D = ViewPos(vec2(f) + 0.5, 1.0);\n"
-    "    float fDown = dot(D, pc.up.xyz);\n"
-    "    if (fDown >= -1e-6) return;\n"
-    "    float zP = pc.up.w / fDown;\n"
-    "    if (zP <= fNear || zP >= fFar * 0.999) return;\n"
-    "    float d = texelFetch(uDepth, f, 0).r;\n"
-    "    if (d < 1.0 && pc.proj2.y / (d - pc.proj2.x) < zP * 0.999) return;\n"
-    "    if (pc.misc.w > 0.5 && pc.misc.w < 1.5) { outColor = vec4(0.0, 1.0, 1.0, 1.0); return; }\n"
-    "    vec3 P = D * zP;\n"
-    "    vec3 R = reflect(normalize(P), pc.up.xyz);\n"
-    // The ray's end: toward the far plane, or just in front of the near plane for rays that come back.
-    "    float L = fFar;\n"
-    "    if (R.z > 1e-4) L = min(L, (fFar * 0.999 - P.z) / R.z);\n"
-    "    if (R.z < -1e-4) L = min(L, (P.z - fNear * 2.0) / -R.z);\n"
-    "    if (L <= 0.0) return;\n"
-    "    vec3 Q = P + R * L;\n"
-    "    vec2 s0 = (vec2(f) + 0.5) * 0.5, s1 = ToPyr(Q);\n"
-    "    vec2 dS = s1 - s0;\n"
-    "    float fLen = max(abs(dS.x), abs(dS.y));\n"
-    "    if (fLen < 1.0) return;\n"
-    "    vec2 dir = vec2(dS.x >= 0.0 ? 1.0 : -1.0, dS.y >= 0.0 ? 1.0 : -1.0);\n"
-    "    vec2 invD = dir / max(abs(dS), vec2(1e-6));\n"
-    // Clip the screen-space segment to the viewport.
-    "    vec2 lo = pc.view.xy * 0.5, hi = (pc.view.xy + pc.view.zw) * 0.5;\n"
-    "    vec2 tEdge = (mix(lo, hi, step(0.0, dS)) - s0) * invD;\n"
-    "    float tMax = min(1.0, min(tEdge.x, tEdge.y));\n"
-    "    float k0 = 1.0 / P.z, k1 = 1.0 / Q.z, invFar = 1.0 / fFar;\n"
-    "    int iLevel = 0, iTop = int(pc.misc.y), iIters = int(pc.misc.x);\n"
-    "    float t = 1.0 / fLen;\n"   // one texel along: the water's own texel is not a hit
-    "    bool bHit = false;\n"
-    "    float tHit = 0.0;\n"
-    "    int i = 0;\n"
-    "    for (; i < iIters && t < tMax; i++) {\n"
-    "        vec2 s = s0 + dS * t;\n"
-    "        float fCell = exp2(float(iLevel));\n"
-    "        ivec2 lvl = textureSize(uPyr, iLevel);\n"
-    "        vec2 c = min(floor((s + dir * 1e-3) / fCell), vec2(lvl - 1));\n"
-    "        vec2 tb = ((c + step(0.0, dS)) * fCell - s0) * invD;\n"
-    "        float tExit = clamp(min(tb.x, tb.y), t + 1e-6, tMax);\n"
-    "        float zA = invFar / mix(k0, k1, t), zB = invFar / mix(k0, k1, tExit);\n"
-    "        float zNear = min(zA, zB), zFar = max(zA, zB);\n"
-    "        float zMin = texelFetch(uPyr, ivec2(c), iLevel).r;\n"
-    "        if (zFar < zMin) {\n"   // all of the ray in this cell is in front of everything in it: skip it, climb
-    "            t = tExit;\n"
-    "            iLevel = min(iLevel + 1, iTop);\n"
-    "        } else if (iLevel > 0) {\n"
-    "            iLevel--;\n"
-    "        } else {\n"
-    // A level-0 cell the ray reaches: checked against the full-precision depth of its 2x2 pixels (the RG16F chain
-    // alone is too coarse for grazing rays). A hit if the ray reaches the nearest surface and is not further behind
-    // it than the thickness; never the sky.
-    "            float zSurf = 2.0;\n"   // the nearest depth of the 2x2 full-resolution pixels, in full precision
-    "            ivec2 q = ivec2(c) * 2, qMax = textureSize(uDepth, 0) - 1;\n"
-    "            for (int k = 0; k < 4; k++) {\n"
-    "                float dk = texelFetch(uDepth, min(q + ivec2(k & 1, k >> 1), qMax), 0).r;\n"
-    "                if (dk < 1.0) zSurf = min(zSurf, pc.proj2.y / (dk - pc.proj2.x) * invFar);\n"
-    "            }\n"
-    "            if (zSurf < 0.9999 && zFar >= zSurf && zNear <= zSurf * (1.0 + pc.misc.z) + 1e-5) {\n"
-    "                tHit = clamp((1.0 / (zSurf * fFar) - k0) / (k1 - k0), t, tExit);\n"
-    "                bHit = true;\n"
-    "                break;\n"
-    "            }\n"
-    "            t = tExit;\n"
-    "        }\n"
-    "    }\n"
-    "    if (pc.misc.w > 2.5) { outColor = vec4(float(i) / float(iIters), t / tMax, bHit ? 1.0 : 0.0, 1.0); return; }\n"
-    "    if (!bHit) return;\n"
-    "    vec2 full = (s0 + dS * tHit) * 2.0;\n"
-    "    vec2 uvv = (full - pc.view.xy) / pc.view.zw;\n"
-    // Fade over the last tenth of the viewport's height toward every edge (the same width left and right on a wide
-    // screen), and for rays that turn back toward the camera (they hit the back of what the screen shows).
-    "    vec2 e = min(uvv, 1.0 - uvv) * vec2(pc.view.z / pc.view.w, 1.0);\n"
-    "    float fEdge = smoothstep(0.0, 0.1, min(e.x, e.y));\n"
-    "    float fBack = smoothstep(-0.15, 0.1, R.z);\n"
-    "    float a = fEdge * fBack;\n"
-    "    vec3 col = texture(uTex, full / pc.size.xy).rgb;\n"
-    "    outColor = vec4(col * a, a);\n"
-    "}\n";
+static std::string kSsrMarch() { return shaders::Source("ssr/ssr_march"); }
 
 // Into the reflection texture: texel (x, y) is what the water samples for the screen point (x, 1 - y) of the viewport.
 // The hit (un-premultiplied) by its confidence x intensity, blended over the game's reflection.
-const char kSsrComposite[] =
-    "void main() {\n"
-    "    vec2 uv = gl_FragCoord.xy / pc.size.xy;\n"
-    "    vec2 full = pc.view.xy + vec2(uv.x, 1.0 - uv.y) * pc.view.zw;\n"
-    "    vec4 c = texture(uTex, ((full - pc.view.xy - 0.5) * 0.5 + 0.5) / pc.size.zw);\n"
-    "    int iDebug = int(pc.misc.w);\n"
-    "    if (iDebug == 1) { outColor = vec4(0.0, 1.0, 1.0, 0.5 * c.a); return; }\n"
-    "    if (iDebug == 2) { outColor = vec4(c.a > 1e-3 ? c.rgb / c.a : vec3(0.0), 1.0); return; }\n"
-    "    if (iDebug == 3) { outColor = vec4(c.rgb, 1.0); return; }\n"
-    "    if (c.a < 1e-3) discard;\n"
-    "    outColor = vec4(c.rgb / c.a, min(1.0, c.a * pc.extra.x));\n"
-    "}\n";
+static std::string kSsrComposite() { return shaders::Source("ssr/ssr_composite"); }
 
 // Interior water (its reflection is a fixed cube map, not written): over the bound target after the world draw, on
 // the pixels whose depth lies on or behind the water plane (interior water writes depth, a little above the cell's
 // water height: within 2 units of height counts as on it), the kept hit (un-premultiplied) by its confidence x the
 // game's Fresnel term (Schlick, F0 = the water's FresnelAmount, extra.y) x intensity. Debug 1 tints the mask cyan
 // (brighter where a ray hit) and, red to yellow by z / plane z, the pixels where the scene lies in front of the plane.
-const char kSsrOverlay[] =
-    "void main() {\n"
-    "    vec2 p = gl_FragCoord.xy;\n"
-    "    vec3 D = ViewPos(p, 1.0);\n"
-    "    float fDown = dot(D, pc.up.xyz);\n"
-    "    if (fDown >= -1e-6) discard;\n"
-    "    float zP = pc.up.w / fDown;\n"
-    "    if (zP <= pc.proj2.w || zP >= pc.proj2.z * 0.999) discard;\n"
-    "    float d = texelFetch(uDepth, ivec2(p), 0).r;\n"
-    "    float z = d >= 1.0 ? pc.proj2.z : pc.proj2.y / (d - pc.proj2.x);\n"
-    "    float fIn = zP * (1.0 - 2.0 / max(-pc.up.w, 4.0));\n"
-    "    if (int(pc.misc.w) == 1 && z < fIn) { outColor = vec4(1.0, clamp(z / zP, 0.0, 1.0), 0.0, 0.6); return; }\n"
-    "    if (z < fIn) discard;\n"
-    "    vec4 c = texture(uTex, ((p - pc.view.xy - 0.5) * 0.5 + 0.5) / pc.size.zw);\n"
-    "    int iDebug = int(pc.misc.w);\n"
-    "    if (iDebug == 1) { outColor = vec4(0.0, 1.0, 1.0, c.a > 1e-3 ? 0.7 : 0.35); return; }\n"
-    "    if (iDebug == 2) { outColor = vec4(c.a > 1e-3 ? c.rgb / c.a : vec3(0.0), 1.0); return; }\n"
-    "    if (iDebug == 3) { outColor = vec4(c.rgb, 1.0); return; }\n"
-    "    if (c.a < 1e-3) discard;\n"
-    "    float fCos = clamp(-dot(normalize(D), pc.up.xyz), 0.0, 1.0);\n"
-    "    float F = pc.extra.y + (1.0 - pc.extra.y) * pow(1.0 - fCos, 5.0);\n"
-    "    outColor = vec4(c.rgb / c.a, min(1.0, c.a * F * pc.extra.x));\n"
-    "}\n";
+static std::string kSsrOverlay() { return shaders::Source("ssr/ssr_overlay"); }
 
 // Level 0 of the march's min/max chain: normalised view depth (z / far) of the 2x2 depth texels at (2x, 2y). Push
 // constants as the depth pyramid's: a = P22, P32, 1 / far, 0; b = source
 // width, height, target width, height.
-const char kSsrPyrFirst[] =
-    "#version 450\n"
-    "layout(local_size_x = 8, local_size_y = 8) in;\n"
-    "layout(push_constant) uniform PC { vec4 a; vec4 b; } pc;\n"
-    "layout(binding = 0) uniform sampler2D uDepth;\n"
-    "layout(binding = 1, rg16f) uniform writeonly image2D uDst;\n"
-    "float Lin(ivec2 p) {\n"
-    "    p = min(p, ivec2(pc.b.xy) - 1);\n"
-    "    return clamp(pc.a.y / (texelFetch(uDepth, p, 0).r - pc.a.x) * pc.a.z, 0.0, 1.0);\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 o = ivec2(gl_GlobalInvocationID.xy);\n"
-    "    if (any(greaterThanEqual(o, ivec2(pc.b.zw)))) return;\n"
-    "    ivec2 s = o * 2;\n"
-    "    float z0 = Lin(s), z1 = Lin(s + ivec2(1, 0)), z2 = Lin(s + ivec2(0, 1)), z3 = Lin(s + ivec2(1, 1));\n"
-    "    imageStore(uDst, o, vec4(min(min(z0, z1), min(z2, z3)), max(max(z0, z1), max(z2, z3)), 0.0, 0.0));\n"
-    "}\n";
+static std::string kSsrPyrFirst() { return shaders::Source("ssr/ssr_pyr_first"); }
 
 }   // namespace
 
@@ -372,16 +225,16 @@ bool VulkanDevice::EnsureReflectionPass()
     struct
     {
         VkShaderModule* ph;
-        const char* pBody;
+        std::string pBody;
         const char* pName;
-    } akPS[3] = {{&m_hSsrMarchPS, kSsrMarch, "ssr_march_ps"}, {&m_hSsrCompositePS, kSsrComposite, "ssr_composite_ps"},
-                 {&m_hSsrOverlayPS, kSsrOverlay, "ssr_overlay_ps"}};
+    } akPS[3] = {{&m_hSsrMarchPS, kSsrMarch(), "ssr_march_ps"}, {&m_hSsrCompositePS, kSsrComposite(), "ssr_composite_ps"},
+                 {&m_hSsrOverlayPS, kSsrOverlay(), "ssr_overlay_ps"}};
     for (auto& e : akPS)
     {
         if (*e.ph)
             continue;
         ShaderModule kMod;
-        if (!CompileModule(std::string(kSsrCommon) + e.pBody, true, e.pName, kMod, false))
+        if (!CompileModule(std::string(kSsrCommon()) + e.pBody, true, e.pName, kMod, false))
             return false;
         *e.ph = kMod.module;
     }
@@ -416,7 +269,7 @@ bool VulkanDevice::EnsureReflectionPass()
     if (!m_hSsrPyrFirstPipe)
     {
         ShaderModule kMod;
-        if (!CompileModule(kSsrPyrFirst, ShaderCompiler::STAGE_COMPUTE, "ssr_chain_first_cs", kMod, false))
+        if (!CompileModule(kSsrPyrFirst(), ShaderCompiler::STAGE_COMPUTE, "ssr_chain_first_cs", kMod, false))
             return false;
         VkComputePipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         kInfo.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT,

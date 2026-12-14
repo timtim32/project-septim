@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -173,156 +174,14 @@ struct CsPushConstants
 
 // ---- Bend: the march (bend_sss_gpu.h) ------------------------------------------------------------------------------
 
-static const char kCsCommon[] =
-    "#version 450\n"
-    "layout(push_constant) uniform PC {\n"
-    "    vec4 light; ivec4 wave; ivec4 bounds; vec4 prm; vec4 proj; vec4 view; vec4 sun;\n"
-    "} pc;\n"
-    "layout(set = 0, binding = 0) uniform sampler2D uDepth;\n"
-    "layout(set = 0, binding = 2) uniform sampler2D uShadow;\n"
-    // Far depth outside the world viewport (Bend's clamp-to-border sampler).
-    "float Depth(ivec2 p) {\n"
-    "    return any(lessThan(p, pc.bounds.xy)) || any(greaterThan(p, pc.bounds.zw)) ? 1.0 : texelFetch(uDepth, p, 0).r;\n"
-    "}\n";
+static std::string kCsCommon() { return shaders::Source("contactshadows/cs_common"); }
 
 // SAMPLE_COUNT and the storage format qualifier CS_FORMAT are prepended.
-static const char kCsMarch[] =
-    "#define WAVE_SIZE 64\n"
-    "#define FADE_OUT_SAMPLES 8\n"
-    "#define READ_COUNT (SAMPLE_COUNT / WAVE_SIZE + 2)\n"
-    "layout(local_size_x = WAVE_SIZE) in;\n"
-    "layout(set = 0, binding = 1, CS_FORMAT) uniform writeonly image2D uDst;\n"
-    "shared float sDepth[READ_COUNT * WAVE_SIZE];\n"
-    // ComputeWavefrontExtents: this thread's start pixel, the step to the pixel WAVE_SIZE further along the ray and
-    // the distance to the light.
-    "void Extents(ivec3 gid, int tid, out vec2 delta, out vec2 pixel, out float dist, out bool xMajor) {\n"
-    "    ivec2 xy = gid.yz * WAVE_SIZE + pc.wave.xy;\n"
-    "    vec2 lightXY = floor(pc.light.xy) + 0.5;\n"
-    "    vec2 lightFrac = pc.light.xy - lightXY;\n"
-    "    bool reverse = pc.light.w > 0.0;\n"
-    "    ivec2 sxy = sign(xy);\n"
-    "    bool horizontal = abs(xy.x + sxy.y) < abs(xy.y - sxy.x);\n"
-    "    ivec2 axis = ivec2(horizontal ? sxy.y : 0, horizontal ? 0 : -sxy.x);\n"
-    "    xy = axis * gid.x + xy;\n"
-    "    vec2 xyf = vec2(xy);\n"
-    "    xMajor = abs(xyf.x) > abs(xyf.y);\n"
-    "    float major = xMajor ? xyf.x : xyf.y;\n"
-    "    float majorStart = abs(major), majorEnd = abs(major) - float(WAVE_SIZE);\n"
-    "    float maFrac = xMajor ? lightFrac.x : lightFrac.y;\n"
-    "    maFrac = major > 0.0 ? -maFrac : maFrac;\n"
-    "    vec2 startXY = xyf + lightXY;\n"
-    "    vec2 endXY = mix(pc.light.xy, startXY, (majorEnd + maFrac) / (majorStart + maFrac));\n"
-    "    delta = startXY - endXY;\n"
-    "    float step = float(tid ^ (reverse ? 0 : (WAVE_SIZE - 1)));\n"
-    "    pixel = mix(startXY, endXY, step / float(WAVE_SIZE));\n"
-    "    dist = majorStart - step + maFrac;\n"
-    "}\n"
-    "void main() {\n"
-    "    int tid = int(gl_LocalInvocationID.x);\n"
-    "    vec2 delta, pixel;\n"
-    "    float dist;\n"
-    "    bool xMajor;\n"
-    "    Extents(ivec3(gl_WorkGroupID), tid, delta, pixel, dist, xMajor);\n"
-    "    float sampling[READ_COUNT], shadowing[READ_COUNT], thick[READ_COUNT], sdist[READ_COUNT];\n"
-    "    float dir = -pc.light.w;\n"
-    "    bool isEdge = false;\n"
-    "    ivec2 writeXY = ivec2(floor(pixel));\n"
-    "    for (int i = 0; i < READ_COUNT; i++) {\n"
-    // Two depths per sample, interpolated on the ray's minor axis unless they differ like an edge.
-    "        ivec2 rxy = ivec2(floor(pixel));\n"
-    "        float minor = xMajor ? pixel.y : pixel.x;\n"
-    "        int b = fract(minor) - 0.5 > 0.0 ? 1 : -1;\n"
-    "        vec2 d = vec2(Depth(rxy), Depth(rxy + ivec2(xMajor ? 0 : b, xMajor ? b : 0)));\n"
-    "        thick[i] = max(abs(1.0 - d.x), 1e-7);\n"
-    "        bool point = abs(d.x - d.y) > thick[i] * pc.prm.y;\n"
-    "        if (i == 0) isEdge = point;\n"
-    "        sampling[i] = d.x;\n"
-    "        shadowing[i] = point ? d.x : d.x + abs(d.x - d.y);\n"
-    "        sdist[i] = dist + float(WAVE_SIZE * i) * dir;\n"
-    "        pixel += delta * dir;\n"
-    "    }\n"
-    // Perspective corrected shadowing depths into shared memory: in this space all light rays are parallel.
-    "    for (int i = 0; i < READ_COUNT; i++) {\n"
-    "        float stored = (shadowing[i] - pc.light.z) / sdist[i];\n"
-    "        if (i != 0) stored = sdist[i] > 0.0 ? stored : 1e10;\n"
-    "        sDepth[i * WAVE_SIZE + tid] = stored;\n"
-    "    }\n"
-    "    barrier();\n"
-    "    float startDepth = (sampling[0] - pc.light.z) / sdist[0];\n"
-    "    int si = tid + 1;\n"
-    "    vec4 shadow = vec4(1.0);\n"
-    "    float hard = 1.0;\n"
-    "    float depthScale = min(sdist[0] + dir, 1.0 / pc.prm.x) * sdist[0] / thick[0];\n"
-    "    startDepth = startDepth * depthScale - 1.0;\n"
-    "    for (int i = 0; i < HARD_SHADOW_SAMPLES; i++)\n"
-    "        hard = min(hard, abs(startDepth - sDepth[si + i] * depthScale));\n"
-    "    for (int i = HARD_SHADOW_SAMPLES; i < SAMPLE_COUNT - FADE_OUT_SAMPLES; i++)\n"
-    "        shadow[i & 3] = min(shadow[i & 3], abs(startDepth - sDepth[si + i] * depthScale));\n"
-    "    for (int i = SAMPLE_COUNT - FADE_OUT_SAMPLES; i < SAMPLE_COUNT; i++) {\n"
-    "        float fade = float(i + 1 - (SAMPLE_COUNT - FADE_OUT_SAMPLES)) / float(FADE_OUT_SAMPLES + 1) * 0.75;\n"
-    "        shadow[i & 3] = min(shadow[i & 3], abs(startDepth - sDepth[si + i] * depthScale) + fade);\n"
-    "    }\n"
-    "    shadow = clamp(shadow * pc.prm.z + (1.0 - pc.prm.z), 0.0, 1.0);\n"
-    "    hard = clamp(hard * pc.prm.z + (1.0 - pc.prm.z), 0.0, 1.0);\n"
-    "    float result = min(hard, dot(shadow, vec4(0.25)));\n"
-    "    if (pc.wave.z == 1) result = isEdge ? 1.0 : 0.0;\n"
-    "    if (pc.wave.z == 2) result = fract(float(gl_WorkGroupID.x) / float(WAVE_SIZE));\n"
-    "    if (all(greaterThanEqual(writeXY, pc.bounds.xy)) && all(lessThanEqual(writeXY, pc.bounds.zw)))\n"
-    "        imageStore(uDst, writeXY, vec4(result));\n"
-    "}\n";
+static std::string kCsMarch() { return shaders::Source("contactshadows/cs_march"); }
 
 // Full size: target *= 1 - strength * (1 - shadow) * facing, where facing fades in as the surface turns toward the sun
 // (surfaces turned away or grazed get little sunlight to take away). The sky stays exactly 1.
-static const char kCsComposite[] =
-    "layout(location = 0) out vec4 outColor;\n"
-    // The sun shadow receivers' record (VkSunShadows.cpp): on their pixels the term takes only the sun the cascades
-    // left (the darker of the two wins, so a contact shadow inside a cascade shadow adds nothing) and the light's
-    // exact sun share replaces the estimate.
-    "layout(set = 0, binding = 3) uniform usampler2D uRec;\n"   // the receiver tag (g: the sun record)
-    "float ViewZ(float d) { return pc.proj.y / (d - pc.proj.x); }\n"
-    "vec3 ViewPos(ivec2 p) {\n"
-    "    float z = ViewZ(texelFetch(uDepth, p, 0).r);\n"
-    "    return vec3(z * ((vec2(p) + 0.5) * pc.view.xy + pc.view.zw), z);\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy), lo = pc.bounds.xy, hi = pc.bounds.zw;\n"
-    "    float d = texelFetch(uDepth, p, 0).r, m = 1.0;\n"
-    "    if (d < 0.999999) {\n"
-    // A depth-aware 3x3 average of the term: single-pixel hits from the hard samples (speckle on faces and other
-    // small curved shapes) soften, edges across depth stay.
-    "        float z0 = ViewZ(d), s = 0.0, ws = 0.0;\n"
-    "        for (int y = -1; y <= 1; y++)\n"
-    "            for (int x = -1; x <= 1; x++) {\n"
-    "                ivec2 q = clamp(p + ivec2(x, y), lo, hi);\n"
-    "                float w = max(0.0, 1.0 - abs(ViewZ(texelFetch(uDepth, q, 0).r) - z0) / (0.02 * z0));\n"
-    "                s += texelFetch(uShadow, q, 0).r * w;\n"
-    "                ws += w;\n"
-    "            }\n"
-    "        s /= max(ws, 1e-4);\n"
-    "        if (s < 1.0) {\n"
-    // The normal from the neighbour on the flatter side, so silhouettes do not bend it.
-    "            vec3 P = ViewPos(p);\n"
-    "            vec3 pr = ViewPos(min(p + ivec2(1, 0), hi)), pl = ViewPos(max(p - ivec2(1, 0), lo));\n"
-    "            vec3 pd = ViewPos(min(p + ivec2(0, 1), hi)), pu = ViewPos(max(p - ivec2(0, 1), lo));\n"
-    "            vec3 dx = abs(pr.z - P.z) < abs(P.z - pl.z) ? pr - P : P - pl;\n"
-    "            vec3 dy = abs(pd.z - P.z) < abs(P.z - pu.z) ? pd - P : P - pu;\n"
-    "            vec3 N = normalize(cross(dx, dy));\n"
-    "            if (dot(N, P) > 0.0) N = -N;\n"
-    "            float facing = smoothstep(0.1, 0.35, dot(N, pc.sun.xyz));\n"
-    "            m = 1.0 - pc.prm.w * facing * (1.0 - s);\n"
-    "            uint stride = floatBitsToUint(pc.proj.w);\n"
-    "            if (stride > 0u) {\n"
-    "                uint r = texelFetch(uRec, p, 0).g;\n"
-    "                float zr = unpackHalf2x16(r >> 16).x;\n"
-    "                if (r != 0xFFFFFFFFu && abs(zr - z0) <= 0.004 * z0) {\n"
-    "                    float vis = float((r >> 8) & 255u) / 255.0, share = float(r & 255u) / 255.0;\n"
-    "                    m = 1.0 - pc.proj.z * share * max(0.0, 1.0 - s / max(vis, 1e-3));\n"
-    "                }\n"
-    "            }\n"
-    "        }\n"
-    "    }\n"
-    "    outColor = vec4(m, m, m, 1.0);\n"
-    "}\n";
+static std::string kCsComposite() { return shaders::Source("contactshadows/cs_composite"); }
 
 // Bend's recommended starting values; the bilinear threshold scales with the thickness (bend_sss_cpu.h notes).
 static const float kCsContrast = 4.0f;
@@ -395,7 +254,7 @@ bool VulkanDevice::EnsureContactShadowPass()
     if (!m_hCsCompositePS)
     {
         ShaderModule kMod;
-        if (!CompileModule(std::string(kCsCommon) + kCsComposite, true, "contact_shadow_ps", kMod, false))
+        if (!CompileModule(std::string(kCsCommon()) + kCsComposite(), true, "contact_shadow_ps", kMod, false))
             return false;
         m_hCsCompositePS = kMod.module;
     }
@@ -410,9 +269,9 @@ VkPipeline VulkanDevice::ContactShadowMarch(int iSamples)
     char acDefs[96];
     snprintf(acDefs, sizeof(acDefs), "#define SAMPLE_COUNT %d\n#define CS_FORMAT %s\n#define HARD_SHADOW_SAMPLES 4\n", iSamples,
              m_kCsImage.format == VK_FORMAT_R8_UNORM ? "r8" : "r16f");
-    std::string kSrc = kCsCommon;
+    std::string kSrc = kCsCommon();
     kSrc.insert(kSrc.find('\n') + 1, acDefs);   // after #version
-    kSrc += kCsMarch;
+    kSrc += kCsMarch();
     ShaderModule kMod;
     if (!CompileModule(kSrc, ShaderCompiler::STAGE_COMPUTE, "contact_shadow_cs", kMod, false))
         return VK_NULL_HANDLE;

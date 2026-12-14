@@ -7,10 +7,10 @@
 
 ## 2. Shader sources as files (lands as its own commit)
 
-- [ ] 2.1 `toolchain/tools/extract_shaders.py`: finds the hand-written GLSL constants and concatenated `"#version 450"` sources in `src/RHI/Vulkan/*.cpp` (not DxsoTranslator or VkFixedFunction), writes them to `src/RHI/Vulkan/shaders/<pass>/<name>.glsl` and replaces each with `shaders::Source("<pass>/<name>")` (D12). Verify: a second run of the script on the result changes nothing.
-- [ ] 2.2 `toolchain/tools/embed_shaders.py` plus a CMake step that writes `ShaderSources.inc` as byte arrays, and `shaders::Source`, which in dev builds reads `VIBLIVION_SHADER_SOURCE_DIR` first and otherwise the embedded copy. Verify: the build reconfigures when a `.glsl` file changes, and the OFF build reads no files (no shader path in `fs_usage` / no open of the folder).
-- [ ] 2.3 Run the extraction and prove the move: log the hash of every source passed to `CompileModule`, then compare the lists from one City Isle run before and one after. Verify: the lists are identical.
-- [ ] 2.4 README: where the shader files live, and how to run `extract_shaders.py` on a branch that still has shader strings. Verify: the steps work on a scratch branch.
+- [x] 2.1 `toolchain/tools/extract_shaders.py`: finds the hand-written GLSL constants and concatenated `"#version 450"` sources in `src/RHI/Vulkan/*.cpp` (not DxsoTranslator or VkFixedFunction), writes them to `src/RHI/Vulkan/shaders/<pass>/<name>.glsl` and replaces each with `shaders::Source("<pass>/<name>")` (D12). Verify: a second run of the script on the result changes nothing.
+- [x] 2.2 `toolchain/tools/embed_shaders.py` plus a CMake step that writes `ShaderSources.inc` as byte arrays, and `shaders::Source`, which in dev builds reads `VIBLIVION_SHADER_SOURCE_DIR` first and otherwise the embedded copy. Verify: the build reconfigures when a `.glsl` file changes, and the OFF build reads no files (no shader path in `fs_usage` / no open of the folder).
+- [x] 2.3 Run the extraction and prove the move: log the hash of every source passed to `CompileModule`, then compare the lists from one City Isle run before and one after. Verify: the lists are identical.
+- [x] 2.4 README: where the shader files live, and how to run `extract_shaders.py` on a branch that still has shader strings. Verify: the steps work on a scratch branch.
 
 ## 3. Channel and commands
 

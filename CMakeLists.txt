@@ -216,8 +216,23 @@ file(GLOB_RECURSE RHI_SOURCES CONFIGURE_DEPENDS ${SRC}/RHI/*.cpp)
 # Dear ImGui for the in-game debug overlay (RHI/DebugOverlay.cpp).
 set(TES4_IMGUI_SOURCES ${TP}/imgui/imgui.cpp ${TP}/imgui/imgui_draw.cpp ${TP}/imgui/imgui_tables.cpp
     ${TP}/imgui/imgui_widgets.cpp)
-add_library(RHI STATIC ${RHI_SOURCES} ${TES4_IMGUI_SOURCES} ${TP}/volk/volk.c)
+# The hand-written GLSL (src/RHI/Vulkan/shaders/) embedded as byte arrays (ShaderSources.cpp); development builds also
+# read the files from this tree first, so an edit applies without a rebuild (shader reload).
+file(GLOB_RECURSE VIBLIVION_SHADER_FILES CONFIGURE_DEPENDS ${SRC}/RHI/Vulkan/shaders/*.glsl)
+set(VIBLIVION_SHADERS_INC ${CMAKE_BINARY_DIR}/generated/ShaderSourcesEmbedded.inc)
+add_custom_command(OUTPUT ${VIBLIVION_SHADERS_INC}
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_shaders.py
+            ${SRC}/RHI/Vulkan/shaders ${VIBLIVION_SHADERS_INC}
+    DEPENDS ${VIBLIVION_SHADER_FILES} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_shaders.py
+    COMMENT "Embedding shader sources")
+set_source_files_properties(${SRC}/RHI/Vulkan/ShaderSources.cpp PROPERTIES OBJECT_DEPENDS ${VIBLIVION_SHADERS_INC})
+if(VIBLIVION_DEV_TOOLS)
+    set_property(SOURCE ${SRC}/RHI/Vulkan/ShaderSources.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+                 "VIBLIVION_SHADER_SOURCE_DIR=\"${SRC}/RHI/Vulkan/shaders\"")
+endif()
+add_library(RHI STATIC ${RHI_SOURCES} ${TES4_IMGUI_SOURCES} ${TP}/volk/volk.c ${VIBLIVION_SHADERS_INC})
 set_target_properties(RHI PROPERTIES CXX_STANDARD 17)
+target_include_directories(RHI PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(RHI PRIVATE ${VIBLIVION_DEFINES} ${Oblivion_DEFINES} VK_NO_PROTOTYPES NOMINMAX
                            $<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR> $<$<BOOL:${NX}>:VK_USE_PLATFORM_VI_NN>)
 target_include_directories(RHI PRIVATE ${Oblivion_INCLUDES} ${VIBLIVION_INCLUDES} ${TP}/vulkan-headers/include
