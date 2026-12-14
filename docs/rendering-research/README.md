@@ -35,6 +35,7 @@ Every number and capability claim in these documents carries one of these labels
 | 11 | [Risks and open questions](11-risks-and-open-questions.md) | What we do not know yet |
 | 12 | [References](12-references.md) | Sources |
 | 13 | [Prioritised recommendations](13-prioritised-recommendations.md) | Implement / prototype / avoid, and visual gain per GPU millisecond |
+| 14 | [Cross-platform review](14-cross-platform-review.md) | Whether the fork's graphics work leans on Mac-only choices that would break or run badly on Windows and Linux drivers |
 | A | [Appendix A: device capabilities](appendix-a-device-capabilities.md) | Raw Vulkan feature dump of the target |
 | B | [Appendix B: baseline profile](appendix-b-baseline-profile.md) | The measured baseline used throughout |
 
