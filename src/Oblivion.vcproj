@@ -1585,6 +1585,10 @@
 				>
 			</File>
 			<File
+				RelativePath="Oblivion\Interface\SettingsPage.cpp"
+				>
+			</File>
+			<File
 				RelativePath="Oblivion\Interface\PauseMenu.cpp"
 				>
 			</File>

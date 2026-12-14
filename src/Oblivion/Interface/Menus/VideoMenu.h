@@ -12,6 +12,9 @@ class GameSettingCollection;
 
 // Type location src: OR PDB.
 // CLASS VideoMenu. Name src: EXE
+#ifdef VIBLIVION
+class SettingsPage;
+#endif
 class VideoMenu : public Menu
 {
 public:
@@ -196,11 +199,19 @@ public:
     // FUNCTION PC1.2.1 0x005DE2E0 XB1.2.1 ? PC1.2 0x005DE0D0 PC1.1 0x005CFAE0 PC1.0 0x005CFC60 XB1.0 ?.
     void SetSliderValues();
 #ifdef VIBLIVION
-    // Port rows appended to the retail list (tile ids 49 on).
-    void SetPortRowText();
-    bool DoPortClick(SInt32 aiID);
-    // The retail XML with the port rows added, or 0 when the file does not have the expected shape (a mod's menu).
-    static Tile* ReadWithPortRows(Tile* apRoot);
+    // The port's menu (openspec video-settings-menu): a SettingsPage of the video settings in place of the retail
+    // file's tiles. Whether Data\Menus\Options\video_menu.xml is the retail file (a mod's own menu loads as it is).
+    static bool IsRetailFile();
+    static SettingsPage* NewPage();
+    bool CreateModern(SettingsPage* apPage, float afDepth);
+    static void ReturnModern();
+public:
+    struct Access;
+    // Q and E, LB and RB switch tabs; the pad's arrows walk and step the rows (SettingsPage).
+    virtual bool DoKey(SInt32 aiKey);
+    virtual bool DoGamepad(Interface::enumGamepadButtons aiButton, float afValue);
+    // Harness: SettingsPage::Harness on the open menu ("Tab n", "Preset n", "Step <label> <n>", ...).
+    static void HarnessCommand(const char* apCommand);
 #endif
 #ifdef XENON
     // Xbox has only the gamma slider: snaps it to the current gamma.
@@ -256,6 +267,11 @@ private:
     bool bValidate;                   // 115 handling a click. Name src: OR PDB
 public:
     UInt8 pad116[2];                // 116. Name src: inferred
+#ifdef VIBLIVION
+private:
+    SettingsPage* pPage;            // the port's menu, owned; 0 for the retail file's tiles
+public:
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005DDCD0 XB1.2.1 ? PC1.2 0x005DDAC0 PC1.1 0x005D00D0 PC1.0 0x005D0250 XB1.0 ?.

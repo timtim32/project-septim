@@ -1,0 +1,246 @@
+// SettingsPage: a settings menu generated from a table of rows (openspec: video-settings-menu).
+//
+// The port's building block for settings screens. A host Menu fills a SettingsPage with rows, reads the page's XML as
+// its menu file, attaches the page to the menu tile and forwards its input; the page does the rest:
+//   - tabs (click, Q/E, LB/RB), section headings, child rows indented under their parent;
+//   - arrows or a slider per row, value texts, rows greyed by a rule with the reason in a description panel;
+//   - an optional preset row whose level is derived from the rows (Custom when they match none);
+//   - Revert to the values at opening, Defaults for the shown tab;
+//   - pending rows that wait for Apply, then a confirmation that reverts on its own when nobody answers;
+//   - pad, keyboard and mouse navigation, scrolling, the layout from the canvas (window size and UI Scale);
+//   - harness commands and a self-check of the table at the first open.
+// The art is the game's own (parchment, shared arrows, selection bars, button_long), so a page looks like the rest of
+// the interface. The page owns the ids from SettingsPage::kFirstID up; the host keeps the ones below for its own tiles.
+//
+// A row holds one integer value: an ini setting read and written as it is (Int, Bool), or Get and Set functions. Set
+// applies the value live with whatever side effects the setting needs; side effects outside the settings are skipped
+// while SettingsPage::Quiet() (the self-check writes and reads every row).
+#ifndef OBLIVION_SETTINGSPAGE_H
+#define OBLIVION_SETTINGSPAGE_H
+
+#ifdef VIBLIVION
+#include <functional>
+#include <string>
+#include <vector>
+#include "Types.h"
+#include "Oblivion/Interface/Interface.h"
+
+class INISettingCollection;
+class Menu;
+class Tile;
+template <class T> class SettingT;
+class SettingsPage;
+struct SettingRow;
+
+typedef SInt32 (*SettingGetFn)(const SettingRow&);
+typedef void (*SettingSetFn)(const SettingRow&, SInt32);
+// Why the row cannot be changed now (shown in the panel), or 0. Rules read other rows through the page.
+typedef const char* (*SettingRuleFn)(const SettingsPage&);
+typedef SInt32 (*SettingCountFn)();
+typedef void (*SettingTextFn)(const SettingRow&, SInt32, char*, size_t);
+// Whether going from the applied value to a new one waits for Apply (a pending row without one always waits).
+typedef bool (*SettingPendingFn)(SInt32 aiFrom, SInt32 aiTo);
+
+enum SettingRowKind { SRK_CHOICE, SRK_SLIDER };
+enum SettingRowFlag
+{
+    SRF_PENDING = 1,       // written by Apply, then kept only when confirmed (display modes); see Pending
+    SRF_DESKTOP = 2,       // absent where the output is fixed to the screen (the Switch)
+    SRF_NEEDS_PARENT = 4,  // disabled while its parent is off (0 or less) or disabled itself
+    SRF_INVERT = 8,        // the right arrow steps to the smaller value (e.g. "High" stored as 0)
+};
+enum SettingFormat
+{
+    SVF_NUMBER,       // 85
+    SVF_PERCENT,      // 50%
+    SVF_PERCENT_OFF,  // Off at 0 or less, else 50%
+    SVF_NUMBER_OFF,   // Off at 0 or less, else 60
+    SVF_TIMES_OFF,    // Off at 1 or less, else 16x
+    SVF_NAMES,        // the name at the value's place in the steps
+    SVF_ONOFF,        // Off, On
+};
+
+struct SettingRow
+{
+    enum { kMaxPresets = 4 };
+    static const SInt32 kNone = -0x7FFFFFFF;   // no preset value, nothing pending
+    static const SInt32 kaiOnOff[2];
+
+    UInt8 eTab;
+    const char* pSection;   // the heading this row starts, or 0
+    const char* pLabel;     // also its name in harness commands
+    const char* pHelp;
+    UInt8 eKind;
+    SInt32 iParent;         // the row it is indented under, -1 for none (SettingsPage::Child sets it)
+    SettingT<INISettingCollection>* pSetting;
+    bool bBool;             // pSetting holds a bool
+    SettingGetFn Get;
+    SettingSetFn Set;
+    void (*After)();        // side effect after an Int or Bool row changed (skipped while Quiet)
+    SettingRuleFn Disabled;
+    SettingPendingFn NeedsApply;
+    // Choice: the allowed values, sorted, or a dynamic count (the value is then an index). Slider: min, max, step.
+    const SInt32* piSteps;
+    SInt32 iSteps;
+    SettingCountFn Count;
+    const char* const* ppNames;
+    UInt8 eFormat;
+    SettingTextFn Text;
+    SInt32 aiPreset[kMaxPresets];
+    SInt32 iDefault;
+    UInt8 uiFlags;
+    SInt32 aiSlider[3];
+
+    SettingRow(UInt8 aeTab, const char* apLabel, const char* apHelp);
+    SettingRow& Section(const char* apName) { pSection = apName; return *this; }
+    SettingRow& Int(SettingT<INISettingCollection>* apSetting) { pSetting = apSetting; bBool = false; return *this; }
+    SettingRow& Bool(SettingT<INISettingCollection>* apSetting);
+    SettingRow& Fn(SettingGetFn aGet, SettingSetFn aSet) { Get = aGet; Set = aSet; return *this; }
+    SettingRow& Then(void (*aAfter)()) { After = aAfter; return *this; }
+    SettingRow& Steps(const SInt32* apSteps, SInt32 aiCount) { piSteps = apSteps; iSteps = aiCount; return *this; }
+    SettingRow& OnOff() { eFormat = SVF_ONOFF; return Steps(kaiOnOff, 2); }
+    SettingRow& Dynamic(SettingCountFn aCount, SettingTextFn aText) { Count = aCount; Text = aText; return *this; }
+    SettingRow& Names(const char* const* apNames) { ppNames = apNames; eFormat = SVF_NAMES; return *this; }
+    SettingRow& Format(UInt8 aeFormat) { eFormat = aeFormat; return *this; }
+    SettingRow& Slider(SInt32 aiMin, SInt32 aiMax, SInt32 aiStep);
+    SettingRow& Preset(SInt32 aiLow, SInt32 aiMedium, SInt32 aiHigh, SInt32 aiUltra);
+    SettingRow& Default(SInt32 aiValue) { iDefault = aiValue; return *this; }
+    SettingRow& Rule(SettingRuleFn aRule) { Disabled = aRule; return *this; }
+    SettingRow& Pending(SettingPendingFn aNeedsApply = 0) { uiFlags |= SRF_PENDING; NeedsApply = aNeedsApply; return *this; }
+    SettingRow& Flags(UInt8 auiFlags) { uiFlags |= auiFlags; return *this; }
+    bool Covered() const { return aiPreset[0] != kNone; }
+};
+
+class SettingsPage
+{
+public:
+    enum { kFirstID = 900 };   // the page's tile ids start here
+
+    struct Config
+    {
+        const char* pMenuName;          // the <menu name>, e.g. "VideoMenu"
+        SInt32 iMenuClass;              // the host's GetClass(): the menu's <class> and its Interface menu id
+        const char* const* ppTabs;      // tab names (at most 8); one tab hides the tab bar
+        SInt32 iTabs;
+        const char* const* ppPresets;   // preset level names, at most SettingRow::kMaxPresets; 0 for no preset row
+        SInt32 iPresets;
+        const char* pPresetLabel;
+        const char* pPresetHelp;
+        UInt32 uiConfirmMs;             // how long Apply's confirmation waits before it reverts
+        UInt32 uiCommitMs;              // live changes reach OnCommit at most this often
+    };
+
+    // What the page asks of the host; all optional.
+    std::function<void()> OnCommit;           // live changes since the last call: hand them to the engine
+    std::function<void()> OnApplied;          // pending rows were written (Apply, its revert, Revert)
+    std::function<void(SInt32)> OnPreset;     // a preset level was applied: settings outside the rows
+    std::function<void()> OnReturn;           // Return (button, B, harness): close the menu. The page's last call.
+    std::function<void()> OnSelfCheckBegin;   // keep engine values that rows write besides ini settings ...
+    std::function<void()> OnSelfCheckEnd;     // ... and put them back
+
+    explicit SettingsPage(const Config& akConfig);
+
+    // The table. Add puts a top-level row, Child one indented under the last top-level row; both return its index.
+    SInt32 Add(const SettingRow& akRow);
+    SInt32 Child(const SettingRow& akRow);
+    SInt32 Find(const char* apLabel) const;
+    SInt32 RowCount() const { return (SInt32)kRows.size(); }
+    const SettingRow& Row(SInt32 aiRow) const { return kRows[aiRow]; }
+
+    // Values. Value is what the row shows (a pending value before Apply), Applied what the setting holds.
+    SInt32 Value(SInt32 aiRow) const;
+    SInt32 Applied(SInt32 aiRow) const;
+    void SetValue(SInt32 aiRow, SInt32 aiValue);   // live, or pending when the row waits for Apply
+    const char* Disabled(SInt32 aiRow) const;      // own rule, then the parent
+    bool IsOn(SInt32 aiRow) const { return !Disabled(aiRow) && Value(aiRow) > 0; }
+    bool IsPending(SInt32 aiRow) const { return kPending[aiRow] != SettingRow::kNone; }
+    void ValueText(SInt32 aiRow, SInt32 aiValue, char* apText, size_t auiSize) const;
+    static bool Quiet();                           // the self-check runs: write settings, skip engine side effects
+
+    SInt32 CurrentPreset() const;                  // Config::iPresets for Custom
+    void ApplyPreset(SInt32 aiLevel);
+    void Revert();                                 // the values at opening (during a confirmation: the Apply only)
+    void Defaults();                               // the shown tab
+    bool AnyPending() const;
+    void Apply(bool abConfirm);
+    void Keep();
+    bool Confirming() const { return bConfirm; }
+
+    // The menu: XML() for the menu file, then Attach with the host and the tile read from it.
+    std::string XML() const;
+    void Attach(Menu* apHost, Tile* apMenuTile);
+    void SelectTab(SInt32 aiTab);
+    void ScrollBy(SInt32 aiRows);
+
+    // The host forwards its input; each returns whether the page used it.
+    void Idle();
+    bool Click(SInt32 aiID);
+    bool Key(SInt32 aiKey);
+    bool Gamepad(Interface::enumGamepadButtons aeButton);
+    bool StillDown(SInt32 aiID, Tile* apTile);
+    void Wheel();
+    // "Tab n", "Preset n", "Step <label> <n>", "Set <label> <value>", "Focus <label>", "Apply", "Keep", "Revert",
+    // "Defaults", "Return", "Log" (the shown tab's rows to the log).
+    void Harness(const char* apCommand);
+
+private:
+    struct RowTiles
+    {
+        Tile* pRow;
+        Tile* pSlider;
+        Tile* pHeading;         // the heading above this row, when it starts one
+        SInt32 iSlot;           // list slot within its tab (a heading takes one)
+        SInt32 iHeadingSlot;
+        SInt32 iSliderPushed;   // last value pushed into the slider
+        SInt32 iSliderRead;     // last value read back from it
+        float fY;
+        SInt8 iVisible, iDisabled, iHover, iHeadingVisible;
+        char acValue[48];
+    };
+
+    Config kConfig;
+    std::vector<SettingRow> kRows;
+    SInt32 iLastTop;
+    std::vector<SInt32> kPending;     // per row, kNone when nothing waits
+    std::vector<SInt32> kPrevious;    // what Apply wrote over, while its confirmation runs
+    std::vector<SInt32> kSnapshot;    // values at Attach, for Revert
+    bool bConfirm;
+    UInt32 uiConfirmEnd;
+    bool bChanged;
+    UInt32 uiLastCommit;
+    Menu* pHost;
+    Tile* pRoot;
+    std::vector<RowTiles> kTiles;     // the rows' tiles, then the preset row's
+    SInt32 iTab, iScroll, iScrollRead, iSlots;
+    std::vector<SInt32> kTabSlots;
+    float fCanvasW, fCanvasH;
+    std::string akShown[3];
+    SInt32 iShownLeft;
+    SInt32 iDragRow;                  // the slider being dragged, and when it last moved
+    UInt32 uiDragTick;
+    mutable char acReason[96];
+
+    bool Shown(SInt32 aiRow) const;
+    bool WaitsForApply(SInt32 aiRow, SInt32 aiFrom, SInt32 aiTo) const;
+    SInt32 StepValue(SInt32 aiRow, SInt32 aiValue, bool abUp) const;
+    void WriteRow(SInt32 aiRow, SInt32 aiValue);
+    SInt32 PresetIndex() const { return (SInt32)kRows.size(); }
+    SInt32 PresetCount() const { return kConfig.ppPresets ? kConfig.iPresets : 0; }
+    void SelfCheck();
+    void Layout();
+    void Update();
+    void FocusRow(SInt32 aiRow);
+    void ScrollTo(SInt32 aiScroll);
+    SInt32 Hovered() const;
+    SInt32 RowOfID(SInt32 aiID, SInt32& riPart) const;
+    bool UnderMouse(Tile* apTile) const;
+    void StepRow(SInt32 aiRow, bool abUp);
+    void PushSlider(RowTiles& akTiles, SInt32 aiValue);
+    void RevertApply();
+    void Return();
+    void Log() const;
+    Tile* Named(const char* apName) const;
+};
+#endif
+
+#endif
