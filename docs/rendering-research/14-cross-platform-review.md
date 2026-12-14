@@ -109,6 +109,9 @@ Each finding gives the file and line, the risk on Windows (and Linux where it di
 - **Fix:** split it into two or more adjacent raw literals, each under 16 KB:
   `R"glsl(...part 1...)glsl" R"glsl(...part 2...)glsl"`. Add a check to `toolchain/tools/lint.py` that fails on any
   literal over 16 000 bytes, so the next long shader is caught on the Mac.
+- **Status (2026-12-14): fixed** in `093fded`: two literals of 9 241 and 12 235 bytes that concatenate to the same
+  text (the water shaders hit the existing SPIR-V cache in a City Isle smoke run), and `lint.py` reports literals over
+  16 380 characters on changed lines.
 
 ### X2. Nothing has been compiled with MSVC or run on Windows or Linux since the fork (high)
 
