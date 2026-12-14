@@ -36,10 +36,24 @@
 
 ## 4. Shader reload and watching
 
-- [ ] 4.1 `rhi::Device::ReloadShaders` (virtual no-op, `Emit`, `W_ReloadShaders`): the source-to-module map, recompile of changed sources, dropping of dependent pipelines (prewarmed and optimized included), reset of the bound-state caches (D13). `vibctl reload-shaders` reports the files, modules and ms. Verify: an edit to the CAS sharpening shader shows after the command (a `region`-like check: the mean of a cropped shot changes), with no validation events.
-- [ ] 4.2 A failed compile keeps every old module and posts `shader failed` with the file, line and message. Verify: a deliberate syntax error leaves the image unchanged (identical crops), and `events --type shader` gives the line.
-- [ ] 4.3 File watcher (500 ms mtime polling, 200 ms debounce) that queues a reload at the safe point (D14). Verify: saving a replacement-family file changes the focused model within 2 s, with no command.
-- [ ] 4.4 README: shader reload and watching, and what is not reloaded (C++, the generated shaders). Verify: it matches the behaviour seen in 4.1–4.3.
+- [x] 4.1 `rhi::Device::ReloadShaders` (virtual no-op, `Emit`, `W_ReloadShaders`): the source-to-module map, recompile of changed sources, dropping of dependent pipelines (prewarmed and optimized included), reset of the bound-state caches (D13). `vibctl reload-shaders` reports the files, modules and ms. Verify: an edit to the CAS sharpening shader shows after the command (a `region`-like check: the mean of a cropped shot changes), with no validation events.
+- [x] 4.2 A failed compile keeps every old module and posts `shader failed` with the file, line and message. Verify: a deliberate syntax error leaves the image unchanged (identical crops), and `events --type shader` gives the line.
+- [x] 4.3 File watcher (500 ms mtime polling, 200 ms debounce) that queues a reload at the safe point (D14). Verify: saving a replacement-family file changes the focused model within 2 s, with no command.
+- [x] 4.4 README: shader reload and watching, and what is not reloaded (C++, the generated shaders). Verify: it matches the behaviour seen in 4.1–4.3.
+
+  Notes from building group 4 (2026-12-15), all in one City Isle run:
+  - 4.1: tinting CAS's output to (1, 0.4, 0.4) and `vibctl reload-shaders` took a crop's mean green from 105 to 42,
+    with no validation events. A reload reports files, passes, replacements, modules and ms.
+  - 4.2: a syntax error on post/cas.glsl line 18 gave `failed post/cas.glsl:18: syntax error, unexpected SEMICOLON`,
+    and the crop stayed at 42. How: a module that fails after a reload is compiled again with the changed sources'
+    previous text (CompileWithPreviousSources), and those sources go back to it.
+  - 4.3: saving replacement/land_ps.glsl with a red factor of 0.3 took the ground crop's red from 115 to 38 within 2 s,
+    with no command; saving the original brought it back to 115. A replacement change rebuilds all 143 replacement
+    shaders (0.4 s), since shared blocks (sun shadows, sky ambient) go into all of them.
+  - Differs from design D13: no per-module source map. Passes let go of their pipelines and modules (freed via Defer)
+    and rebuild them lazily; replacements are rebuilt at once, old modules purged with PurgeModule. draw/ sources need
+    a restart. The watcher scans with opendir/stat and FindFirstFile (std::filesystem is not available with the
+    compat headers).
 
 ## 5. Status line
 

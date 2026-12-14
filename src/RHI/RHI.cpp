@@ -100,6 +100,27 @@ const char* TakeScreenshotRequest(ShotRegion* pRegion)
     return s_acTaken;
 }
 
+static ShaderReloadReport s_kReload;
+static volatile LONG s_lReloadsDone;
+
+void ShaderReloadDone(const ShaderReloadReport& akReport)
+{
+    EnterCriticalSection(LogLock());
+    s_kReload = akReport;
+    InterlockedIncrement(&s_lReloadsDone);
+    LeaveCriticalSection(LogLock());
+}
+
+uint32_t ShaderReloadsDone(ShaderReloadReport* apReport)
+{
+    EnterCriticalSection(LogLock());
+    uint32_t n = (uint32_t)s_lReloadsDone;
+    if (apReport)
+        *apReport = s_kReload;
+    LeaveCriticalSection(LogLock());
+    return n;
+}
+
 void ScreenshotWritten(bool abOk, int aiWidth, int aiHeight)
 {
     EnterCriticalSection(LogLock());

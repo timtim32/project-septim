@@ -19,6 +19,16 @@ std::vector<std::string> Names();
 
 // Development builds: the folder the sources are read from ("" when the embedded copies are used).
 const char* SourceDir();
+
+// Shader reload (vibctl reload-shaders, the file watcher). Source() caches each text at first use; Reload re-reads
+// every cached file and returns the names whose text changed, keeping each one's previous text.
+std::vector<std::string> Reload();
+// The previous text of a changed source (false: it did not change in the last reload).
+bool Previous(const std::string& akName, std::string& arText);
+// Every source changed by the last reload, with its previous text.
+std::vector<std::pair<std::string, std::string>> Changed();
+// Puts a changed source back to its previous text (its new text did not compile).
+void Revert(const std::string& akName);
 }
 
 #endif

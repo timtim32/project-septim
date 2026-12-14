@@ -60,6 +60,10 @@ struct Command
 CommandStatus RunChannelCommand(Command& arCommand);
 // Commands.cpp: once per frame before the queue, for state the commands keep (frame time).
 void CommandsFrame();
+// Watcher.cpp: the shader file watcher (started with the channel), its per-frame step, and `reload-shaders`.
+void StartWatcher();
+void WatcherFrame();
+CommandStatus CmdReloadShaders(Command& arCommand);
 // Server.cpp: sets the status line (shown for 60 s; abError: an error from the file watcher, shown for 10 s).
 void SetStatus(const std::string& akText, bool abError = false);
 }

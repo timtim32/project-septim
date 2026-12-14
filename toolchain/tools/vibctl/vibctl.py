@@ -217,8 +217,13 @@ def fmt_result(cmd, reply):
     if cmd == 'ping':
         return f'ok, frame {reply["frame"]}, {"in the world" if r["in_world"] else "not in the world"}'
     if cmd == 'reload-shaders':
-        return (f'reloaded {r["files"]} files, {r["modules"]} modules, {r["pipelines"]} pipelines dropped, '
-                f'{r["ms"]:.0f} ms' + ''.join(f'\nfailed {e}' for e in r.get('errors', [])))
+        if not r['files']:
+            return 'no shader file changed'
+        line = (f'reloaded {r["names"]}: {r["passes"]} passes, {r["replacements"]} replacements, '
+                f'{r["modules"]} modules compiled, {r["ms"]:.1f} ms')
+        if r['restart']:
+            line += f'\nneeds a restart: {r["restart"]}'
+        return line + ''.join(f'\nfailed {e}' for e in r['errors'])
     return json.dumps(r)
 
 
@@ -659,7 +664,8 @@ def main(argv):
         else:
             print(f'{cmd}: {r.get("error")}', file=sys.stderr)
         if r.get('ok'):
-            return EXIT_OK
+            # A reload whose new text did not compile kept the old shaders: report it as a failure.
+            return EXIT_FAILED if cmd == 'reload-shaders' and r['result'].get('errors') else EXIT_OK
         return EXIT_TIMEOUT if r.get('code') == 'timeout' else EXIT_FAILED
     except Failed as e:
         print(f'vibctl: {e}', file=sys.stderr)

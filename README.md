@@ -331,6 +331,7 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
+    vibctl reload-shaders               # see "Shader reload" below
     vibctl quit | stop | runs | ping
 
 `vibctl start` makes a run of its own in build/<platform>/runs/<time>-<label>/: links to the game folder's entries,
@@ -344,6 +345,19 @@ Events (`vibctl events`) are recorded in a ring of 4096: load phases (main menu,
 idle), setting changes, shader compiles and failures, pipelines created, cells attached, renderer warnings, and with
 VK_RHI_VALIDATION Vulkan validation messages. While commands come in, a status line at the bottom left names the
 last one for whoever watches the game; it hides a minute after the last command and is never in a shot.
+
+### Shader reload
+
+In a development build the hand-written shaders (src/RHI/Vulkan/shaders/) reload while the game runs. Saving a file
+there reloads it within a second or two: the game checks the files every 500 ms. `vibctl reload-shaders` does the
+same at once and reports the changed files, the passes and replacement shaders rebuilt, the modules compiled and any
+compile error; it exits 1 when one failed. A pass gives up its pipelines and shader modules and builds them again
+from the new text on its next draw (post processing, SSAO, contact shadows, height fog, sun shafts, SSR, volumetrics,
+the depth pyramid, the overlay); a change under replacement/ rebuilds every replacement shader at once (about 0.4 s).
+A file that does not compile keeps its previous text: the image does not change, and a shader event and the status
+line name the file and line (`failed post/cas.glsl:18: syntax error ...`). Not reloaded: the C++ code, the shaders
+the renderer generates from the game's own (the D3D9 translation, fixed function), and the draw/ sources that go into
+every one of those: a change there needs a restart, and the reply says so.
 
 ## Render benchmarks (macOS)
 

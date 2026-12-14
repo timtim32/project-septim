@@ -1,6 +1,7 @@
 // Vulkan RHI backend: textures, surfaces, buffers, vertex declarations, shaders, queries, copies and readbacks.
 #include "RHI/Vulkan/VkDevice.h"
 #include "DevTools/DevTools.h"
+#include "RHI/Vulkan/ShaderSources.h"
 
 #include <stdio.h>
 #include <algorithm>
@@ -2139,6 +2140,8 @@ bool VulkanDevice::CompileModule(const std::string& glsl, bool bPixel, const cha
                          bCount);
 }
 
+static void FirstCompileError(const std::string& kLog, int& iLine, std::string& kMessage);
+
 bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName,
                                  ShaderModule& kOut, bool bCount)
 {
@@ -2168,16 +2171,18 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
             h = (h ^ c) * 0x100000001b3ull;
         Log("RHI: shader source %s %016llx %zu", pName ? pName : "?", (unsigned long long)h, glsl.size());
     }
-    if (!m_kCompiler.Compile(glsl, eStage, pName, kSpirv, kLog))
+    bool bCompiled = m_kCompiler.Compile(glsl, eStage, pName, kSpirv, kLog);
+    if (!bCompiled)
+        bCompiled = CompileWithPreviousSources(glsl, eStage, pName, kLog, kSpirv);
+    if (!bCompiled)
     {
         static std::atomic<int> s_iFails{0};
         int nFail = s_iFails.fetch_add(1, std::memory_order_relaxed);
         {
-            // The compiler log's first error line ("ERROR: <name>:<line>: ..."), for vibctl events and the status line.
-            size_t uiAt = kLog.find("ERROR");
-            std::string kFirst = kLog.substr(uiAt == std::string::npos ? 0 : uiAt);
-            kFirst = kFirst.substr(0, kFirst.find('\n'));
-            devtools::Event(devtools::EV_SHADER, "failed %s: %s", pName ? pName : "?", kFirst.c_str());
+            int iLine;
+            std::string kMessage;
+            FirstCompileError(kLog, iLine, kMessage);
+            devtools::Event(devtools::EV_SHADER, "failed %s:%d: %s", pName ? pName : "?", iLine, kMessage.c_str());
         }
         if (nFail < 20)
         {
@@ -2207,6 +2212,95 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
     devtools::Event(devtools::EV_SHADER, "compiled %s %.1f ms", pName ? pName : "?",
                     (double)(Ticks() - tCompile) * 1000.0 / (double)s_kQpcFreq.QuadPart);
     return true;
+}
+
+// The compiler log's first error: its line in the compiled text (0: none given) and message. shaderc writes
+// "name:12: error: 'x' : undeclared identifier", glslang "ERROR: 0:12: 'x' : undeclared identifier".
+static void FirstCompileError(const std::string& kLog, int& iLine, std::string& kMessage)
+{
+    iLine = 0;
+    kMessage.clear();
+    size_t uiStart = 0;
+    while (uiStart < kLog.size())
+    {
+        size_t uiEnd = kLog.find('\n', uiStart);
+        std::string k = kLog.substr(uiStart, uiEnd == std::string::npos ? std::string::npos : uiEnd - uiStart);
+        uiStart = uiEnd == std::string::npos ? kLog.size() : uiEnd + 1;
+        size_t uiErr = k.find("error:");
+        if (uiErr == std::string::npos)
+            uiErr = k.find("ERROR:");
+        if (uiErr == std::string::npos)
+            continue;
+        // The first ":<digits>:" on the line is the line number.
+        for (size_t i = 0; i + 2 < k.size(); i++)
+            if (k[i] == ':' && isdigit((unsigned char)k[i + 1]))
+            {
+                size_t j = i + 1;
+                while (j < k.size() && isdigit((unsigned char)k[j]))
+                    j++;
+                if (j < k.size() && k[j] == ':')
+                {
+                    iLine = atoi(k.c_str() + i + 1);
+                    if (uiErr < i)   // glslang: the message follows the line number
+                        uiErr = j - 5;
+                    break;
+                }
+            }
+        kMessage = k.substr(uiErr + 6);
+        while (!kMessage.empty() && kMessage[0] == ' ')
+            kMessage.erase(0, 1);
+        if (!kMessage.compare(0, 4, "'' :"))   // glslang's empty token
+            kMessage.erase(0, 4);
+        while (!kMessage.empty() && kMessage[0] == ' ')
+            kMessage.erase(0, 1);
+        return;
+    }
+    kMessage = kLog.substr(0, kLog.find('\n'));
+}
+
+// After a shader reload (vibctl reload-shaders, the file watcher): a module that fails to compile is compiled again
+// with the changed sources' previous text, those sources go back to it, and a "failed" event names the file and line.
+// So a typing error in a shader file never takes a pass or a replacement away.
+bool VulkanDevice::CompileWithPreviousSources(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName,
+                                              const std::string& kLog, std::vector<uint32_t>& kSpirv)
+{
+    std::vector<std::pair<std::string, std::string>> kChanged = shaders::Changed();
+    if (kChanged.empty())
+        return false;
+    int iLine = 0;
+    std::string kMessage;
+    FirstCompileError(kLog, iLine, kMessage);
+    std::string kOld = glsl, kWhere;
+    std::vector<std::string> kUsed;
+    for (const auto& e : kChanged)
+    {
+        std::string kNew = shaders::Source(e.first.c_str());
+        size_t uiPos = kNew.empty() ? std::string::npos : glsl.find(kNew);
+        if (kNew == e.second || uiPos == std::string::npos)
+            continue;
+        int iStart = 1 + (int)std::count(glsl.begin(), glsl.begin() + uiPos, '\n');
+        int iLines = 1 + (int)std::count(kNew.begin(), kNew.end(), '\n');
+        if (iLine >= iStart && iLine < iStart + iLines)
+            kWhere = e.first + ".glsl:" + std::to_string(iLine - iStart + 1);
+        for (size_t p = kOld.find(kNew); p != std::string::npos; p = kOld.find(kNew, p + e.second.size()))
+            kOld.replace(p, kNew.size(), e.second);
+        kUsed.push_back(e.first);
+    }
+    if (kUsed.empty())
+        return false;
+    if (kWhere.empty())
+        kWhere = kUsed[0] + ".glsl";
+    std::string kOldLog;
+    kSpirv.clear();
+    bool bOk = m_kCompiler.Compile(kOld, eStage, pName, kSpirv, kOldLog);
+    for (const std::string& k : kUsed)
+        if (bOk)
+            shaders::Revert(k);
+    devtools::Event(devtools::EV_SHADER, "failed %s: %s (%s)%s", kWhere.c_str(), kMessage.c_str(),
+                    pName ? pName : "?", bOk ? "; the previous version is kept" : "");
+    Log("RHI: shader reload: %s failed to compile: %s%s", kWhere.c_str(), kMessage.c_str(),
+        bOk ? "; the previous version is kept" : "");
+    return bOk;
 }
 
 // Translation and compilation run on the shader workers; the first draw that needs the shader waits for it (or

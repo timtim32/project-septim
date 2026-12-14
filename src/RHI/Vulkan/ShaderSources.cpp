@@ -1,6 +1,8 @@
 // shaders::Source (ShaderSources.h).
 #include "RHI/Vulkan/ShaderSources.h"
 
+#include <map>
+#include <mutex>
 #include <stdio.h>
 #include <string.h>
 
@@ -54,17 +56,85 @@ bool ReadFile(const char* apName, std::string& arOut)
 #endif
 }
 
-std::string Source(const char* apName)
+namespace
+{
+std::mutex s_kLock;   // the shader workers compile in parallel
+std::map<std::string, std::string> s_kText;       // every source used so far
+std::map<std::string, std::string> s_kPrevious;   // the last reload's changed sources: their text before it
+
+bool Load(const char* apName, std::string& arOut)
 {
 #if defined(VIBLIVION_DEV_TOOLS) && defined(VIBLIVION_SHADER_SOURCE_DIR)
-    std::string kText;
-    if (ReadFile(apName, kText))
-        return kText;
+    if (ReadFile(apName, arOut))
+        return true;
 #endif
     if (const EmbeddedShader* p = Find(apName))
-        return std::string((const char*)p->pData, p->uiSize);
-    rhi::Log("RHI: no shader source '%s'", apName);
-    return std::string();
+    {
+        arOut.assign((const char*)p->pData, p->uiSize);
+        return true;
+    }
+    return false;
+}
+}
+
+std::string Source(const char* apName)
+{
+    {
+        std::lock_guard<std::mutex> kLock(s_kLock);
+        auto it = s_kText.find(apName);
+        if (it != s_kText.end())
+            return it->second;
+    }
+    std::string kText;
+    if (!Load(apName, kText))
+    {
+        rhi::Log("RHI: no shader source '%s'", apName);
+        return std::string();
+    }
+    std::lock_guard<std::mutex> kLock(s_kLock);
+    return s_kText.emplace(apName, kText).first->second;   // another thread may have been first: its text
+}
+
+std::vector<std::string> Reload()
+{
+    std::vector<std::string> kChanged;
+    std::lock_guard<std::mutex> kLock(s_kLock);
+    s_kPrevious.clear();
+    for (auto& e : s_kText)
+    {
+        std::string kText;
+        if (Load(e.first.c_str(), kText) && kText != e.second)
+        {
+            s_kPrevious[e.first] = e.second;
+            e.second.swap(kText);
+            kChanged.push_back(e.first);
+        }
+    }
+    return kChanged;
+}
+
+bool Previous(const std::string& akName, std::string& arText)
+{
+    std::lock_guard<std::mutex> kLock(s_kLock);
+    auto it = s_kPrevious.find(akName);
+    if (it == s_kPrevious.end())
+        return false;
+    arText = it->second;
+    return true;
+}
+
+std::vector<std::pair<std::string, std::string>> Changed()
+{
+    std::lock_guard<std::mutex> kLock(s_kLock);
+    return std::vector<std::pair<std::string, std::string>>(s_kPrevious.begin(), s_kPrevious.end());
+}
+
+void Revert(const std::string& akName)
+{
+    std::lock_guard<std::mutex> kLock(s_kLock);
+    auto it = s_kPrevious.find(akName);
+    if (it != s_kPrevious.end())
+        s_kText[akName] = it->second;
 }
 
 std::vector<std::string> Names()

@@ -1303,6 +1303,13 @@ public:
     bool CompileModule(const std::string& glsl, bool bPixel, const char* pName, ShaderModule& kOut, bool bCount = true);
     bool CompileModule(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName, ShaderModule& kOut,
                        bool bCount = true);
+    bool CompileWithPreviousSources(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName,
+                                    const std::string& kLog, std::vector<uint32_t>& kSpirv);
+    // Shader reload (VkReload.cpp): re-reads the shader files and rebuilds what used a changed one.
+    void ReloadShaders() override;
+    void W_ReloadShaders();
+    void ReleasePassShaders(const std::string& kGroup, int& iReleased);
+    int RebuildReplacements();
     // Shader workers: translate + compile + pipeline library of engine shaders off the render thread.
     std::mutex m_kShaderJobMutex;
     std::condition_variable m_kShaderJobCv, m_kShaderDoneCv;

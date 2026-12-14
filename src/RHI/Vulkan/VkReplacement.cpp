@@ -17,11 +17,13 @@
 
 #include "RHI/Vulkan/VkDevice.h"
 #include "RHI/Vulkan/ShaderSources.h"
+#include "RHI/Vulkan/DxsoTranslator.h"
 
 #include <algorithm>
 #include <atomic>
 #include <string.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace rhi
@@ -962,6 +964,77 @@ void VulkanDevice::DestroyReplacements()
     for (GpuBuffer& b : m_akCompareBuf)
         if (b.buffer)
             DestroyBuffer(b);
+}
+
+
+// Shader reload (VkReload.cpp), on the worker: every engine shader with a registry row builds its replacement again
+// from the current sources. A new module replaces the old one, whose pipelines are purged and whose handle is freed
+// once nothing holds it; a build that fails keeps the old one. Returns the replacements rebuilt.
+int VulkanDevice::RebuildReplacements()
+{
+    struct Pinned
+    {
+        ShaderModule* m;
+        CsRef<Unknown> owner;
+    };
+    std::vector<Pinned> kMods;
+    {
+        std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
+        for (auto& e : m_kModuleByHash)
+            for (ShaderModule* p : e.second)
+            {
+                if (!p->code || p->ff || p->compare || p->state.load(std::memory_order_acquire) != ShaderModule::kReady ||
+                    !Find(p->codeHash, p->pixel))
+                    continue;
+                bool bSeen = false;
+                for (const Pinned& k : kMods)
+                    bSeen |= k.m == p;
+                if (bSeen || (p->owner && p->ownerTryAddRef && !p->ownerTryAddRef(p->owner)))
+                    continue;   // seen, or its shader object is being released
+                Pinned k = {p, CsRef<Unknown>(nullptr)};
+                k.owner.p = p->owner;   // the reference TryAddRef took
+                kMods.push_back(std::move(k));
+            }
+    }
+    auto Drop = [this](std::unique_ptr<ShaderModule>& r) {
+        if (!r)
+            return;
+        bool bLast = RegisterModule(*r, false);
+        if (r->module && bLast)
+        {
+            VkShaderModule h = r->module;
+            PurgeModule(h);
+            VkDevice hDev = m_hDevice;
+            Defer([hDev, h]() { vkDestroyShaderModule(hDev, h, 0); });
+        }
+        r.reset();
+    };
+    int iRebuilt = 0;
+    for (Pinned& k : kMods)
+    {
+        ShaderModule& m = *k.m;
+        std::string kGlsl, kError;
+        DxsoOptions kOpt;
+        DxsoShaderInfo kInfo;
+        if (!TranslateDxso((const uint32_t*)m.code->data(), m.code->size(), kOpt, kGlsl, kInfo, kError))
+            continue;
+        std::unique_ptr<ShaderModule> kOldRepl = std::move(m.repl), kOldCmp = std::move(m.cmp);
+        uint8_t uiOldClass = m.replClass;
+        BuildReplacement(m, kGlsl, false);
+        if (!m.repl)
+        {
+            m.repl = std::move(kOldRepl);   // not built: the old one stays
+            m.cmp = std::move(kOldCmp);
+            m.replClass = uiOldClass;
+            continue;
+        }
+        Drop(kOldRepl);   // unchanged text: the new one shares its module, which then stays
+        Drop(kOldCmp);
+        iRebuilt++;
+    }
+    // The pins are released off the worker: a last release destroys its shader object, which emits to the worker.
+    std::thread([](std::vector<Pinned> v) { v.clear(); }, std::move(kMods)).detach();
+    return iRebuilt;
 }
 
 }  // namespace vk

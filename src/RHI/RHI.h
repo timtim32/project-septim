@@ -319,6 +319,9 @@ public:
     // of the translated originals, from the next draw on. iCompare 1 draws every replaced shader through a module that
     // runs both and counts where they differ (g_pReplacementStatus), while showing the original.
     virtual void SetReplacementShaders(uint32_t uiMask, int iCompare) { (void)uiMask; (void)iCompare; }
+    // Development builds: reads the shader files again and rebuilds what used a changed one (ShaderReloadsDone
+    // reports it). Backends without hand-written shaders do nothing.
+    virtual void ReloadShaders() {}
     // Counts draws per original pixel shader over the whole run and writes the totals to the log at exit.
     virtual void SetShaderUsageLog(bool bOn) { (void)bOn; }
     // Sun shadow receivers from the next draw on (see SunShadowParams); iCascades 0 turns them off. The depth buffers
@@ -830,6 +833,18 @@ void RequestScreenshot(const char* pPath, const ShotRegion* pRegion = 0);
 const char* TakeScreenshotRequest(ShotRegion* pRegion = 0);
 // Backends: a requested screenshot was written (abOk) or failed, at this size.
 void ScreenshotWritten(bool abOk, int aiWidth, int aiHeight);
+// A shader reload's outcome (Device::ReloadShaders): the changed files, the passes let go, the replacements rebuilt,
+// the time, and the changed files that need a restart. Compile errors come later, as the passes build again
+// (devtools events of type shader).
+struct ShaderReloadReport
+{
+    uint32_t uiFiles, uiPasses, uiReplacements;
+    float fMs;
+    char acFiles[512];
+    char acRestart[256];
+};
+void ShaderReloadDone(const ShaderReloadReport& akReport);
+uint32_t ShaderReloadsDone(ShaderReloadReport* apReport);
 // Counts the screenshots written or failed; the last one's result and size. For vibctl's shot.
 uint32_t ScreenshotsDone(bool* apOk, int* apWidth, int* apHeight);
 

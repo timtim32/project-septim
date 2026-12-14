@@ -738,7 +738,7 @@ const Entry kCommands[] = {
     {"ping", CmdPing},     {"state", CmdState}, {"get", CmdGet},       {"set", CmdSet},
     {"console", CmdConsole}, {"cam", CmdCam},   {"mark", CmdMark},     {"focus", CmdFocus},
     {"wait", CmdWait},     {"events", CmdEvents}, {"shot", CmdShot},   {"quit", CmdQuit},
-    {"overlay", CmdOverlay},
+    {"overlay", CmdOverlay}, {"reload-shaders", CmdReloadShaders},
 };
 }  // namespace
 

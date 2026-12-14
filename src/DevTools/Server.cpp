@@ -251,6 +251,7 @@ void Start(const char* apUserDir)
         atexit(RemovePortFile);
     }
     Event(EV_LOAD, "vibctl listening on 127.0.0.1:%d (%s)", iPort, s_kPortFile.c_str());
+    StartWatcher();
     std::thread(ServerThread, h).detach();
 }
 
@@ -258,6 +259,7 @@ void Tick()
 {
     SetFrame(GetFrame() + 1);
     CommandsFrame();
+    WatcherFrame();
     // At most a few commands a frame, so a burst cannot stall it; a pending one holds the queue until it finishes.
     for (int i = 0; i < 16; i++)
     {
