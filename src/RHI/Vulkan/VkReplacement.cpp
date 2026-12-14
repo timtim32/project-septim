@@ -795,6 +795,51 @@ vec4 repl_main() {
 }
 )glsl";
 
+// The extra point lights' pass, DiffusePt.p LIGHTS=2/3 (SLS2035 DIFFUSEPT2, SLS2036 DIFFUSEPT3; additive, points
+// only, no texture). Inputs: t0.xy normal map coordinates (s0), t1-t3 the light directions of slots 0-2, t4-t6 their
+// attenuation coordinates (s3, xy and zw); c2-c4 the slots' colours. Without POINT_SHADOWS the translation's shape.
+const char kDiffusePtPS[] = R"glsl(
+vec3 dpt_normalize(vec3 v) {
+    return v * vec3(min(inversesqrt(dot(v, v)), FLT_MAX));
+}
+float dpt_atten(vec4 t) {
+    return clamp(-texture(s3, t.zw).x + (-texture(s3, t.xy).x + c0_def.y), 0.0, 1.0);
+}
+
+vec4 repl_main() {
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
+    vec4 nmap = texture(s0, t0.xy);
+    vec3 nb = nmap.xyz + c0_def.xxx;
+    nb = nb + nb;
+    vec3 n = dpt_normalize(nb);
+    vec3 p1 = vec3(dpt_atten(t5)) * (vec3(clamp(dot(n, dpt_normalize(t2.xyz)), 0.0, 1.0)) * psc.c[3].xyz);
+    vec3 d0 = vec3(clamp(dot(n, dpt_normalize(t1.xyz)), 0.0, 1.0)) * psc.c[2].xyz;
+#if LIGHTS == 3
+    vec3 d2 = vec3(clamp(dot(n, dpt_normalize(t3.xyz)), 0.0, 1.0)) * psc.c[4].xyz;
+#endif
+#ifdef POINT_SHADOWS
+    vec3 p0 = d0 * vec3(dpt_atten(t4));
+    p0 *= psh_visibility_for(p0, 0);
+    p1 *= psh_visibility_for(p1, 1);
+    vec3 light = p0 + p1;
+#if LIGHTS == 3
+    vec3 p2 = d2 * vec3(dpt_atten(t6));
+    p2 *= psh_visibility_for(p2, 2);
+    light = p2 + light;
+#endif
+    light *= psh_tint;
+#else
+    vec3 light = d0 * vec3(dpt_atten(t4)) + p1;
+#if LIGHTS == 3
+    light = d2 * vec3(dpt_atten(t6)) + light;
+#endif
+#endif
+    return vec4(light, c0_def.y);
+}
+)glsl";
+
 // Terrain, land.p (package 010, ps_2_b): the first pass and the alpha-blended texture layers. Inputs, from the land
 // vertex shaders: t0.xy base map coordinates, t1.xy normal map coordinates, t2 vertex colour (rgb; LANDLO: a = alpha),
 // t3.xyz the sun direction in tangent space (packed to 0..1 unless LIGHT_UNPACKED), t4 the canopy shadow map (xy)
@@ -1422,6 +1467,9 @@ const ReplacementEntry kEntries[] = {
     {0xd9b5311ad6f3ee4dull, true, kReplaceSLS, "SLS2009.pso", "POINT_LIGHT", 0x23, 8},
     {0xe48492c5f597f7d7ull, true, kReplaceSLS, "SLS2021.pso", "", 0x23, 8, kSlsPointSpecPS},
     {0xcc549554898b5335ull, true, kReplaceSLS, "SLS2031.pso", "", 0x13, 5, kSlsAmbDiffPS},
+    // The extra point lights of a mesh with more lights than its first pass takes (DIFFUSEPT2/3, interiors).
+    {0xc68c680608894da4ull, true, kReplaceSLS, "SLS2035.pso", "LIGHTS=2", 0x09, 4, kDiffusePtPS},
+    {0xec75258975449373ull, true, kReplaceSLS, "SLS2036.pso", "LIGHTS=3", 0x09, 5, kDiffusePtPS},
     // Terrain (package 010 hashes; the 002-009 packages hold other bytecode for the same entries). The permutations
     // that drew in the survey (extend-replacement-shaders design); SI, the ambient-free land passes and the specular
     // and shadowed landlighting passes never drew, so they keep their translations.
@@ -1533,18 +1581,20 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     }
     // Exterior lighting and the terrain's first pass receive the sun shadow cascades where the backend can bind them;
     // landlighting has no sun term.
-    bool bSunShadow = (e->uiClass == kReplaceSLS || pSource == kLandPS) && m_bSunShadowsReady;
+    bool bSunShadow =
+        ((e->uiClass == kReplaceSLS && pSource != kDiffusePtPS) || pSource == kLandPS) && m_bSunShadowsReady;
     if (bSunShadow)
         kDefines += m_bSunRecord ? "#define SUN_SHADOWS\n#define SUN_RECORD\n" : "#define SUN_SHADOWS\n";
     // The same shaders take the sky ambient on their flat ambient term.
-    bool bSky = (e->uiClass == kReplaceSLS || pSource == kLandPS) && m_bSkyAmbientReady;
+    bool bSky = ((e->uiClass == kReplaceSLS && pSource != kDiffusePtPS) || pSource == kLandPS) && m_bSkyAmbientReady;
     if (bSky)
         kDefines += "#define SKY_AMBIENT\n";
     // The permutations that light with point lights take the point-light shadows.
-    bool bPointShadow = m_bPointShadowsReady &&
-                        ((e->uiClass == kReplaceSLS && (strstr(e->pDefines, "POINT_LIGHT") || pSource == kSlsPointSpecPS ||
-                                                        pSource == kSlsAmbDiffPS)) ||
-                         pSource == kLandLightingPS);
+    bool bPointShadow =
+        m_bPointShadowsReady &&
+        ((e->uiClass == kReplaceSLS && (strstr(e->pDefines, "POINT_LIGHT") || pSource == kSlsPointSpecPS ||
+                                        pSource == kSlsAmbDiffPS || pSource == kDiffusePtPS)) ||
+         pSource == kLandLightingPS);
     if (bPointShadow)
         kDefines += "#define POINT_SHADOWS\n";
     // The water shaders take the style block.

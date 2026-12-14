@@ -474,6 +474,7 @@ bool VulkanDevice::EnsureGammaPass()
 void VulkanDevice::DestroyDrawResources()
 {
     LogShaderUsage();
+    LogReceiverAudit();
     StopPrewarm();
     SaveManifest();
     StopPipelineWorker();
@@ -815,6 +816,59 @@ static inline uint32_t LowestBit(uint32_t v)
 }
 
 static DrawBindings s_kDraw;   // draws are recorded on one thread at a time (the worker, else the engine)
+
+// Receiver audit: what each pixel shader does with the sun cascades and the point-light shadows while they are on.
+void VulkanDevice::CountReceiverAudit()
+{
+    if (m_uiPresents - m_uiReceiverAuditLogged >= 1200)
+    {
+        LogReceiverAudit();
+        m_uiReceiverAuditLogged = m_uiPresents;
+    }
+    if (PointShadowFaceActive())
+        return;
+    bool bSun = m_kSunShadow.iCascades > 0;
+    uint32_t uiSlots = 0;
+    if (m_kPsh.iLights)
+        for (int i = 0; i < 4; i++)
+            if (m_aiPshRows[i] >= 0 && m_aiPshRows[i] < m_kPsh.iLights)
+                uiSlots |= 1u << i;
+    if (!bSun && !uiSlots)
+        return;
+    const ShaderModule* p = s_kDraw.ps;
+    ReceiverAudit& a = m_kReceiverAudit[m_pPS->m_kModule.codeHash];
+    if (bSun)
+    {
+        a.sunDraws++;
+        a.sunLooked += p->sunShadow && m_bSunShadowsReady;
+    }
+    if (uiSlots)
+    {
+        a.pointDraws++;
+        a.pointLooked += p->pointShadow && m_bPointShadowsReady;
+        a.slots |= uiSlots;
+    }
+    a.replClass = m_pPS->m_kModule.replClass;
+    a.replaced = p != &m_pPS->m_kModule;
+}
+
+void VulkanDevice::LogReceiverAudit()
+{
+    if (m_kReceiverAudit.empty())
+        return;
+    Log("Receiver audit: %zu pixel shaders by frame %llu", m_kReceiverAudit.size(), (unsigned long long)m_uiPresents);
+    for (const auto& e : m_kReceiverAudit)
+        Log("Receiver audit: ps %016llx sun %llu/%llu point %llu/%llu slots 0x%X class %u%s",
+            (unsigned long long)e.first, (unsigned long long)e.second.sunLooked, (unsigned long long)e.second.sunDraws,
+            (unsigned long long)e.second.pointLooked, (unsigned long long)e.second.pointDraws, e.second.slots,
+            (unsigned)e.second.replClass, e.second.replaced ? " replaced" : "");
+}
+
+void VulkanDevice::SetReceiverAudit(bool bOn)
+{
+    Emit([this, bOn]() { m_bReceiverAudit = bOn; });
+}
+
 static VkBuffer s_hIB;
 static VkDeviceSize s_uiIBOffset;
 static VkIndexType s_eIBType;
@@ -1574,6 +1628,8 @@ void VulkanDevice::DoDraw(D3DPRIMITIVETYPE eType, uint32_t uiVertexCount, uint32
     m_uiDrawCount++;
     m_uiFrameDraws++;
     m_kProf.draws++;
+    if (m_bReceiverAudit && m_pPS)
+        CountReceiverAudit();
     if (m_bShaderUsage && m_pPS)
     {
         ShaderUsage& u = m_kShaderUsage[m_pPS->m_kModule.codeHash];

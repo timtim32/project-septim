@@ -198,6 +198,10 @@ the port:
 - [Display] iPointShadowSoftness=100: the point shadows' filter width in percent (0-400; on ultra the light's size)
   (F10 overlay only)
 - [Display] iPointShadowDebug=0: 1 tints each shadowed light's lit area by its atlas row (F10 overlay only)
+- [Display] iLightDebugLog=0: 1 writes light diagnostics to the RHI log (F10 "Light log"): a table of the point
+  lights, the engine's view-culling flips checked against an own frustum test, a probe of the mesh under the
+  crosshair (its lights, passes and what blocks each light), and a receiver audit per pixel shader (draws with the
+  sun cascades or a shadowed point light on, and how many of them looked the shadows up)
 - [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Lighting >
   Sky Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
   horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes

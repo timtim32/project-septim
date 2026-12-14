@@ -257,3 +257,27 @@ there is no data migration.
   - PCSS (Ultra).
   - The cost after the redraw fix.
   - The Windows build.
+
+## Extra point lights and the light log (2026-12-14)
+
+- **Symptom** (Anvil castle, the candle alcove): with point shadows on, the floor and curtains behind an arch went
+  dark and lit again as the player walked or turned, with the candles out of view.
+- **Light log** (`iLightDebugLog`, README): the engine's view culling agreed with an own sphere-against-frustum test
+  in every frame (no MISMATCH lines), so the culling was not the cause. The crosshair probe showed the floor lit by the
+  hall light (radius 1024) with the ray from the light blocked by the arch, and its passes changing with the view:
+  `[0x60: sun, L2, L9] [0xF6: L6, L4, L8]` while a light in the next room (L9) was in view, `[0x60: sun, L2, L6]
+  [0xE8: L4, L8]` when it was not [measured].
+- **Cause:** a mesh with more lights than its first pass takes gets `DIFFUSEPT2/3` passes (DiffusePt.p LIGHTS=2/3,
+  SLS2035/2036), which the replacement shaders did not cover. The hall light, moved there whenever another light
+  entered the view, lit through the arch unshadowed.
+- **Fix:** `kDiffusePtPS` (points in slots 0–2, `c2`–`c4`, attenuation `t4`–`t6` in `s3`) with `POINT_SHADOWS`, the
+  translation's shape without it. The SLS class's sun shadows and sky ambient are not added to it (no sun or ambient
+  term). The user confirmed in game that the alcove no longer switches.
+- **Also:** the sun cascade renders and the point faces set `bDisableLightUpdate` on the shadow scene, so their
+  cameras do not re-cull and reorder the scene's lights for the main pass. A light's own fixture (its reference's
+  `BSFadeNode` when small against the radius) is hidden in that light's faces.
+- **Receiver audit** (Market District, noon, one session) [measured]: of the shaders drawn with the sun cascades on,
+  SLS2000/2001 and the land shaders took them; PAR2000 (140 330 draws), SLS2037 (79 650), SKIN2000 (63 082), SLS2015
+  (14 232, the cobblestone street next to shadowed sidewalks), PAR2023, PAR2008, STLEAF2000/2001, SLS2002, SLS2016
+  and SLS2045 did not. That is a gap of the sun cascades' coverage, out of this change's scope (workflow follow-up).
+

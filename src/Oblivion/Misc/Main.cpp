@@ -3428,6 +3428,7 @@ SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);   
 // light's term only; indoors and outdoors. In the debug overlay, the Video menu and Oblivion.ini.
 SettingT<INISettingCollection> iPointShadowQuality("iPointShadowQuality:Display", 0);   // 0 off, 1 medium, 2 high, 3 ultra
 SettingT<INISettingCollection> iPointShadowSoftness("iPointShadowSoftness:Display", 100); // percent
+SettingT<INISettingCollection> iLightDebugLog("iLightDebugLog:Display", 0);   // light diagnostics in the RHI log
 SettingT<INISettingCollection> iPointShadowDebug("iPointShadowDebug:Display", 0);       // 1 tint by atlas row
 // Sky ambient (RHI.h, SkyAmbientParams): ambient that depends on which way a surface faces, from the weather colours,
 // for the replacement lighting shaders. In the debug overlay and Oblivion.ini.
@@ -4756,6 +4757,13 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
     bool bFade = BSFadeNode::bFadeEnabled;
     BSFadeNode::bFadeEnabled = false;
     BSFadeNode::pShadowViewCamera = apCamera;
+    // The shadow scene's OnVisible culls and reorders the lights against the culling camera: from a shadow camera
+    // that would leave the main pass with the wrong lights in view (lights going out as the camera turns). The
+    // water pass does the same.
+    ShadowSceneNode* pSunScene = BSShaderManager::GetShadowSceneNode(0);
+    UInt8 ucSunLightUpdate = pSunScene ? pSunScene->bDisableLightUpdate : 0;
+    if (pSunScene)
+        pSunScene->bDisableLightUpdate = 1;
     UInt16 usOldMode = (UInt16)BSShaderManager::usRenderMode;
     BSShaderManager::SetRenderMode(5);
     ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
@@ -4876,6 +4884,8 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
     BSShaderManager::SetRenderMode(usOldMode);
     BSFadeNode::bFadeEnabled = bFade;
     BSFadeNode::pShadowViewCamera = nullptr;
+    if (pSunScene)
+        pSunScene->bDisableLightUpdate = ucSunLightUpdate;
     if (pLandLOD)
         pLandLOD->SetAppCulled(bLandLODCulled);
     if (pBody)
@@ -5058,6 +5068,8 @@ void PointShadowsRegister()
     overlay::AddInt(kSection, "Softness", &iPointShadowSoftness.uValue.i, 0, 400, "%d%%");
     static const char* const kapDebug[] = {"Off", "Tint by light"};
     overlay::AddChoice(kSection, "Debug view", &iPointShadowDebug.uValue.i, kapDebug, 2);
+    static const char* const kapLog[] = {"Off", "On"};
+    overlay::AddChoice(kSection, "Light log", &iLightDebugLog.uValue.i, kapLog, 2);
     overlay::AddText(kSection, PointShadowStatus);
 }
 
@@ -5084,6 +5096,20 @@ bool PshIsPlayerLight(NiLight* apLight)
         if (p == p1 || p == p3)
             return true;
     return false;
+}
+
+// The fixture that holds a light (candles, a lantern, a sconce: the reference's root BSFadeNode above the light) when
+// it is small against the light's radius. Its faces hide it: its meshes sit around the flame (wax, glass, the flame
+// cards, which are alpha blended and cast in render mode 5), so they would shadow everything around the light.
+NiAVObject* PshFixture(NiLight* apLight, float afRadius)
+{
+    for (NiAVObject* p = apLight->GetParent(); p; p = p->GetParent())
+        if (p->IsKindOf(&BSFadeNode::ms_RTTI))
+        {
+            float fBound = p->GetWorldBound().GetRadius();
+            return fBound < 256.0f && fBound < afRadius * 0.5f ? p : nullptr;
+        }
+    return nullptr;
 }
 
 // The light's brightness for the selection and the outshine: diffuse x dimmer, gone while the engine fades it out.
@@ -5134,9 +5160,252 @@ static void PointShadowsOff(const char* apWhy)
 }
 
 // Picks the frame's lights, fades them and renders the faces that need it, before the world draw.
+// Light diagnostics (iLightDebugLog, F10 "Light log"): what the engine does with the point lights, readable from the
+// log alone. Every frame: a line when the engine's view culling of a light flips, and a MISMATCH line when the
+// engine's verdict disagrees with an independent sphere-against-frustum test for three frames. Every 60 frames: a
+// table of all point lights. Every 30 frames: a probe of the mesh under the crosshair (its attached lights, the lights
+// of its passes, and per light a ray test from the light to the hit point).
+namespace {
+ShadowSceneLight* s_apLdId[256];
+int s_nLdId;
+UInt8 s_aucLdCull[256];
+UInt8 s_aucLdMismatch[256];
+
+int LdId(ShadowSceneLight* apLight)
+{
+    for (int i = 0; i < s_nLdId; i++)
+        if (s_apLdId[i] == apLight)
+            return i;
+    if (s_nLdId >= 256)
+        return 255;
+    s_apLdId[s_nLdId] = apLight;
+    s_aucLdCull[s_nLdId] = 2;
+    s_aucLdMismatch[s_nLdId] = 0;
+    return s_nLdId++;
+}
+
+bool LdOwnInView(const NiFrustumPlanes& akPlanes, const NiPoint3& akCenter, float afRadius)
+{
+    NiBound kBound;
+    kBound.m_kCenter = akCenter;
+    kBound.m_fRadius = afRadius;
+    for (UInt32 i = 0; i < NiFrustumPlanes::MAX_PLANES; i++)
+        if (akPlanes.IsPlaneActive(i) && kBound.WhichSide(akPlanes.GetPlane(i)) == 2)
+            return false;
+    return true;
+}
+
+bool LdUnderPlayer(NiAVObject* apObject)
+{
+    if (!pPlayer)
+        return false;
+    NiAVObject* p1 = pPlayer->Get3D(true);
+    NiAVObject* p3 = pPlayer->Get3D(false);
+    for (NiAVObject* p = apObject; p; p = p->GetParent())
+        if (p == p1 || p == p3)
+            return true;
+    return false;
+}
+
+const char* LdName(NiAVObject* apObject)
+{
+    return apObject && apObject->GetName() ? (const char*)apObject->GetName() : "?";
+}
+
+int LdRow(ShadowSceneLight* apLight, float* apfStrength)
+{
+    for (int r = 0; r < s_iPshRows; r++)
+        if (s_akPshPlace[r].spLight == apLight)
+        {
+            *apfStrength = s_akPshPlace[r].fStrength;
+            return r;
+        }
+    *apfStrength = 0.0f;
+    return -1;
+}
+
+// The first world hit on the segment from a (the light) to b (a surface), skipping the first afSkip units at a (the
+// light's own fixture) and the last 4 at b; null if the segment is clear.
+NiAVObject* LdBlocker(NiAVObject* apRoot, const NiPoint3& a, const NiPoint3& b, float afSkip, float* apfAt)
+{
+    NiPoint3 d = b - a;
+    float fLen = d.Length();
+    if (fLen < afSkip + 8.0f)
+        return nullptr;
+    d = d * (1.0f / fLen);
+    NiPick kPick;
+    kPick.SetTarget(apRoot);
+    kPick.SetPickType(NiPick::FIND_ALL);
+    kPick.SetSortType(NiPick::SORT);
+    kPick.SetIntersectType(NiPick::TRIANGLE_INTERSECT);
+    kPick.SetCoordinateType(NiPick::WORLD_COORDINATES);
+    kPick.SetFrontOnly(false);
+    kPick.SetObserveAppCullFlag(true);
+    if (!kPick.PickObjects(a, d, false))
+        return nullptr;
+    for (UInt32 i = 0; i < kPick.GetResults().GetSize(); i++)
+    {
+        NiPick::Record* pRec = kPick.GetResults().GetAt(i);
+        float fAt = pRec->GetDistance();
+        if (fAt > afSkip && fAt < fLen - 4.0f && !LdUnderPlayer(pRec->GetAVObject()))
+        {
+            *apfAt = fAt;
+            return pRec->GetAVObject();
+        }
+    }
+    return nullptr;
+}
+
+void LdProbe(NiAVObject* apRoot, NiCamera* apCamera, UInt32 auiFrame)
+{
+    NiPoint3 kCam = apCamera->GetWorldTranslate();
+    NiPoint3 kDir = apCamera->GetWorldDirection();
+    NiPick kPick;
+    kPick.SetTarget(apRoot);
+    kPick.SetPickType(NiPick::FIND_ALL);
+    kPick.SetSortType(NiPick::SORT);
+    kPick.SetIntersectType(NiPick::TRIANGLE_INTERSECT);
+    kPick.SetCoordinateType(NiPick::WORLD_COORDINATES);
+    kPick.SetFrontOnly(true);
+    kPick.SetObserveAppCullFlag(true);
+    NiPick::Record* pHit = nullptr;
+    if (kPick.PickObjects(kCam, kDir, false))
+        for (UInt32 i = 0; i < kPick.GetResults().GetSize() && !pHit; i++)
+            if (!LdUnderPlayer(kPick.GetResults().GetAt(i)->GetAVObject()))
+                pHit = kPick.GetResults().GetAt(i);
+    if (!pHit)
+    {
+        rhi::Log("Light probe %u: nothing under the crosshair", auiFrame);
+        return;
+    }
+    NiAVObject* pObj = pHit->GetAVObject();
+    NiPoint3 kHit = pHit->GetIntersection();
+    rhi::Log("Light probe %u: %s (in %s) at (%.0f %.0f %.0f), %.0f from the camera", auiFrame, LdName(pObj),
+             LdName(pObj->GetParent()), kHit.x, kHit.y, kHit.z, pHit->GetDistance());
+    BSShaderProperty* pProp = (BSShaderProperty*)pObj->GetProperty(NiProperty::SHADE);
+    SInt32 iType = pProp ? pProp->GetShaderPropertyType() : 0;
+    if (!pProp || iType < 1 || iType > 10)
+    {
+        rhi::Log("Light probe %u:   no lighting property (type %d)", auiFrame, (int)iType);
+        return;
+    }
+    BSShaderLightingProperty* pLit = (BSShaderLightingProperty*)pProp;
+    for (NiTListIterator kPos = pLit->kLights.GetHeadPos(); kPos;)
+    {
+        ShadowSceneLight* pL = pLit->kLights.GetNext(kPos);
+        NiLight* pNi = pL ? (NiLight*)pL->GetLight() : nullptr;
+        if (!pNi)
+            continue;
+        NiPoint3 kL = pNi->GetWorldTranslate();
+        float fR = pNi->GetSpecularColor().r;
+        float fD = (kL - kHit).Length();
+        float fStrength;
+        int iRow = LdRow(pL, &fStrength);
+        float fAt = 0.0f;
+        NiAVObject* pBlock = fD < fR ? LdBlocker(apRoot, kL, kHit, 24.0f, &fAt) : nullptr;
+        char acBlock[160];
+        if (fD >= fR)
+            snprintf(acBlock, sizeof(acBlock), "out of range");
+        else if (pBlock)
+            snprintf(acBlock, sizeof(acBlock), "BLOCKED by %s (in %s) %.0f from the light", LdName(pBlock),
+                     LdName(pBlock->GetParent()), fAt);
+        else
+            snprintf(acBlock, sizeof(acBlock), "clear");
+        rhi::Log("Light probe %u:   attached L%d r%.0f, %.0f to the hit (%.2f r), %s%s, shadow row %d s%.2f, ray %s",
+                 auiFrame, LdId(pL), fR, fD, fD / fR, pL->usFrustumCull == 0xFF ? "CULLED" : "in view",
+                 pNi->GetAppCulled() ? " APPCULLED" : "", iRow, fStrength, acBlock);
+    }
+    char ac[1024];
+    int n = snprintf(ac, sizeof(ac), "Light probe %u:   passes (state %d):", auiFrame, (int)pProp->iLastRenderPassState);
+    for (NiTListIterator kPos = pProp->pRenderPassList.GetHeadPos(); kPos && n < (int)sizeof(ac) - 64;)
+    {
+        BSShaderProperty::RenderPass* pPass = pProp->pRenderPassList.GetNext(kPos);
+        if (!pPass)
+            continue;
+        n += snprintf(ac + n, sizeof(ac) - n, " [pass 0x%X:", (unsigned)pPass->usPassEnum);
+        for (int i = 0; i < pPass->ucMaxNumLights && n < (int)sizeof(ac) - 16; i++)
+            n += pPass->ppSceneLights && pPass->ppSceneLights[i]
+                     ? snprintf(ac + n, sizeof(ac) - n, " L%d", LdId(pPass->ppSceneLights[i]))
+                     : snprintf(ac + n, sizeof(ac) - n, " -");
+        n += snprintf(ac + n, sizeof(ac) - n, "]");
+    }
+    rhi::Log("%s", ac);
+}
+}  // namespace
+
+static void LightDebug(NiAVObject* apRoot, NiCamera* apCamera)
+{
+    if (!iLightDebugLog.uValue.i || !apCamera || !apRoot)
+        return;
+    ShadowSceneNode* pScene = BSShaderManager::GetShadowSceneNode(0);
+    if (!pScene)
+        return;
+    static UInt32 s_uiFrame;
+    s_uiFrame++;
+    NiFrustumPlanes kPlanes;
+    kPlanes.Set(*apCamera);
+    NiPoint3 kCam = apCamera->GetWorldTranslate();
+    NiPoint3 kDir = apCamera->GetWorldDirection();
+    bool bTable = s_uiFrame % 60 == 1;
+    static char s_ac[8192];
+    int n = bTable ? snprintf(s_ac, sizeof(s_ac), "Light table %u: cam (%.0f %.0f %.0f) dir (%.2f %.2f %.2f):", s_uiFrame,
+                              kCam.x, kCam.y, kCam.z, kDir.x, kDir.y, kDir.z)
+                   : 0;
+    for (NiTListIterator kPos = pScene->lLightList.GetHeadPos(); kPos;)
+    {
+        ShadowSceneLight* pL = pScene->lLightList.GetNext(kPos);
+        if (!pL || !pL->bPointLight || pL->bAmbientLight)
+            continue;
+        NiLight* pNi = pL->spLight;
+        if (!pNi)
+            continue;
+        int id = LdId(pL);
+        float fR = pNi->GetSpecularColor().r;
+        NiPoint3 kL = pNi->GetWorldTranslate();
+        float fD = (kL - kCam).Length();
+        bool bCull = pL->usFrustumCull == 0xFF;
+        bool bOwn = LdOwnInView(kPlanes, kL, fR);
+        if (id < 256)
+        {
+            UInt8 ucPrev = s_aucLdCull[id];
+            if (ucPrev != 2 && ucPrev != (UInt8)bCull)
+                rhi::Log("Light cull %u: L%d %s (own test: %s), r%.0f d%.0f at (%.0f %.0f %.0f), cam (%.0f %.0f %.0f) "
+                         "dir (%.2f %.2f %.2f)", s_uiFrame, id, bCull ? "in view -> CULLED" : "culled -> IN VIEW",
+                         bOwn ? "in view" : "out of view", fR, fD, kL.x, kL.y, kL.z, kCam.x, kCam.y, kCam.z, kDir.x,
+                         kDir.y, kDir.z);
+            s_aucLdCull[id] = (UInt8)bCull;
+            if (bCull == bOwn)
+            {
+                if (++s_aucLdMismatch[id] == 3)
+                    rhi::Log("Light cull %u: MISMATCH L%d engine %s, own test %s, r%.0f d%.0f", s_uiFrame, id,
+                             bCull ? "culled" : "in view", bOwn ? "in view" : "out of view", fR, fD);
+            }
+            else
+                s_aucLdMismatch[id] = 0;
+        }
+        if (bTable && n < (int)sizeof(s_ac) - 200)
+        {
+            float fStrength;
+            int iRow = LdRow(pL, &fStrength);
+            n += snprintf(s_ac + n, sizeof(s_ac) - n,
+                          " [L%d (%.0f %.0f %.0f) r%.0f d%.0f %s%s dim%.2f lod%.2f%s%s geoms%u row%d s%.2f]", id, kL.x,
+                          kL.y, kL.z, fR, fD, bCull ? "CULLED" : "in", bCull == bOwn ? " (own differs)" : "",
+                          pNi->GetDimmer(), pL->fShadowLODDimmer, pNi->GetAppCulled() ? " APPCULLED" : "",
+                          pL->bCastShadow ? " CAST" : "", (unsigned)pL->lGeomList.GetSize(), iRow, fStrength);
+        }
+    }
+    if (bTable)
+        rhi::Log("%s", s_ac);
+    if (s_uiFrame % 30 == 15)
+        LdProbe(apRoot, apCamera, s_uiFrame);
+}
+
 void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
 {
     PointShadowsRegister();
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetReceiverAudit(iLightDebugLog.uValue.i != 0);
+    LightDebug((NiAVObject*)(SceneGraph*)Main::spWorldRoot, apCamera);
     s_iPshActive = 0;
     int iQ = Clamp(iPointShadowQuality.uValue.i, 0, 3);
     if (!iQ)
@@ -5394,6 +5663,10 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         bool bFade = BSFadeNode::bFadeEnabled;
         BSFadeNode::bFadeEnabled = false;
         BSFadeNode::pShadowViewCamera = apCamera;
+        // As the sun cascades: the faces must not cull or reorder the scene's lights against their own cameras.
+        UInt8 ucLightUpdate = pScene ? pScene->bDisableLightUpdate : 0;
+        if (pScene)
+            pScene->bDisableLightUpdate = 1;
         UInt16 usOldMode = (UInt16)BSShaderManager::usRenderMode;
         BSShaderManager::SetRenderMode(5);
         ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
@@ -5424,6 +5697,10 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
                 pBody->SetAppCulled(bBodyCulled || bBodyHidden);
             if (pTorchBone)
                 pTorchBone->SetAppCulled(bTorchCulled || bOwnTorch);
+            NiAVObject* pFixture = bOwnTorch ? nullptr : PshFixture(pNi, fRadius);
+            bool bFixtureCulled = pFixture ? pFixture->GetAppCulled() : true;
+            if (pFixture)
+                pFixture->SetAppCulled(true);
             ((NiLight*)s_spPshDepthLight->GetLight())->SetSpecularColor(NiColor(fRadius, 0.0f, 0.0f));
             NiCamera* pCam = s_spPshCamera;
             NiFrustum kFrustum(false);
@@ -5458,6 +5735,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
                 BSRenderedTexture::StopOffscreen();
                 s_uiPshFaceDraws++;
             }
+            if (pFixture)
+                pFixture->SetAppCulled(bFixtureCulled);
             k.adPos[0] = p.x;
             k.adPos[1] = p.y;
             k.adPos[2] = p.z;
@@ -5474,6 +5753,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         BSShaderManager::SetRenderMode(usOldMode);
         BSFadeNode::bFadeEnabled = bFade;
         BSFadeNode::pShadowViewCamera = nullptr;
+        if (pScene)
+            pScene->bDisableLightUpdate = ucLightUpdate;
         if (pLandLOD)
             pLandLOD->SetAppCulled(bLandLODCulled);
         if (pBody)

@@ -17,6 +17,7 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 - [x] 2.2 `BeginPointShadowFace` / `EndPointShadowFace` (rhi::Device virtuals with no-op defaults, front-end Emit, W_ methods): depth-only rendering into the face rect, viewport and scissor overridden, the engine's clear limited to the face, bound-state caches reset after; verify with the build and the debug view that faces fill
 - [x] 2.3 `SetPointShadows(params)` and `SetPointShadowSlot(slot, row)`: the PointShadow block (binding 53, written per frame and viewport), the per-draw rows as a 16-byte fragment push constant (pipeline layout range, re-pushed after custom passes), the atlas in s13 (comparison) and s14 (plain) for receivers flagged `pointShadow`; verify that the push descriptor count stays within the device limit (log) and that receivers compile
 - [x] 2.4 Receiver GLSL `kPointShadowPS`: prepare in uniform control flow, `psh_visibility_for(term, slot)` with the skip rule, face pick, normal offset and texel bias, PCF with the gather early out, PCSS on Ultra, strength mix, debug tint; wired into SLS `POINT_LIGHT`, the SLS2021 and SLS2031 sources and landlighting (each light its own slot); verify comparison mode with quality 0 stays 0.000000 for every entry
+- [x] 2.5 Receivers for the extra point lights' pass (DiffusePt LIGHTS=2/3, SLS2035/2036, `kDiffusePtPS`); verify in the Anvil castle candle alcove that the hall light no longer reaches through the arch when another light comes into view
 
 ## 3. Engine: selection, faces, actor shadows
 
@@ -29,6 +30,7 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 
 - [x] 4.1 Ini settings, overlay section with status line, Video menu row (Point-Light Shadows: Off, Medium, High, Ultra); verify live switching in the smoke run
 - [x] 4.2 README.md setting docs and research/notes as needed; verify the README lists the new settings
+- [x] 4.3 Light log (`iLightDebugLog`, F10): point light table, cull flips against an own frustum test, crosshair probe, receiver audit per pixel shader; verify that the log alone shows the alcove's cause
 
 ## 5. Verification
 
@@ -41,3 +43,8 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 
 - measure-render-costs: the budget and presets on a desktop GPU (cross-platform review X7).
 - A later task: shadow the additive point specular (SLS2041) if highlights show in shadow.
+- A new change: own GLSL sources per original shader family (parallax, skin, hair, SpeedTree, the remaining SLS
+  permutations) so every lit permutation takes the sun cascades and the point-light shadows; the receiver audit
+  (Market District, 2026-12-14) lists PAR2000, SLS2037, SKIN2000, SLS2015, PAR2023/2008, STLEAF2000/2001, SLS2002/2016
+  and SLS2045 without the sun cascades, and SLS2041, SLS2032, SKIN2002/2006/2008, SLS2010 and PAR2004/2025 without the
+  point-light shadows.

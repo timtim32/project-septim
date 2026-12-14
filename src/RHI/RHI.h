@@ -337,6 +337,9 @@ public:
     virtual void EndPointShadowFace() {}
     virtual void SetPointShadows(const PointShadowParams& kParams) { (void)kParams; }
     virtual void SetPointShadowSlot(int iSlot, int iRow) { (void)iSlot; (void)iRow; }
+    // Receiver audit (light log): per pixel shader, the draws while the sun cascades or the point-light shadows are
+    // on and whether the shader looks them up, logged every 1200 frames and at shutdown (cumulative).
+    virtual void SetReceiverAudit(bool bOn) { (void)bOn; }
     // Sky ambient for the replacement lighting shaders from the next draw on (see SkyAmbientParams).
     virtual void SetSkyAmbient(const SkyAmbientParams& kParams) { (void)kParams; }
     // The water style for the replacement water shaders from the next draw on (see WaterParams).

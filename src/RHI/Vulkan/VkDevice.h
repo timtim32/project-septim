@@ -1377,6 +1377,21 @@ public:
     uint64_t m_uiPshBlockSerial = ~0ull;
     float m_afPshBlockViewport[6] = {};
     int32_t m_aiPshRows[4] = {-1, -1, -1, -1};     // worker: the rows of light slots 0..3 for the next draws
+    // Receiver audit (SetReceiverAudit): per original pixel shader, cumulative over the session.
+    struct ReceiverAudit
+    {
+        uint64_t sunDraws = 0, sunLooked = 0;  // draws while the sun cascades are on; of those with the lookup
+        uint64_t pointDraws = 0, pointLooked = 0;  // draws with a shadowed light in a slot; of those with the lookup
+        uint32_t slots = 0;  // bit per slot that held a shadowed light
+        uint8_t replClass = 0;
+        bool replaced = false;
+    };
+    bool m_bReceiverAudit = false;
+    std::unordered_map<uint64_t, ReceiverAudit> m_kReceiverAudit;
+    uint64_t m_uiReceiverAuditLogged = 0;
+    void CountReceiverAudit();
+    void LogReceiverAudit();
+    void SetReceiverAudit(bool bOn) override;
     int32_t m_aiPshPushed[4] = {-2, -2, -2, -2};   // what the bound command buffer has (-2: unknown)
     VkPipeline m_hPshPushedPipeline = VK_NULL_HANDLE;
     int32_t m_aiPshApiRows[4] = {-1, -1, -1, -1};  // front end: the last rows emitted
