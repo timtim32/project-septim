@@ -223,9 +223,18 @@ there is no data migration.
     - Draws: 169 → 850. All 24 faces were redrawn every frame, because the first-person player counted as an actor
       in range. That is fixed after the run and not measured again.
   - Machine: M5 Pro, MoltenVK, 60 fps cap.
+- **Run `psh3`** (B6 Vilverin, High; `ToggleFirstPerson 0` at 6 s; quality 0 at 21 s; High with the debug tint at
+  27 s) [measured]:
+  - In third person the nearest light (radius 160) had 101–104 casters, against 54 in first person. So the
+    player's body casts into the atlas.
+  - The log switches between "the atlas replaces the projected actor shadows" and "original projected actor
+    shadows" with the setting.
+  - The shots (860 × 345, the narrow entrance corridor, the camera behind the player) show no recognisable player
+    shadow, with or without the atlas, and no double shadow. The single player shadow is still to be seen in game
+    (task 5.4).
 - **Not verified:**
   - The outshine at City Isle noon (no status line was logged).
-  - The player's single shadow in third person (both runs were in first person).
+  - The player's single shadow in third person, by eye (run `psh3` shows only the caster count).
   - The land receivers with point lights (no lit terrain in view).
   - PCSS (Ultra).
   - The cost after the redraw fix.
