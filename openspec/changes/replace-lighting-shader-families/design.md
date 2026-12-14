@@ -209,3 +209,10 @@ revert; no data changes.
     SKIN2000–2002, SLS2000/2001/2003/2005/2009/2018/2031/2039/2041/2048/2049/2066–2068, SM3LL003/010/011/013
     [measured]. With point shadows on SKIN2002, SKIN2006 (patched AD), SLS2009/2021/2031/2041 look up their slots'
     rows on every draw. The patched AD/DiffusePt rows did not draw with the features off (off state unmeasured).
+- **Tall grass** (task 7.1 in code): GRASS2002–2005 (and DISTLOD2001, the same bytecode as GRASS2002) are the
+  translation with t5.xyz, the sun's per-vertex term, read as that term times its visibility, and c2 (the _1pt
+  permutations' point light) as point slot 0 (`kGrassPatch`). GRASS2006–2008 (SHADOWMAP) are the engine's own shadow
+  receive passes and stay unreplaced. Run `rlsf8` (quicksave, Market District, 16:30): registry "134 rows (...,
+  vegetation 4)"; GRASS2002 0.000000 with the features off, and with them on it looks up the cascades on every draw
+  but differs nowhere: what draws there is the distant LOD grass, beyond the cascades [measured]. Grass under a tree
+  is not yet checked.

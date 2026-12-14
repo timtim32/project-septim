@@ -1771,6 +1771,12 @@ const char kSm3LightingPatch[] = "";
 // pixels facing away from the light.
 const char kLightColourPatch[] = "";
 
+// Tall grass, highDetail(_1pt).p (GRASS2002-2005, DISTLOD2001 shares GRASS2002's bytecode): the sun's term arrives
+// per vertex in t5.xyz (the ambient in t4, the alpha in t5.w), the _1pt permutations add one point light at c2 * 0.4
+// (attenuation s1, canopy and mask s2/s3 with PROJ_SHADOW). The replacement is the translation with t5.xyz read as the
+// sun's term times its visibility and c2 as point slot 0 (PatchLightColours, bSunTerm).
+const char kGrassPatch[] = "";
+
 // The translation's shader_main (from "\nvoid shader_main() {" to the entry point) as repl_main: oC0 becomes a local
 // that is returned, and after each multiply by c9 (the sun's colour: the diffuse term, then in the SPECULAR
 // permutations the highlight) the result takes the sun's visibility, computed at the first. Empty when the code has
@@ -1834,7 +1840,7 @@ std::string PatchSm3Lighting(std::string kMain, int iSkip)
 // The translation's shader_main as repl_main with the reads of the light colours psc.c[2]-psc.c[4] replaced by
 // repl_l0-repl_l2, each its colour times its light's visibility (bPointsOnly: c2 is point slot 0, not the sun).
 // Empty when the code reads none of them.
-std::string PatchLightColours(std::string kMain, bool bPointsOnly)
+std::string PatchLightColours(std::string kMain, bool bPointsOnly, bool bSunTerm = false)
 {
     size_t uiClose = kMain.rfind("\n}\n");
     if (kMain.rfind("void shader_main() {\n", 0) != 0 || uiClose == std::string::npos)
@@ -1853,7 +1859,14 @@ std::string PatchLightColours(std::string kMain, bool bPointsOnly)
             abUsed[iSlot] = true;
         }
     }
-    if (!abUsed[0] && !abUsed[1] && !abUsed[2])
+    bool bT5 = false;
+    if (bSunTerm)
+        for (size_t i = 0; (i = kBody.find("t5.xyz", i)) != std::string::npos; i += 7)
+        {
+            kBody.replace(i, 6, "repl_t5");
+            bT5 = true;
+        }
+    if (!abUsed[0] && !abUsed[1] && !abUsed[2] && !bT5)
         return std::string();
     for (size_t i = 0; (i = kBody.find("oC0", i)) != std::string::npos; i += 6)
         kBody.replace(i, 3, "repl_c");
@@ -1874,7 +1887,10 @@ std::string PatchLightColours(std::string kMain, bool bPointsOnly)
                  iSlot);
         kPoint += acLine;
     }
-    if (abUsed[0] && !bPointsOnly)
+    if (bT5)
+        kHead += "    vec3 repl_t5 = t5.xyz;\n#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n"
+                 "    repl_t5 *= ssh_sun_visibility_for(t5.xyz);\n#endif\n";
+    else if (abUsed[0] && !bPointsOnly)
         kHead += "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n    repl_l0.xyz *= ssh_sun_visibility_for(psc.c[2].xyz);\n"
                  "#endif\n";
     if (!kPoint.empty())
@@ -1935,6 +1951,12 @@ bool FamilyRow(const GeneratedShader& g, ReplacementEntry& e)
     {
         e.pSource = kLightColourPatch;
         e.uiHooks = kHookSun | kHookNoTag;
+        return true;
+    }
+    if (!strncmp(g.pFamily, "highDetail", 10) && !strstr(g.pMacros, "SHADOWMAP"))
+    {
+        e.pSource = kGrassPatch;
+        e.uiHooks = kHookSun | (strstr(g.pFamily, "1pt") ? kHookPoint : 0) | kHookNoTag;
         return true;
     }
     if (!strcmp(g.pFamily, "AD") || !strcmp(g.pFamily, "DiffusePt"))
@@ -2075,6 +2097,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         uiEntry > uiMain)
         kSource = PatchSm3Lighting(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
                                    strstr(e->pDefines, "FACEGENBLEND") ? 1 : 0);
+    if (e->pSource == kGrassPatch && uiMain != std::string::npos && uiEntry != std::string::npos && uiEntry > uiMain)
+        kSource = PatchLightColours(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1), true, true);
     if (e->pSource == kLightColourPatch && uiMain != std::string::npos && uiEntry != std::string::npos &&
         uiEntry > uiMain)
         kSource = PatchLightColours(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
@@ -2085,6 +2109,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     {
         if (e->pSource == kSm3LightingPatch)
             snprintf(acWhy, sizeof(acWhy), "no sun term (c9 multiply) in the translation");
+        else if (e->pSource == kGrassPatch)
+            snprintf(acWhy, sizeof(acWhy), "the translation reads no sun term (t5)");
         else if (e->pSource == kLightColourPatch)
             snprintf(acWhy, sizeof(acWhy), "the translation reads no light colour (c2-c4)");
         else
