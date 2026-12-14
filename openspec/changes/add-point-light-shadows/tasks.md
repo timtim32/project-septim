@@ -1,0 +1,43 @@
+# Tasks
+
+Checks are one short smoke run each (City Isle, Save 9, 60 fps cap, sound off, settings switched by harness console
+commands within the run; `coc Vilverin` within the same run for the interior). Prerequisite done first in this
+branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in the sun receivers).
+
+## 1. Receivers that light with point lights
+
+- [ ] 1.1 Register SLS2009 (ADTS LIGHTS=2) as an SLS entry with `POINT_LIGHT`; verify its interface (samplers 0x23, 8 constants) is accepted (no "interface differs" log) and comparison mode shows 0.000000 for it in Vilverin
+- [ ] 1.2 Add a class source for ADTS SPECULAR LIGHTS=2 (SLS2021: sun and one point light, each with specular) that keeps the translation's expression shape; verify comparison mode 0.000000 in Vilverin
+- [ ] 1.3 Add a class source for AD LIGHTS=3 (SLS2031: sun and two points, no texture); verify comparison mode 0.000000 in Vilverin
+- [ ] 1.4 Document the new entries in the registry comment and in design.md (survey table, comparison results)
+
+## 2. Atlas and RHI
+
+- [ ] 2.1 Atlas image owned by the backend: format pick (D16, D32F fallback, filter-linear check, off with a log line), one allocation per preset size, freed at quality 0; verify the log line on the Mac and that quality 0 creates nothing
+- [ ] 2.2 `BeginPointShadowFace` / `EndPointShadowFace` (rhi::Device virtuals with no-op defaults, front-end Emit, W_ methods): depth-only rendering into the face rect, viewport and scissor overridden, the engine's clear limited to the face, bound-state caches reset after; verify with the build and the debug view that faces fill
+- [ ] 2.3 `SetPointShadows(params)` and `SetPointShadowSlot(slot, row)`: the PointShadow block (binding 53, written per frame and viewport), the per-draw rows as a 16-byte fragment push constant (pipeline layout range, re-pushed after custom passes), the atlas in s13 (comparison) and s14 (plain) for receivers flagged `pointShadow`; verify that the push descriptor count stays within the device limit (log) and that receivers compile
+- [ ] 2.4 Receiver GLSL `kPointShadowPS`: prepare in uniform control flow, `psh_visibility_for(term, slot)` with the skip rule, face pick, normal offset and texel bias, PCF with the gather early out, PCSS on Ultra, strength mix, debug tint; wired into SLS `POINT_LIGHT`, the SLS2021 and SLS2031 sources and landlighting (each light its own slot); verify comparison mode with quality 0 stays 0.000000 for every entry
+
+## 3. Engine: selection, faces, actor shadows
+
+- [ ] 3.1 Light selection per frame: candidates, influence, in-view first, the player's torch first, hysteresis 1.25, fades of 0.3 s, outdoor outshine factor; the set and rows exposed for `SetLight1x2x`; verify with the status line (rows, weights) in the smoke run
+- [ ] 3.2 Face rendering: six perspective faces per light with the cascades' render state, the player's body hidden for the player's torch, caching (moving lights and actors in range every frame, others every 8 frames staggered), per-face matrices kept for the receivers; verify casters and ms in the status line and the log
+- [ ] 3.3 Per-draw rows: `SetLight1x2x` and `ResetLightSlots` call `SetPointShadowSlot`; verify in Vilverin with the debug tint that each torch's shadow falls on its own light
+- [ ] 3.4 Projected actor shadows off while the feature is on (actor shadow count 0, indoors and outdoors); quality 0 restores them; verify in the log and in Vilverin that the player casts one shadow
+
+## 4. Settings and docs
+
+- [ ] 4.1 Ini settings, overlay section with status line, Video menu row (Point-Light Shadows: Off, Medium, High, Ultra); verify live switching in the smoke run
+- [ ] 4.2 README.md setting docs and research/notes as needed; verify the README lists the new settings
+
+## 5. Verification
+
+- [ ] 5.1 Build on the Mac with no warnings in the changed files
+- [ ] 5.2 Smoke run: City Isle 22:00 with quality High (lanterns, pier), noon (no visible change), quality 0 (original image, actor shadows back); then `coc Vilverin` (first hall: pillars and player shadows, one player shadow); record shots, status lines and a basic cost (scene and other buckets, machine state) in design.md
+- [ ] 5.3 Comparison mode with quality 0 and all features off: every line max diff 0.000000
+- [ ] 5.4 In-game check on the ultrawide window by the user: Vilverin, City Isle at night, a campfire, holding a torch in a cave
+
+## Workflow follow-up
+
+- measure-render-costs: the budget and presets on a desktop GPU (cross-platform review X7).
+- A later task: shadow the additive point specular (SLS2041) if highlights show in shadow.

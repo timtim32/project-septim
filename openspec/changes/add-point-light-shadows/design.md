@@ -1,0 +1,171 @@
+# Design
+
+## Context
+
+See proposal.md (Why) and the specs. What exists today (facts from the code, file:line on 2026-12-14):
+
+- **Light slots per pass.** `BSShaderPPLightingProperty::GetRenderPasses_2x` builds each geometry's passes from its
+  light list (sorted by distance over radius, `BSShaderLightingProperty::IsAttachedToLight`). Slot 0 is the sun (or
+  the interior's directional light) in the ambient passes: `ADTS2`/`ADT2`/`AD2` take (sun, point 0), `AD3` (sun,
+  point 0, point 1); the extra lights go to `DIFFUSEPT2/3` (points only) and one specular pass per light; the terrain's
+  `LAND2xDIFF` takes three points. Per draw, `SetSceneLight(slot, light)` → `SetLight1x2x` writes the slot's
+  colour, `[9+i]` position and `[17+i]` radius (BSShaderLightingProperty.cpp:569-674); the current pass is
+  `BSShaderManager::pCurrentRenderPass`, its lights `ppSceneLights[slot]`.
+- **Which shaders draw point lights** (run `plsurvey`, `bShaderUsageLog`, City Isle 22:00 then Vilverin, one run,
+  package 010 names) [measured]:
+
+  | Shader | Source and permutation | Draws | Lights | Replaced today |
+  |---|---|---:|---|---|
+  | SLS2012 | ADTS LIGHTS=2 PROJ_SHADOW | 27885 | sun, point in slot 1 (`c3`, t2, t4) | yes (SLS, `POINT_LIGHT`) |
+  | SLS2009 | ADTS LIGHTS=2 | 26367 | sun, point in slot 1 | no (interior) |
+  | SLS2021 | ADTS SPECULAR LIGHTS=2 | 8680 | sun, point in slot 1, both with specular | no (interior) |
+  | SLS2031 | AD LIGHTS=3 (lighting only; the texture is a later multiply pass) | 36162 | sun, points in slots 1 and 2 (`c3`, `c4`) | no (interior) |
+  | SLS2041 | Specular POINT (additive specular of one point light) | 76665 | point in slot 0 | no |
+  | SLS2050/2053 | landlighting (three points, `c2`–`c4`, t2–t4) | 11000 | points in slots 0–2 | yes (land) |
+  | SLS2080 | SimpleShadow (the projected actor shadows' receivers) | 42265 | – | no |
+
+  So Vilverin's torches light through SLS2009, 2021 and 2031, none of which the replacement shaders cover yet.
+- **Sun cascades** (Main.cpp `RenderSunShadows`) render orthographic depth maps with the engine's culler and render
+  mode 5 (the depth-map pass lists), and the receivers reconstruct the view position from `gl_FragCoord` and the
+  SunShadow block (VkSunShadows.cpp, binding 49). The cascades take pixel sampler slots s8–s12; s13 is free, s14 is
+  the water depth chain (water draws only), s15 the sky ambient's occlusion (research 14.3).
+- **Projected actor shadows** are set up in `Main::DrawWorld_UpdateOffscreenBuffers`; the sun shadows already turn
+  them off outdoors by forcing the actor shadow count to 0 there.
+- **The disabled cube shadow code** (`ShadowSceneLight` `bCubeShadowMap`, `RenderCubeDepthMap`, `BSCubeMapCamera`
+  in render mode 5) draws only the light's own `lGeomList` into a cube target and has no receivers; it is not used.
+- **The player's torch** is an `NiPointLight` under the player's torch bone (`FindAndCullLight`), with no flag of its
+  own on `ShadowSceneLight`.
+
+## Goals / Non-Goals
+
+**Goals:** shadows from the nearest, brightest point lights on the receivers that light with them, one atlas on
+every platform, the same image with the setting at 0, and a cost that stays near zero by day outdoors.
+
+**Non-Goals:**
+- Shadowing the additive specular pass (SLS2041) and the `DIFFUSEPT2/3` passes: SLS2041 is a later task if its
+  highlights show in shadow; `DIFFUSEPT2/3` did not draw in the survey.
+- Point-light shadows in the froxel volume (add-volumetric-lighting can take the atlas later), on grass, on water,
+  on trees' leaves and on distant LOD.
+- Spot lights as such: they are point lights to the engine and get a full cube.
+- The desktop measurement of the budget (cross-platform review X7: measure-render-costs, on a desktop GPU).
+
+## Decisions
+
+### 1. Atlas: one depth-only image owned by the backend
+
+- **One allocation**, `D16_UNORM` when it supports depth attachment, sampling and linear filtering
+  (`SAMPLED_IMAGE_FILTER_LINEAR`, so the comparison sampler filters), else `D32_SFLOAT`, else the feature stays off
+  with a log line. No stencil, no colour target (research 14.3–14.5). D16 is enough: with near 8 and far 1000 units
+  its step at the far end is about 2 units, under the one-texel bias there (about 4 units at 512² faces)
+  [estimate].
+- **Layout:** one row per shadowed light, six faces of `F × F` texels side by side: Medium 2 rows × 256² faces
+  (1536 × 512), High 4 × 512² (3072 × 2048), Ultra 6 × 512² (3072 × 3072, 18 MB at D16) [computed]. Recreated when
+  the preset changes.
+- **Why the backend owns it, not a Gamebryo render target:** the engine's rendered textures always have a colour
+  target and a D24S8-class depth buffer (D32S8 on the Mac). The backend can pick the format and leave out the colour.
+  The engine still culls and submits the casters (decision 3); a new RHI call makes the backend draw them into the
+  atlas.
+- **Face rendering through the RHI:** `BeginPointShadowFace(x, y, size)` / `EndPointShadowFace()`. While a face is
+  active the worker draws into the atlas with no colour attachment, sets viewport and scissor to the face, clears its
+  depth on the engine's clear, and ignores the engine's render target, depth buffer and viewport. The pipeline key
+  sees no colour format and the atlas's depth format.
+- **Borders:** each face is rendered with a field of view slightly over 90° (tan = F / (F − 2·4)), so its outer four
+  texels overlap the neighbouring faces and the receiver's filter stays inside one face.
+
+### 2. Light selection, budget and fading (engine, once per frame before the world draw)
+
+- **Candidates:** the point lights of the scene's light list (not the actor-shadow lights, not culled to nothing),
+  with a radius. **Influence** = luminance(diffuse × dimmer) × radius / max(distance to the camera, 1). Lights whose
+  range is in view (the light's own frustum test, `usFrustumCull != 0xFF`) rank before lights whose range is not.
+- **The player's torch** (a light whose node hangs under the player's first or third person body) always takes the
+  first place while it is lit.
+- **Budget:** 2 / 4 / 6 by preset. A light in the set keeps its place unless a candidate has 1.25 times its score
+  (hysteresis).
+- **Fading:** each place has a weight that moves toward 1 (in the set) or 0 (leaving) at 1 / 0.3 s; a newcomer takes
+  the place once the leaving light's weight reaches 0. The receivers multiply the shadow's strength by the weight,
+  so there is never a pop.
+- **Outdoors:** the sun's outshine = daylight × luminance(sun colour) / luminance(light). The strength is multiplied
+  by `1 − smoothstep(0.2, 0.8, outshine)`, and a light whose factor is 0 is not a candidate. So by day no light takes a
+  place and nothing is drawn [assumption: a torch at noon has outshine well over 0.8; checked at City Isle noon].
+- **Mapping to draws (the front end):** the engine keeps the set as up to six `NiLight*` with their atlas row. In
+  `SetLight1x2x` (and when the slots are reset) it looks the slot's light up and calls
+  `SetPointShadowSlot(slot, row or -1)`. The RHI front end only emits a change. The worker keeps an `ivec4` of rows
+  for slots 0–3 and pushes it as a 16-byte push constant (fragment stage) when it changes; the pipeline layout gains
+  that range. Push constants are cheaper per draw than a descriptor push, and the lights block stays the same all
+  frame.
+
+### 3. Rendering the faces (engine)
+
+- Same state as the sun cascades (`RenderSunShadows`): render mode 5, the depth-map pass lists, the accumulator, no
+  sky, weather, water, grass, LOD or first person body, fading off. The pass's light (`pShadowMapLight`) is a
+  `ShadowSceneLight` at the light's position with its radius, as the depth shaders expect.
+- Per face, an `NiCamera` at the light, looking along ±X/±Y/±Z with fixed up vectors, a perspective frustum
+  (tan above), near 8, far = radius. The engine's culler culls `spWorldRoot` by that frustum; actors cast through
+  their own depth passes. The D3D view and projection the renderer computes are kept per face for the receivers, as
+  the cascades keep theirs.
+- For the player's torch, the player's third person body is hidden in its own faces: the hand holding the torch
+  would otherwise shadow everything.
+- **Caching:** a light is redrawn every frame when it moves (the player's torch, carried or animated lights) or when
+  an actor is within its radius. Otherwise its six faces stay valid and are redrawn every 8 frames, staggered between
+  lights, for doors and other movers. A new place is always drawn.
+- **Projected actor shadows off:** while the feature is on (quality > 0, the device supports it, and the SLS and land
+  replacements are on), the actor shadow count is forced to 0 in `DrawWorld_UpdateOffscreenBuffers`, indoors and
+  outdoors. This is the same switch the sun shadows use outdoors. Quality 0 gives back the original behaviour.
+
+### 4. Receivers
+
+- **Binding:** the atlas in s13 with the existing comparison sampler (linear, `LESS_OR_EQUAL`). On Ultra the same image
+  goes in s14 with the plain sampler for the PCSS blocker search; the receivers are never water draws, so s14 is free.
+  There is a new uniform block `PointShadow` (binding 53): the world camera's projection and viewport (as in the
+  SunShadow block), the view → world rotation, and per light the position in view space, radius, the faces' depth
+  constants (P22, P32), tan of the half field of view, its atlas row, its strength (fade × outshine), and six
+  view → face clip matrices. It is written once per frame, and again when the viewport changes. Push descriptors in
+  use: 24 + 1 = 25 of 32.
+- **Shader:** `psh_prepare()` at the top, in uniform control flow: view position and geometric normal. Then
+  `psh_visibility_for(term, slot)` gives the shadow of the light in that slot:
+  - 1 when the slot has no row, or the light's term is zero (outside its radius, N·L ≤ 0). This is research 14.5's
+    skip rule.
+  - Otherwise: the face from the major axis of the world direction from the light; the point is offset along the
+    normal by 1.5 face texels at that distance, and one texel of depth bias is applied; the atlas coordinate is
+    clamped inside the face.
+  - Filtered as the sun's: PCF 3×3 bilinear compares with the gather early out on every preset, and on Ultra PCSS
+    with the 16-tap disc (the light is a sphere of radius 8 units × softness; the blocker search uses s14).
+  - The result is mixed toward 1 by the light's strength.
+- **Where it applies** (the light's term only, as the spec says):
+  - SLS `POINT_LIGHT`: the point term (SLS2012 and the new entry SLS2009).
+  - A new SLS source for SLS2021: sun and point light with specular each; the point's diffuse and specular are
+    shadowed.
+  - A new AD source for SLS2031: sun and two points without the texture.
+  - landlighting: each of the three lights.
+  - Each new source reproduces its original exactly (comparison mode 0.000000) before the shadow hook goes in, as
+    the land class did.
+- **Debug view:** quality on, debug 1 tints each shadowed light's lit area by its row; debug 2 shows the atlas
+  through the engine's debug texture path if available, else nothing.
+
+### 5. Settings
+
+`iPointShadowQuality` (0 off, 1 Medium, 2 High, 3 Ultra; default 0 until the user approves the look),
+`iPointShadowSoftness` (percent, default 100), `iPointShadowDebug` (0–2), in `[Display]`. They show in the overlay
+section "Lighting/Point-light shadows" with a status line (lights, rows, draws, ms), and Quality is also a Video menu
+row next to the sun shadows. The settings are live: the atlas is created or resized on the next frame, and freed
+at 0.
+
+## Risks / Trade-offs
+
+- [Engine CPU: up to 36 culled face draws per frame on Ultra] → caching (decision 3); the status line logs casters and
+  ms per light, as the cascades do.
+- [D16 depth acne far from the light] → normal offset and texel bias scale with the distance; D32F fallback exists in
+  code. If acne shows, prefer D32F.
+- [Face seams with wide PCSS kernels] → the four-texel overlap plus clamping; PCSS clamps its radius to the overlap.
+- [The engine's per-pass light slots differ from the assumed layout (e.g. AD3 order)] → each new source maps slots by
+  its constants (`c3` = slot 1, `c4` = slot 2), checked in the debug tint: a shadow that shows on the wrong light shows
+  as a wrong tint.
+- [Additive specular (SLS2041) stays unshadowed] → small highlights may show in shadow; a later task.
+- [Outshine threshold guesses] → tuned at City Isle 18:00–22:00 in the smoke run.
+- [Push constant range on the shared pipeline layout] → a layout change for every world pipeline; pipelines are keyed
+  by the layout already, and the prewarm manifest just rebuilds them once.
+
+## Migration Plan
+
+Settings default to off, so nothing changes for a player who does not turn it on. Rollback is quality 0, or a revert;
+there is no data migration.
