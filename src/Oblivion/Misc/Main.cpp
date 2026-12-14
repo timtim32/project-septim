@@ -5004,6 +5004,9 @@ namespace
 const int kPshBudget[4] = {0, 2, 4, 6};
 const int kPshFaceSize[4] = {0, 256, 512, 512};
 const float kPshNear = 8.0f;
+// The player's own torch: the body casts (its shadow follows the torch), but nothing within this distance of the flame
+// along a face's axis, so the hand and the torch's handle do not black out the light below it.
+const float kPshTorchNear = 32.0f;
 const float kPshFadeSec = 0.3f;
 const float kPshHysteresis = 1.25f;
 const UInt32 kPshEvery = 8;   // static lights are redrawn every 8 frames (staggered by row) for doors and other movers
@@ -5204,8 +5207,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         if (!pL || !pL->bPointLight || pL->bAmbientLight)
             continue;
         NiLight* pNi = pL->spLight;
-        if (!pNi)
-            continue;
+        if (!pNi || pNi->GetAppCulled())
+            continue;   // e.g. the player's other torch light (first / third person), which the engine keeps culled
         float fRadius = pNi->GetSpecularColor().r;
         float fBright = PshBrightness(pL, pNi);
         if (!(fRadius > kPshNear * 2.0f) || !(fBright > 0.001f))
@@ -5375,7 +5378,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         bool bFirstCulled = pFirstPerson ? pFirstPerson->GetAppCulled() : true;
         if (pFirstPerson)
             pFirstPerson->SetAppCulled(true);
-        // The third person body casts only in third person (as the actor shadows), and never for its own torch.
+        // The third person body casts only in third person (as the actor shadows), also from its own torch (with a
+        // farther near plane there, kPshTorchNear).
         NiAVObject* pBody = pPlayer ? pPlayer->Get3D(false) : 0;
         bool bBodyCulled = pBody ? pBody->GetAppCulled() : true;
         bool bBodyHidden = pPlayer && !(pPlayer->Is3rdPerson() || GetVanityMode());
@@ -5413,7 +5417,7 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             float fRadius = pNi->GetSpecularColor().r;
             bool bOwnTorch = PshIsPlayerLight(pNi);
             if (pBody)
-                pBody->SetAppCulled(bBodyCulled || bBodyHidden || bOwnTorch);
+                pBody->SetAppCulled(bBodyCulled || bBodyHidden);
             ((NiLight*)s_spPshDepthLight->GetLight())->SetSpecularColor(NiColor(fRadius, 0.0f, 0.0f));
             NiCamera* pCam = s_spPshCamera;
             NiFrustum kFrustum(false);
@@ -5421,8 +5425,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             kFrustum.m_fRight = fTan;
             kFrustum.m_fTop = fTan;
             kFrustum.m_fBottom = -fTan;
-            kFrustum.m_fNear = kPshNear;
-            kFrustum.m_fFar = fRadius;
+            kFrustum.m_fNear = bOwnTorch ? kPshTorchNear : kPshNear;
+            kFrustum.m_fFar = fRadius > kFrustum.m_fNear + 16.0f ? fRadius : kFrustum.m_fNear + 16.0f;
             k.uiCasters = 0;
             for (int f = 0; f < 6; f++)
             {

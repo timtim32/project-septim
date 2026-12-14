@@ -104,8 +104,11 @@ every platform, the same image with the setting at 0, and a cost that stays near
   (tan above), near 8, far = radius. The engine's culler culls `spWorldRoot` by that frustum; actors cast through
   their own depth passes. The D3D view and projection the renderer computes are kept per face for the receivers, as
   the cascades keep theirs.
-- For the player's torch, the player's third person body is hidden in its own faces: the hand holding the torch
-  would otherwise shadow everything.
+- For the player's torch, the player's third person body casts too, so the player's shadow follows the torch (the
+  user's in-game check: with the body hidden, the only player shadow came from other lights and slid under the
+  player). Its faces use a near plane of 32 units (`kPshTorchNear`) instead of 8, so the hand and the handle within
+  that distance of the flame do not black out the light. Lights the engine keeps culled (the player's other torch
+  light, first or third person) are not candidates.
 - **Caching:** a light is redrawn every frame when it moves (the player's torch, carried or animated lights) or when
   an actor is within its radius. Otherwise its six faces stay valid and are redrawn every 8 frames, staggered between
   lights, for doors and other movers. A new place is always drawn.
