@@ -2,7 +2,8 @@
 
 Port C/C++ (folders whose .clang-format does not turn formatting off) gets
 clang-format and clang-tidy. Every file gets the old TES4_ gate names and
-whitespace errors; Python files get a syntax check.
+whitespace errors; Python files get a syntax check; C/C++ files get their
+string literals checked against MSVC's 16380-character limit.
 
     python -I toolchain/tools/lint.py [--base origin/main] [--fix]
 
@@ -144,6 +145,58 @@ def check_whitespace(base):
             report(m.group(1), int(m.group(2)), m.group(3))
 
 
+def string_literals(src):
+    """Yield (first line, last line, length) of each C/C++ string literal
+    piece; adjacent pieces are separate. The length is the source text
+    between the quotes (escapes uncounted, so it errs long)."""
+    i, n, line = 0, len(src), 1
+    while i < n:
+        c = src[i]
+        if c == '\n':
+            line += 1
+            i += 1
+        elif src.startswith('//', i):
+            i = src.find('\n', i)
+            i = n if i < 0 else i
+        elif src.startswith('/*', i):
+            end = src.find('*/', i + 2)
+            end = n if end < 0 else end + 2
+            line += src.count('\n', i, end)
+            i = end
+        elif c == "'" and not (i and (src[i - 1].isalnum())):
+            m = re.compile(r"'(?:\\.|[^'\\\n])*'").match(src, i)
+            i = m.end() if m else i + 1
+        elif c == '"' or (c == 'R' and src.startswith('R"', i)):
+            raw = re.compile(r'R"([^()\\\s]{0,16})\(').match(src, i)
+            if raw:
+                close = ')' + raw.group(1) + '"'
+                end = src.find(close, raw.end())
+                end = n if end < 0 else end
+                text, i = src[raw.end():end], end + len(close)
+            else:
+                m = re.compile(r'"(?:\\.|[^"\\\n])*"?').match(src, i)
+                text, i = m.group(0)[1:-1], m.end()
+            yield line, line + text.count('\n'), len(text.encode())
+            line += text.count('\n')
+        else:
+            i += 1
+
+
+def check_literals(ranges):
+    """MSVC rejects one string literal over 16380 single-byte characters
+    (C2026), which clang and GCC accept: split long ones into adjacent
+    literals."""
+    for path, spans in ranges.items():
+        if not path.endswith(CPP):
+            continue
+        for first, last, size in string_literals(read(path)):
+            if size > 16380 and any(a <= last and first <= b
+                                    for a, b in spans):
+                report(path, first, 'string literal of %d characters: '
+                       'MSVC allows 16380 (C2026); split it into adjacent '
+                       'literals' % size)
+
+
 def check_python(ranges):
     for path in ranges:
         if path.endswith('.py'):
@@ -275,6 +328,7 @@ def main():
     check_gates(ranges)
     check_whitespace(base)
     check_python(ranges)
+    check_literals(ranges)
     if port:
         fmt = find_tool('clang-format', a.clang_format)
         if not fmt:
