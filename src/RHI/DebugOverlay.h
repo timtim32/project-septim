@@ -41,6 +41,10 @@ void AddTab(const char* apName);
 // Runs the actions of the buttons clicked since the last call, in click order. Call on the main thread at a safe
 // point of the frame (the main loop's start); the actions run outside the overlay's lock.
 void RunActions();
+// Whether a row is bound to this value (vibctl: such a setting applies live).
+bool IsBound(const void* apValue);
+// Opens or closes the panel, as F10 does (vibctl overlay on|off).
+void Show(bool abVisible);
 }
 
 #endif

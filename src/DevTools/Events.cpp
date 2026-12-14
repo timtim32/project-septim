@@ -27,6 +27,7 @@ struct Slot
 Slot s_akRing[kRingSize];
 std::atomic<uint64_t> s_uiNext{0};
 std::atomic<uint64_t> s_uiFrame{0};
+std::atomic<uint64_t> s_auiLastFrame[EV_COUNT];
 const std::chrono::steady_clock::time_point s_kStart = std::chrono::steady_clock::now();
 
 const char* const kapNames[EV_COUNT] = {"load", "setting", "shader", "pipeline", "cell", "validation", "warning",
@@ -67,6 +68,13 @@ void Event(EventType aeType, const char* apFormat, ...)
     vsnprintf(s.acText, sizeof(s.acText), apFormat, kArgs);
     va_end(kArgs);
     s.seq.store(uiSeq, std::memory_order_release);
+    if (aeType >= 0 && aeType < EV_COUNT)
+        s_auiLastFrame[aeType].store(s.uiFrame ? s.uiFrame : 1, std::memory_order_relaxed);
+}
+
+uint64_t LastEventFrame(EventType aeType)
+{
+    return aeType >= 0 && aeType < EV_COUNT ? s_auiLastFrame[aeType].load(std::memory_order_relaxed) : 0;
 }
 
 int ReadEvents(uint64_t auiAfter, EventRecord* apOut, int aiMax, uint64_t* apDropped)

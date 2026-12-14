@@ -9,7 +9,9 @@
 //
 // Test harness (toolchain\tools\harness.py; leave unset for normal play):
 //   [General] sHarnessLoadSave=        save to load from the main menu (no .ess)
-//   [General] fHarnessLoadDelay=1.5    seconds after the main menu opens before loading
+//   [General] fHarnessLoadDelay=1.5    seconds after the main menu opens before loading; 0: once the startup loader
+//                                      tasks are done (vibctl runs)
+//   [General] fHarnessMaxRunTime=0     quit this many seconds after the process started, whatever runs (vibctl: 600)
 //   [General] fHarnessQuitAfter=0      quit this many seconds after reaching the world (or the menu, with no save)
 //   [General] bHarnessAlwaysActive=0   keep running while the window is inactive
 //   [General] fHarnessTurnRate=0       turn the player at this many deg/s
@@ -49,6 +51,11 @@ namespace FpsUnlock
     UInt32 QRefreshRate(UInt32 auiWidth, UInt32 auiHeight);
     // Main::OnIdle: drives the test harness.
     void HarnessTick();
+    // One harness command (FlyCam x y z h p, Heading, VideoMenu ..., RunScriptFile path) or console command, run now;
+    // the sHarnessConsole timeline and vibctl's console command use it. Call on the main thread in the world.
+    void RunCommand(const char* apCmd);
+    // Quits as the window's close button does (vibctl quit, the harness's own end).
+    void Quit();
     bool QAlwaysActive();
     // Harness runs: answer each modal message box with its first button (logged to Harness.log).
     bool QHarnessAutoAnswer(const char* apText);

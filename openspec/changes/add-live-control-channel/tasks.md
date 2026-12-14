@@ -14,13 +14,25 @@
 
 ## 3. Channel and commands
 
-- [ ] 3.1 Loopback TCP server thread (port 0, POSIX sockets and Winsock), `vibctl.port` in the user folder, one JSON line per message, a request queue (D1). Verify: the game started normally writes the port file, and a connection to the machine's LAN address is refused.
-- [ ] 3.2 Shared command table: move `HarnessTick`'s `sHarnessConsole` if/else chain into `src/DevTools/Commands.cpp`; the channel's queue drains right after `overlay::RunActions()`; pending continuations; the frame number in each reply (D2). Verify: a bench.py run with a `--console` timeline (FlyCam, Heading, a plain console command) gives the same Harness.log lines as before.
-- [ ] 3.3 `state`, `get` and `set` (lookup by name; live = bound to an overlay row, otherwise `needs restart` or `needs apply`; D4), and `console` with captured output (D3). Verify in one run: the `state` fields, a `set`/`get` round trip, a restart-only setting reported, and `console "GetPos z"` returning the height line.
-- [ ] 3.4 `cam`, `mark` (marks file and its hour) and `focus REF [--angle]` (D11). Verify in one run: after `mark`, the `state` camera equals the mark; `focus 14 --angle front` frames the player, and replaying the reply's camera with `cam` gives the same `state` camera.
-- [ ] 3.5 `wait in-world | frames N | seconds S | shaders-idle` with time-outs, `events [--since] [--type]`, and the event hooks: compile, pipeline, setting, cell, load phases, RHI warnings, and the validation messenger with `VIBLIVION_VALIDATION=1` (D9). Verify: `wait frames 30` advances 30 frames, a time-out fails with exit code 3, and `events --type setting` lists the earlier `set`.
-- [ ] 3.6 `shot [x0 y0 x1 y1] [--scale S]` with crop and box-filter scale in the game, captured before the overlay pass (D10). Verify: the PNG has the asked size, and with the overlay panel open the shot does not contain it (the probed pixels under the panel match a shot with the panel closed).
-- [ ] 3.7 README section "Live control": the option, the port file, every command with an example, and the exit codes. Verify: each example runs as written.
+- [x] 3.1 Loopback TCP server thread (port 0, POSIX sockets and Winsock), `vibctl.port` in the user folder, one JSON line per message, a request queue (D1). Verify: the game started normally writes the port file, and a connection to the machine's LAN address is refused.
+- [x] 3.2 Shared command table: move `HarnessTick`'s `sHarnessConsole` if/else chain into `src/DevTools/Commands.cpp`; the channel's queue drains right after `overlay::RunActions()`; pending continuations; the frame number in each reply (D2). Verify: a bench.py run with a `--console` timeline (FlyCam, Heading, a plain console command) gives the same Harness.log lines as before.
+- [x] 3.3 `state`, `get` and `set` (lookup by name; live = bound to an overlay row, otherwise `needs restart` or `needs apply`; D4), and `console` with captured output (D3). Verify in one run: the `state` fields, a `set`/`get` round trip, a restart-only setting reported, and `console "GetPos z"` returning the height line.
+- [x] 3.4 `cam`, `mark` (marks file and its hour) and `focus REF [--angle]` (D11). Verify in one run: after `mark`, the `state` camera equals the mark; `focus 14 --angle front` frames the player, and replaying the reply's camera with `cam` gives the same `state` camera.
+- [x] 3.5 `wait in-world | frames N | seconds S | shaders-idle` with time-outs, `events [--since] [--type]`, and the event hooks: compile, pipeline, setting, cell, load phases, RHI warnings, and the validation messenger with `VIBLIVION_VALIDATION=1` (D9). Verify: `wait frames 30` advances 30 frames, a time-out fails with exit code 3, and `events --type setting` lists the earlier `set`.
+- [x] 3.6 `shot [x0 y0 x1 y1] [--scale S]` with crop and box-filter scale in the game, captured before the overlay pass (D10). Verify: the PNG has the asked size, and with the overlay panel open the shot does not contain it (the probed pixels under the panel match a shot with the panel closed).
+- [x] 3.7 README section "Live control": the option, the port file, every command with an example, and the exit codes. Verify: each example runs as written.
+
+  Notes from building group 3 (2026-12-15):
+  - The command chain is `FpsUnlock::RunCommand`, not `src/DevTools/Commands.cpp`: the harness timeline needs it in
+    release builds too, which have no DevTools sources. The channel's table (`Commands.cpp`) calls it for `console`.
+  - The console has no selected reference, so the example is `console "player.GetPos z"`. At City Isle `state` names
+    the Tamriel worldspace (City Isle lies outside the ImperialCity worldspace).
+  - Validation events use the existing `VK_RHI_VALIDATION` switch, not a new `VIBLIVION_VALIDATION`. No validation
+    layer is installed on this Mac, so that hook is not exercised here.
+  - The overlay check: the window showed the F10 panel and status line while the shot of that frame held neither;
+    pixel comparisons could not tell, because the live scene changes as much between two closed-panel shots.
+  - Added for that check and for the user: `vibctl overlay on|off`. `vibctl start/stop/runs` (group 6) and the client
+    (group 7) exist in a first form, needed to test this group.
 
 ## 4. Shader reload and watching
 

@@ -624,7 +624,9 @@ public:
     HRESULT CreateVolumeTextureFromFileInMemory(const void* pSrcData, UINT SrcDataSize,
                                                 VolumeTexture** ppVolumeTexture) override;
     HRESULT SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface) override;
-    HRESULT W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface);
+    // pRegion: a crop and box-filter scale (vibctl shot); *pOutW/*pOutH get the written size.
+    HRESULT W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface, const ShotRegion* pRegion = nullptr,
+                                int* pOutW = nullptr, int* pOutH = nullptr);
 
     // ---- worker side of the command stream: the state and draw implementations (run on the CS thread)
     HRESULT W_SetRenderTarget(DWORD RenderTargetIndex, Surface* pRenderTarget);

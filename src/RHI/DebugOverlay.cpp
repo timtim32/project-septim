@@ -2,6 +2,7 @@
 #ifdef VIBLIVION_SDL
 
 #include "RHI/DebugOverlay.h"
+#include "DevTools/DevTools.h"
 #include "RHI/RHI.h"
 #include "Port/Platform.h"
 #include "ThirdParty/imgui/imgui.h"
@@ -460,12 +461,29 @@ bool WantsInput()
     return s_bVisible;
 }
 
+// The vibctl status line (src/DevTools): one line at the bottom left, also with the panel closed. Drawn with the
+// overlay, after the screenshot capture point, so shots never hold it.
+void DrawStatusLine(const char* apText)
+{
+    ImDrawList* pList = ImGui::GetForegroundDrawList();
+    ImVec2 kSize = ImGui::CalcTextSize(apText);
+    float fPad = 6.0f * (s_fFontScale > 0.0f ? s_fFontScale : 1.0f);
+    ImVec2 kPos(fPad * 2.0f, (float)s_uiImageH - kSize.y - fPad * 3.0f);
+    pList->AddRectFilled(ImVec2(kPos.x - fPad, kPos.y - fPad), ImVec2(kPos.x + kSize.x + fPad, kPos.y + kSize.y + fPad),
+                         IM_COL32(0, 0, 0, 170), fPad);
+    pList->AddText(kPos, IM_COL32(255, 230, 140, 255), apText);
+}
+
 void Frame(rhi::Device* apDevice)
 {
-    if (!s_bVisible || !apDevice)
+    const char* pStatus = devtools::StatusText();
+    if ((!s_bVisible && !pStatus) || !apDevice)
         return;
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    if (!s_bVisible || !s_pContext)
+    if (!s_bVisible && !pStatus)
+        return;
+    EnsureContext();
+    if (!s_pContext)
         return;
     rhi::Surface* pBack = nullptr;
     D3DSURFACE_DESC kDesc = {};
@@ -487,7 +505,10 @@ void Frame(rhi::Device* apDevice)
         io.DeltaTime = 1.0f / 1000.0f;
     s_uiLastTicks = uiNow;
     ImGui::NewFrame();
-    BuildPanel();
+    if (s_bVisible)
+        BuildPanel();
+    if (pStatus)
+        DrawStatusLine(pStatus);
     ImGui::Render();
     if (PackFrame(ImGui::GetDrawData()))
         apDevice->DrawOverlay(s_pFont, s_kBlob.data(), (UINT)s_kBlob.size());
@@ -550,6 +571,24 @@ void AddTab(const char* apName)
     s_kTabs.insert(s_kTabs.begin() + s_uiDeclaredTabs++, kName);
 }
 
+void Show(bool abVisible)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    EnsureContext();
+    if (s_bVisible != abVisible)
+        SetVisible(abVisible);
+}
+
+bool IsBound(const void* apValue)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    for (const Section& s : s_kSections)
+        for (const Row& r : s.kRows)
+            if ((r.pInt && (const void*)r.pInt == apValue) || (r.pBool && (const void*)r.pBool == apValue))
+                return true;
+    return false;
+}
+
 void RunActions()
 {
     std::vector<Action> kActions;
@@ -582,6 +621,8 @@ void AddButton(const char*, const char*, void (*)(void*), void*, bool) {}
 void AddToggle(const char*, const char*, bool (*)(void*), void (*)(void*), void*, bool) {}
 void AddTab(const char*) {}
 void RunActions() {}
+bool IsBound(const void*) { return false; }
+void Show(bool) {}
 }
 
 #endif

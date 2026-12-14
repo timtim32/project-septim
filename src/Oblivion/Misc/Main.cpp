@@ -788,6 +788,7 @@ class NiAVObject;
 #include "RHI/RHI.h"
 #endif
 #include "RHI/DebugOverlay.h"
+#include "DevTools/DevTools.h"
 #include "SDK/zlib/zlib121/zlib.h"
 
 // Frame counter, incremented once per Main::OnIdle.
@@ -2642,6 +2643,10 @@ static void DebugOverlayTick()
     }
     overlay::RunActions();
     CheatTeleportTick();
+    // vibctl's commands, at the same safe point (src/DevTools; a no-op without VIBLIVION_DEV_TOOLS). The personal
+    // path is set by now, so the port file lands in the user folder.
+    devtools::Start(BSUtilities::pPersonalPath);
+    devtools::Tick();
 }
 #endif
 

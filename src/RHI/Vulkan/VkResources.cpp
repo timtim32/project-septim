@@ -1,5 +1,6 @@
 // Vulkan RHI backend: textures, surfaces, buffers, vertex declarations, shaders, queries, copies and readbacks.
 #include "RHI/Vulkan/VkDevice.h"
+#include "DevTools/DevTools.h"
 
 #include <stdio.h>
 #include <algorithm>
@@ -1641,7 +1642,8 @@ static bool WritePNG(const char* pPath, uint32_t w, uint32_t h, const uint8_t* p
     return true;
 }
 
-HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface)
+HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface, const ShotRegion* pRegion,
+                                          int* pOutW, int* pOutH)
 {
     VkSurfaceObj* s = static_cast<VkSurfaceObj*>(pSrcSurface);
     if (!s)
@@ -1721,6 +1723,46 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
             o[2] = (uint8_t)((m_kGammaRamp.blue[o[2]] * 255u + 32767u) / 65535u);
         }
     }
+    if (pRegion && (pRegion->x1 > 0 || pRegion->fScale < 1.0f))
+    {
+        // Crop (clamped to the image), then scale down with a box filter: each output pixel is the mean of the source
+        // pixels it covers.
+        uint32_t x0 = 0, y0 = 0, x1 = w, y1 = h;
+        if (pRegion->x1 > 0)
+        {
+            x0 = (uint32_t)std::min<int>(std::max(pRegion->x0, 0), (int)w - 1);
+            y0 = (uint32_t)std::min<int>(std::max(pRegion->y0, 0), (int)h - 1);
+            x1 = (uint32_t)std::min<int>(std::max(pRegion->x1, (int)x0 + 1), (int)w);
+            y1 = (uint32_t)std::min<int>(std::max(pRegion->y1, (int)y0 + 1), (int)h);
+        }
+        uint32_t cw = x1 - x0, ch = y1 - y0;
+        float fScale = pRegion->fScale > 0.0f && pRegion->fScale < 1.0f ? pRegion->fScale : 1.0f;
+        uint32_t ow = std::max(1u, (uint32_t)(cw * fScale + 0.5f)), oh = std::max(1u, (uint32_t)(ch * fScale + 0.5f));
+        std::vector<uint8_t> kOut((size_t)ow * oh * 3);
+        for (uint32_t oy = 0; oy < oh; oy++)
+        {
+            uint32_t sy0 = y0 + (uint32_t)((uint64_t)oy * ch / oh), sy1 = y0 + (uint32_t)((uint64_t)(oy + 1) * ch / oh);
+            sy1 = std::max(sy1, sy0 + 1);
+            for (uint32_t ox = 0; ox < ow; ox++)
+            {
+                uint32_t sx0 = x0 + (uint32_t)((uint64_t)ox * cw / ow), sx1 = x0 + (uint32_t)((uint64_t)(ox + 1) * cw / ow);
+                sx1 = std::max(sx1, sx0 + 1);
+                uint32_t auiSum[3] = {0, 0, 0}, n = 0;
+                for (uint32_t sy = sy0; sy < sy1; sy++)
+                    for (uint32_t sx = sx0; sx < sx1; sx++, n++)
+                        for (int c = 0; c < 3; c++)
+                            auiSum[c] += kRGB[((size_t)sy * w + sx) * 3 + c];
+                for (int c = 0; c < 3; c++)
+                    kOut[((size_t)oy * ow + ox) * 3 + c] = (uint8_t)((auiSum[c] + n / 2) / n);
+            }
+        }
+        kRGB.swap(kOut);
+        w = ow, h = oh;
+    }
+    if (pOutW)
+        *pOutW = (int)w;
+    if (pOutH)
+        *pOutH = (int)h;
     return WritePNG(pDestFile, w, h, kRGB.data()) ? D3D_OK : E_FAIL;
 }
 
@@ -2130,6 +2172,13 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
     {
         static std::atomic<int> s_iFails{0};
         int nFail = s_iFails.fetch_add(1, std::memory_order_relaxed);
+        {
+            // The compiler log's first error line ("ERROR: <name>:<line>: ..."), for vibctl events and the status line.
+            size_t uiAt = kLog.find("ERROR");
+            std::string kFirst = kLog.substr(uiAt == std::string::npos ? 0 : uiAt);
+            kFirst = kFirst.substr(0, kFirst.find('\n'));
+            devtools::Event(devtools::EV_SHADER, "failed %s: %s", pName ? pName : "?", kFirst.c_str());
+        }
         if (nFail < 20)
         {
             Log("Vulkan: shader compile failed (%s): %s", pName, kLog.c_str());
@@ -2154,6 +2203,9 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
         return false;
     }
     kOut.hash = HashBytes(glsl.data(), glsl.size());
+    static LARGE_INTEGER s_kQpcFreq = []() { LARGE_INTEGER k; QueryPerformanceFrequency(&k); return k; }();
+    devtools::Event(devtools::EV_SHADER, "compiled %s %.1f ms", pName ? pName : "?",
+                    (double)(Ticks() - tCompile) * 1000.0 / (double)s_kQpcFreq.QuadPart);
     return true;
 }
 

@@ -816,10 +816,22 @@ struct Limits
 };
 Limits GetConfiguredLimits();
 
-// Asks the device to write the next presented frame (the back buffer just before Present) to a PNG/BMP file.
-void RequestScreenshot(const char* pPath);
-// Backends: returns the pending screenshot path and clears the request, or 0.
-const char* TakeScreenshotRequest();
+// A screenshot's crop (back-buffer pixels, x1/y1 exclusive; x1 == 0: the whole image) and scale (a box filter down,
+// 1 = as is), applied before the PNG is written.
+struct ShotRegion
+{
+    int x0, y0, x1, y1;
+    float fScale;
+};
+// Asks the device to write the next presented frame (the back buffer just before Present, so without the debug
+// overlay) to a PNG/BMP file.
+void RequestScreenshot(const char* pPath, const ShotRegion* pRegion = 0);
+// Backends: returns the pending screenshot path and clears the request, or 0; *pRegion gets its crop and scale.
+const char* TakeScreenshotRequest(ShotRegion* pRegion = 0);
+// Backends: a requested screenshot was written (abOk) or failed, at this size.
+void ScreenshotWritten(bool abOk, int aiWidth, int aiHeight);
+// Counts the screenshots written or failed; the last one's result and size. For vibctl's shot.
+uint32_t ScreenshotsDone(bool* apOk, int* apWidth, int* apHeight);
 
 // Vsync in every window mode (D3D9 presented windowed immediately): 1 on, 0 off, -1 the device parameters.
 void SetVSync(int aiVSync);

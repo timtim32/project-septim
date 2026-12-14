@@ -1,0 +1,670 @@
+# vibctl: talks to a running development build over its control channel (src/DevTools, README "Live control").
+#
+#   vibctl start [--save NAME] [--mark NAME] [--set Section:Key=Value ...] [--label L]   a short run of its own
+#   vibctl state | get Section:Key | set Section:Key VALUE | console "CMD"
+#   vibctl cam X Y Z [HEADING PITCH] | cam off | mark NAME | focus REF [--angle front|side|top|45]
+#   vibctl wait in-world | frames N | seconds S | shaders-idle [--timeout S]
+#   vibctl events [--since S] [--type T] | shot [X0 Y0 X1 Y1] [--scale S] | ping | quit | stop | runs
+#   vibctl check FILE.chk ...
+#
+# Which game: --port N, or --attach user (the user's own game), else the current run (build/<platform>/runs/
+# current.json), else the only game listening. Output is compact; --json prints the raw reply.
+# Exit codes: 0 ok, 1 the command failed, 2 no game, 3 a timeout.
+#
+# Python 3, standard library only; run with python3 -I (the vibctl wrapper does).
+import argparse, datetime, fnmatch, glob, json, os, platform, shlex, shutil, signal, socket, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.join(HERE, '..', 'bench'))
+from bench import ini_set, parse_set  # noqa: E402
+
+EXIT_OK, EXIT_FAILED, EXIT_NO_GAME, EXIT_TIMEOUT = 0, 1, 2, 3
+RUN_LIMIT = 600            # seconds; the game quits itself (fHarnessMaxRunTime) and the watchdog kills it 30 s later
+LOCK_NAME = 'viblivion-run.lock'
+# Files the game writes in its working folder: never linked from the game folder, so a run writes its own.
+OUTPUT_PATTERNS = ('*.log', '*.csv', 'HarnessShot_*', '*.png', '*.bmp', 'VkShaderFail_*', 'VkTrace*', 'Shots',
+                   'vibctl.port', 'My Games', 'Local')
+
+
+class Failed(Exception):
+    def __init__(self, message, code=EXIT_FAILED):
+        super().__init__(message)
+        self.code = code
+
+
+# ---- paths ----------------------------------------------------------------------------------------------------------
+
+def build_dir(a):
+    if a.build:
+        return os.path.abspath(a.build)
+    name = {'Darwin': 'macos', 'Linux': 'linux', 'Windows': 'windows'}.get(platform.system(), 'macos')
+    return os.path.join(REPO, 'build', name)
+
+
+def exe_path(build):
+    for name in ('Oblivion', 'Oblivion.exe', 'Oblivion64', 'Oblivion64.exe'):
+        p = os.path.join(build, name)
+        if os.path.isfile(p):
+            return p
+    raise Failed(f'no game binary in {build}: build it first', EXIT_NO_GAME)
+
+
+def game_dir(a, build):
+    d = a.game_dir or os.environ.get('OBLIVION_DIR', '')
+    if not d:
+        cache = os.path.join(build, 'CMakeCache.txt')
+        if os.path.exists(cache):
+            for line in open(cache, encoding='latin-1'):
+                if line.startswith('VIBLIVION_GAME_DIR:'):
+                    d = line.split('=', 1)[1].strip()
+    if not d or not os.path.isdir(os.path.join(d, 'Data')):
+        raise Failed('pass --game-dir (or set OBLIVION_DIR) to the folder holding the game\'s Data')
+    return os.path.abspath(d)
+
+
+def user_base(build):
+    """The folder the game takes as its user folder without VIBLIVION_USER_DIR (FilesPosix.cpp SHGetFolderPathA)."""
+    if os.environ.get('VIBLIVION_USER_DIR'):
+        return os.environ['VIBLIVION_USER_DIR']
+    if platform.system() == 'Darwin':
+        legacy = os.path.expanduser('~/Library/Application Support/viblivion')
+    else:
+        legacy = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.local/share')), 'viblivion')
+    return legacy if os.path.isdir(legacy) else build
+
+
+def personal_dir(base):
+    return os.path.join(base, 'My Games', 'Oblivion')
+
+
+def runs_dir(build):
+    return os.path.join(build, 'runs')
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def read_port_file(path):
+    try:
+        d = json.load(open(path))
+        return d if pid_alive(int(d['pid'])) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def current_run(build):
+    p = os.path.join(runs_dir(build), 'current.json')
+    try:
+        return json.load(open(p))
+    except (OSError, ValueError):
+        return None
+
+
+def find_target(a):
+    """(port, description) of the game to talk to."""
+    if a.port:
+        return a.port, f'port {a.port}'
+    build = build_dir(a)
+    if a.attach == 'user':
+        d = read_port_file(os.path.join(personal_dir(user_base(build)), 'vibctl.port'))
+        if not d:
+            raise Failed('the user\'s game is not running (no live vibctl.port in its user folder)', EXIT_NO_GAME)
+        return d['port'], 'user game'
+    run = current_run(build)
+    if run:
+        d = read_port_file(os.path.join(personal_dir(run['run']), 'vibctl.port'))
+        if d:
+            return d['port'], 'run ' + os.path.basename(run['run'])
+    d = read_port_file(os.path.join(personal_dir(user_base(build)), 'vibctl.port'))
+    if d:
+        return d['port'], 'user game'
+    raise Failed('no game is running: `vibctl start` starts a run, `--attach user` talks to your own game', EXIT_NO_GAME)
+
+
+# ---- the channel ----------------------------------------------------------------------------------------------------
+
+def request(port, cmd, args=None, timeout=60.0):
+    """Sends one command and returns the reply object."""
+    try:
+        s = socket.create_connection(('127.0.0.1', port), timeout=5)
+    except OSError as e:
+        raise Failed(f'cannot connect to 127.0.0.1:{port}: {e}', EXIT_NO_GAME)
+    s.settimeout(timeout)
+    with s:
+        s.sendall((json.dumps({'id': '1', 'cmd': cmd, 'args': args or {}}) + '\n').encode())
+        buf = b''
+        try:
+            while b'\n' not in buf:
+                chunk = s.recv(65536)
+                if not chunk:
+                    raise Failed('the game closed the connection (did it quit?)', EXIT_NO_GAME)
+                buf += chunk
+        except socket.timeout:
+            raise Failed(f'{cmd}: no reply in {timeout:g} s', EXIT_TIMEOUT)
+    return json.loads(buf.split(b'\n', 1)[0])
+
+
+def call(port, cmd, args=None, timeout=60.0):
+    """The result of a command; raises Failed with the reply's error."""
+    r = request(port, cmd, args, timeout)
+    if not r.get('ok'):
+        raise Failed(f'{cmd}: {r.get("error", "failed")}', EXIT_TIMEOUT if r.get('code') == 'timeout' else EXIT_FAILED)
+    return r
+
+
+# ---- compact output -------------------------------------------------------------------------------------------------
+
+def f1(v):
+    return f'{v:.1f}' if isinstance(v, (int, float)) else str(v)
+
+
+def fmt_cam(c):
+    return (f'cam {c["x"]:.0f} {c["y"]:.0f} {c["z"]:.0f} {c["heading"]:.1f} {c["pitch"]:.1f} fov {c["fov"]:.0f}'
+            + (' free' if c.get('free') else ''))
+
+
+def fmt_state(r):
+    if not r.get('in_world'):
+        return f'not in the world ({"loading" if r.get("loading") else "menu" if r.get("menu") else "starting"})' \
+               f' | {r["fps"]:.1f} fps'
+    place = f'interior {r["cell"]}' if r['interior'] else f'{r["worldspace"]} {r["cell"]}'
+    p = r['player']
+    return (f'{place} | player {p["x"]:.0f} {p["y"]:.0f} {p["z"]:.0f} {p["heading"]:.1f} | {fmt_cam(r["camera"])} | '
+            f'{r["hour"]:.2f}h {r["weather"]} | {r["fps"]:.1f} fps {r["frame_ms"]:.2f} ms')
+
+
+def fmt_result(cmd, reply):
+    r = reply.get('result', {})
+    if cmd == 'state':
+        return fmt_state(r) + f' | frame {reply["frame"]}'
+    if cmd == 'get':
+        return f'{r["name"]} = {r["value"]} ({r["applies"]})'
+    if cmd == 'set':
+        tail = '' if r['applies'] == 'live' else f' (needs {"Apply" if r["applies"] == "apply" else "restart"})'
+        return f'{r["name"]} {r["old"]} -> {r["value"]}{tail}'
+    if cmd == 'console':
+        return '\n'.join(r['lines']) if r['lines'] else '(no output)'
+    if cmd == 'cam':
+        return fmt_cam(r['camera']) if 'camera' in r else 'camera back to the player'
+    if cmd == 'mark':
+        where = fmt_cam(r['camera']) if 'camera' in r else \
+            f'player {r["x"]:.0f} {r["y"]:.0f} {r["z"]:.0f} {r["heading"]:.1f}'
+        return f'mark {r["name"]}: {r["kind"]} {r["place"]} {r["hour"]:.2f}h | {where}'
+    if cmd == 'focus':
+        b = r['base']
+        name = b['name'] or b['editor_id']
+        return (f'focus {r["ref"]} {name} ({b["id"]}) {r["angle"]} | model {r["model"] or "-"} | '
+                f'radius {r["bound"]["radius"]:.0f} | {fmt_cam(r["camera"])}')
+    if cmd == 'wait':
+        return f'{r["what"]} after {r["frames"]} frames, {r["seconds"]:.2f} s (frame {reply["frame"]})'
+    if cmd == 'events':
+        lines = [f'{e["t"]:8.2f} {e["frame"]:7d} {e["type"]:<10} {e["text"]}' for e in r['events']]
+        if r.get('dropped'):
+            lines.append(f'({r["dropped"]} older events were overwritten)')
+        if r.get('skipped'):
+            lines.append(f'({r["skipped"]} more; --max or --since)')
+        return '\n'.join(lines) if lines else '(no events)'
+    if cmd == 'shot':
+        return f'{r["path"]} {r["width"]}x{r["height"]}'
+    if cmd == 'overlay':
+        return f'overlay {"on" if r["visible"] else "off"}'
+    if cmd == 'ping':
+        return f'ok, frame {reply["frame"]}, {"in the world" if r["in_world"] else "not in the world"}'
+    if cmd == 'reload-shaders':
+        return (f'reloaded {r["files"]} files, {r["modules"]} modules, {r["pipelines"]} pipelines dropped, '
+                f'{r["ms"]:.0f} ms' + ''.join(f'\nfailed {e}' for e in r.get('errors', [])))
+    return json.dumps(r)
+
+
+# ---- commands as words ----------------------------------------------------------------------------------------------
+
+def parse_command(words):
+    """(cmd, args, timeout) from the words after vibctl, for the channel."""
+    if not words:
+        raise Failed('no command')
+    cmd, rest = words[0], words[1:]
+    p = argparse.ArgumentParser(prog='vibctl ' + cmd, add_help=False)
+    timeout = 60.0
+    if cmd in ('state', 'ping', 'quit'):
+        return cmd, {}, timeout
+    if cmd == 'get':
+        if len(rest) != 1:
+            raise Failed('vibctl get Section:Key')
+        return cmd, {'name': rest[0]}, timeout
+    if cmd == 'set':
+        if len(rest) != 2:
+            raise Failed('vibctl set Section:Key VALUE')
+        return cmd, {'name': rest[0], 'value': rest[1]}, timeout
+    if cmd == 'console':
+        if not rest:
+            raise Failed('vibctl console "COMMAND"')
+        return cmd, {'command': ' '.join(rest)}, timeout
+    if cmd == 'cam':
+        if rest == ['off']:
+            return cmd, {'off': 1}, timeout
+        if len(rest) not in (3, 5):
+            raise Failed('vibctl cam X Y Z [HEADING PITCH] | cam off')
+        args = dict(zip(('x', 'y', 'z', 'heading', 'pitch'), (float(v) for v in rest)))
+        return cmd, args, timeout
+    if cmd == 'mark':
+        if len(rest) != 1:
+            raise Failed('vibctl mark NAME')
+        return cmd, {'name': rest[0]}, 90.0
+    if cmd == 'focus':
+        p.add_argument('ref')
+        p.add_argument('--angle', default='45', choices=['front', 'side', 'top', '45'])
+        o = parse_args(p, rest)
+        return cmd, {'ref': o.ref, 'angle': o.angle}, timeout
+    if cmd == 'wait':
+        p.add_argument('what', choices=['in-world', 'frames', 'seconds', 'shaders-idle'])
+        p.add_argument('n', nargs='?', type=float)
+        p.add_argument('--timeout', type=float, default=60.0)
+        o = parse_args(p, rest)
+        args = {'what': o.what, 'timeout': o.timeout}
+        if o.what in ('frames', 'seconds'):
+            if o.n is None:
+                raise Failed(f'vibctl wait {o.what} N')
+            args[o.what] = o.n
+            if o.what == 'seconds':
+                args['timeout'] = max(o.timeout, o.n + 5)
+        return cmd, args, args['timeout'] + 15
+    if cmd == 'events':
+        p.add_argument('--since', type=float)
+        p.add_argument('--type')
+        p.add_argument('--after', type=int)
+        p.add_argument('--max', type=int)
+        o = parse_args(p, rest)
+        return cmd, {k: v for k, v in vars(o).items() if v is not None}, timeout
+    if cmd == 'shot':
+        p.add_argument('box', nargs='*', type=int)
+        p.add_argument('--scale', type=float)
+        p.add_argument('--out')
+        o = parse_args(p, rest)
+        args = {}
+        if o.box:
+            if len(o.box) != 4:
+                raise Failed('vibctl shot [X0 Y0 X1 Y1] [--scale S]')
+            args.update(zip(('x0', 'y0', 'x1', 'y1'), o.box))
+        if o.scale is not None:
+            args['scale'] = o.scale
+        if o.out:
+            args['path'] = os.path.abspath(o.out)
+        return cmd, args, 30.0
+    if cmd == 'reload-shaders':
+        return cmd, {}, 120.0
+    if cmd == 'overlay':
+        if rest not in (['on'], ['off']):
+            raise Failed('vibctl overlay on|off')
+        return cmd, {'state': rest[0]}, timeout
+    # Unknown here: the game answers with its list.
+    return cmd, {}, timeout
+
+
+def parse_args(p, words):
+    try:
+        return p.parse_args(words)
+    except SystemExit:
+        raise Failed(p.format_usage().strip())
+
+
+# ---- runs -----------------------------------------------------------------------------------------------------------
+
+def newest_save(saves):
+    files = [f for f in glob.glob(os.path.join(saves, '*.ess'))
+             if not os.path.basename(f).lower().startswith(('quicksave', 'autosave'))]
+    if not files:
+        raise Failed(f'no saves in {saves}')
+    return max(files, key=os.path.getmtime)
+
+
+def find_save(saves, name):
+    if not name:
+        return newest_save(saves)
+    hits = sorted(glob.glob(os.path.join(saves, glob.escape(name) + '*.ess')))
+    exact = [h for h in hits if os.path.basename(h)[len(name):][:1] in (' ', '.', '-')] or hits
+    if not exact:
+        raise Failed(f'no save starting with "{name}" in {saves}')
+    return exact[0]
+
+
+def make_run(a, build, exe, gdir):
+    label = ''.join(c if c.isalnum() or c in '-_' else '_' for c in (a.label or 'run'))
+    run = os.path.join(runs_dir(build), datetime.datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + label)
+    os.makedirs(run)
+    # The game folder's entries as links (Data, Oblivion_default.ini, the shader cache, the marks file), never the
+    # files the game writes in its working folder.
+    for name in os.listdir(gdir):
+        if any(fnmatch.fnmatch(name, pat) for pat in OUTPUT_PATTERNS):
+            continue
+        os.symlink(os.path.join(gdir, name), os.path.join(run, name))
+    user = user_base(build)
+    src_personal = personal_dir(user)
+    dst_personal = personal_dir(run)
+    os.makedirs(os.path.join(dst_personal, 'Saves'))
+    for f in os.listdir(src_personal):   # BlendSettings.ini, RendererInfo.txt, ...: copies, not links
+        p = os.path.join(src_personal, f)
+        if os.path.isfile(p) and f not in ('Oblivion.ini', 'vibctl.port') and not f.endswith('.bak'):
+            shutil.copy2(p, os.path.join(dst_personal, f))
+    if os.path.isdir(os.path.join(user, 'Local')):
+        os.symlink(os.path.join(user, 'Local'), os.path.join(run, 'Local'))   # Plugins.txt, read only
+    save = find_save(os.path.join(src_personal, 'Saves'), a.save)
+    for ext in ('.ess', '.obse'):
+        p = os.path.splitext(save)[0] + ext
+        if os.path.exists(p):
+            shutil.copy2(p, os.path.join(dst_personal, 'Saves'))
+    text = open(os.path.join(src_personal, 'Oblivion.ini'), 'rb').read().decode('latin-1')
+    # Harness keys other tools may have left, then the run defaults, the fast load, the harness, then --set.
+    keys = [('General', 'sHarnessConsole', ''), ('General', 'sHarnessTour', ''), ('General', 'fHarnessTurnRate', '0'),
+            ('General', 'fHarnessMoveSpeed', '0'), ('General', 'iHarnessCellTest', '0'),
+            ('General', 'fHarnessGameHour', '-1'), ('General', 'fHarnessQuitAfter', '0'),
+            ('General', 'sHarnessShots', ''),
+            ('Audio', 'bSoundEnabled', '0'), ('Audio', 'bMusicEnabled', '0'), ('Display', 'iMaxFPS', '60'),
+            ('General', 'bHarnessAlwaysActive', '1'), ('General', 'fHarnessMaxRunTime', str(RUN_LIMIT)),
+            ('General', 'SIntroSequence', ''), ('General', 'bDisplayMissingContentDialogue', '0'),
+            ('General', 'fHarnessLoadDelay', '0'),
+            ('General', 'sHarnessLoadSave', os.path.splitext(os.path.basename(save))[0]),
+            ('General', 'bHarnessGodMode', '1'), ('General', 'bHarnessConsoleLog', '1')]
+    for sec, k, v in keys:
+        text = ini_set(text, sec, k, v)
+    for s in a.set:
+        text = ini_set(text, *parse_set(s))
+    open(os.path.join(dst_personal, 'Oblivion.ini'), 'wb').write(text.encode('latin-1'))
+    json.dump({'exe': exe, 'game_dir': gdir, 'save': os.path.basename(save), 'sets': a.set,
+               'started': time.time(), 'limit': RUN_LIMIT}, open(os.path.join(run, 'run.json'), 'w'), indent=1)
+    return run, os.path.basename(save)
+
+
+def watchdog(run):
+    """The detached helper: takes the run lock, starts the game in the run folder, kills it 30 s past the limit."""
+    info = json.load(open(os.path.join(run, 'run.json')))
+    status = os.path.join(run, 'watchdog.json')
+
+    def say(**k):
+        json.dump(k, open(status, 'w'))
+
+    lock_path = os.path.join(info['game_dir'], LOCK_NAME)
+    lock = open(lock_path, 'a+')
+    try:
+        holder = open(lock_path).read().strip()
+    except OSError:
+        holder = ''
+    say(state='waiting for the run lock', holder=holder)
+    take_lock(lock)
+    lock.seek(0)
+    lock.truncate()
+    lock.write(json.dumps({'pid': os.getpid(), 'run': run, 'started': time.time()}))
+    lock.flush()
+    env = dict(os.environ, VIBLIVION_USER_DIR=run)
+    with open(os.path.join(run, 'game.log'), 'w') as log:
+        proc = subprocess.Popen([info['exe']], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL)
+        say(state='running', pid=proc.pid)
+        killed = False
+        try:
+            proc.wait(timeout=info['limit'] + 30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            killed = True
+    say(state='exited', pid=proc.pid, code=proc.returncode, killed=killed)
+    release_lock(lock)
+
+
+def take_lock(f):
+    if os.name == 'nt':
+        import msvcrt
+        while True:
+            try:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                return
+            except OSError:
+                time.sleep(1)
+    import fcntl
+    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def release_lock(f):
+    if os.name == 'nt':
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    f.close()
+
+
+def cmd_start(a):
+    build = build_dir(a)
+    exe = exe_path(build)
+    gdir = game_dir(a, build)
+    run, save = make_run(a, build, exe, gdir)
+    kw = dict(start_new_session=True) if os.name != 'nt' else dict(creationflags=0x00000008 | 0x00000200)
+    subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), '_watchdog', run], stdin=subprocess.DEVNULL,
+                     stdout=open(os.path.join(run, 'watchdog.log'), 'w'), stderr=subprocess.STDOUT, **kw)
+    json.dump({'run': run, 'started': time.time()}, open(os.path.join(runs_dir(build), 'current.json'), 'w'))
+    print(f'run {run}\nsave {save}')
+    t0 = time.time()
+    port_file = os.path.join(personal_dir(run), 'vibctl.port')
+    status = os.path.join(run, 'watchdog.json')
+    shown = ''
+    while True:
+        d = read_port_file(port_file)
+        if d:
+            break
+        try:
+            st = json.load(open(status))
+        except (OSError, ValueError):
+            st = {}
+        if st.get('state') == 'exited':
+            raise Failed(f'the game exited (code {st.get("code")}) before listening; see {run}/game.log')
+        if st.get('state', '') != shown and st.get('state') == 'waiting for the run lock' and st.get('holder'):
+            print(f'waiting for the run lock: {st["holder"]}')
+        shown = st.get('state', '')
+        if shown == 'running' and time.time() - t0 > 120:
+            raise Failed('the game did not open its channel in 120 s', EXIT_TIMEOUT)
+        time.sleep(0.25)
+    port = d['port']
+    print(f'port {port} (pid {d["pid"]}), {time.time() - t0:.1f} s')
+    if a.no_wait:
+        return
+    r = call(port, 'wait', {'what': 'in-world', 'timeout': 180}, timeout=200)
+    print(f'in the world after {time.time() - t0:.1f} s')
+    if a.mark:
+        r = call(port, 'mark', {'name': a.mark}, timeout=90)
+        print(fmt_result('mark', r))
+    ev = call(port, 'events', {'type': 'load'})['result']['events']
+    print('load: ' + '; '.join(e['text'] for e in ev))
+
+
+def cmd_stop(a):
+    build = build_dir(a)
+    run = current_run(build)
+    try:
+        port, _ = find_target(a)
+        request(port, 'quit', timeout=10)
+    except Failed:
+        pass
+    if not run:
+        return
+    status = os.path.join(run['run'], 'watchdog.json')
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        try:
+            if json.load(open(status)).get('state') == 'exited':
+                print(f'stopped after {time.time() - t0:.1f} s')
+                return
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.25)
+    try:
+        pid = json.load(open(status)).get('pid')
+        if pid and pid_alive(pid):
+            os.kill(pid, signal.SIGKILL)
+            print('killed after 30 s')
+    except (OSError, ValueError):
+        pass
+
+
+def cmd_runs(a):
+    build = build_dir(a)
+    cur = current_run(build)
+    for d in sorted(glob.glob(os.path.join(runs_dir(build), '*-*')))[-15:]:
+        try:
+            st = json.load(open(os.path.join(d, 'watchdog.json')))
+        except (OSError, ValueError):
+            st = {}
+        mark = '*' if cur and cur['run'] == d else ' '
+        print(f'{mark} {os.path.basename(d)}  {st.get("state", "?")}' +
+              (f' code {st["code"]}' if 'code' in st else ''))
+
+
+# ---- check files ----------------------------------------------------------------------------------------------------
+
+def get_path(obj, path):
+    for part in path.split('.'):
+        if isinstance(obj, list):
+            obj = obj[int(part)]
+        elif isinstance(obj, dict) and part in obj:
+            obj = obj[part]
+        else:
+            raise KeyError(path)
+    return obj
+
+
+def compare(actual, op, expected):
+    def num(v):
+        return float(v)
+    if op == 'contains':
+        return expected in (actual if isinstance(actual, str) else json.dumps(actual))
+    if op == '~=':
+        value, tol = expected.split('±') if '±' in expected else expected.split('+-')
+        return abs(num(actual) - num(value)) <= num(tol)
+    if op in ('==', '!='):
+        try:
+            same = num(actual) == num(expected)
+        except (TypeError, ValueError):
+            same = str(actual).lower() == expected.lower() if isinstance(actual, bool) else str(actual) == expected
+        return same if op == '==' else not same
+    a, e = num(actual), num(expected)
+    return {'<': a < e, '<=': a <= e, '>': a > e, '>=': a >= e}[op]
+
+
+def run_check(a, path):
+    print(f'== {path}')
+    fails = 0
+    last_cmd, last = None, None
+    port = None
+    for n, raw in enumerate(open(path, encoding='utf-8'), 1):
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        words = shlex.split(line)
+        if words[0] == 'start':
+            sub = argparse.Namespace(**vars(a))
+            o = start_parser().parse_args(words[1:])
+            for k, v in vars(o).items():
+                setattr(sub, k, v)
+            cmd_start(sub)
+            port = None
+            continue
+        if words[0] == 'expect':
+            if len(words) < 4:
+                raise Failed(f'{path}:{n}: expect PATH OP VALUE')
+            p, op, expected = words[1], words[2], ' '.join(words[3:])
+            if last is None:
+                raise Failed(f'{path}:{n}: expect before any command')
+            key = p.split('.', 1)[1] if p.split('.', 1)[0] == last_cmd and '.' in p else p
+            try:
+                actual = get_path(last.get('result', {}), key)
+                ok = compare(actual, op, expected)
+            except (KeyError, IndexError, ValueError) as e:
+                actual, ok = f'<{e.__class__.__name__}: {e}>', False
+            if ok:
+                print(f'PASS {p} {op} {expected}')
+            else:
+                fails += 1
+                print(f'FAIL {p}: {json.dumps(actual)} ({op} {expected})')
+            continue
+        if port is None:
+            port, _ = find_target(a)
+        cmd, args, timeout = parse_command(words)
+        r = request(port, cmd, args, timeout)
+        last_cmd, last = cmd, r
+        if not r.get('ok'):
+            print(f'FAIL {path}:{n}: {line}: {r.get("error")}')
+            return fails + 1
+        print(f'ok   {line}')
+    print(f'{"PASS" if not fails else "FAIL"} {path}' + (f' ({fails} failed)' if fails else ''))
+    return fails
+
+
+# ---- main -----------------------------------------------------------------------------------------------------------
+
+def start_parser():
+    p = argparse.ArgumentParser(prog='vibctl start', add_help=False)
+    p.add_argument('--save', default='')
+    p.add_argument('--mark', default='')
+    p.add_argument('--set', action='append', default=[])
+    p.add_argument('--label', default='')
+    p.add_argument('--no-wait', action='store_true')
+    return p
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog='vibctl', description=__doc__ and __doc__.split('\n')[0])
+    p.add_argument('--json', action='store_true', help='print the raw reply')
+    p.add_argument('--port', type=int, help='talk to the game on this port')
+    p.add_argument('--attach', choices=['user', 'run'], help='user: the user\'s own game')
+    p.add_argument('--build', help='the build folder (default build/<platform> of this checkout)')
+    p.add_argument('--game-dir', help='the folder holding the game\'s Data (default: CMake\'s VIBLIVION_GAME_DIR)')
+    p.add_argument('words', nargs=argparse.REMAINDER)
+    a = p.parse_args(argv)
+    if not a.words:
+        p.print_help()
+        return EXIT_FAILED
+    try:
+        if a.words[0] == '_watchdog':
+            watchdog(a.words[1])
+            return EXIT_OK
+        if a.words[0] == 'start':
+            o = start_parser().parse_args(a.words[1:])
+            for k, v in vars(o).items():
+                setattr(a, k, v)
+            cmd_start(a)
+            return EXIT_OK
+        if a.words[0] == 'stop':
+            cmd_stop(a)
+            return EXIT_OK
+        if a.words[0] == 'runs':
+            cmd_runs(a)
+            return EXIT_OK
+        if a.words[0] == 'check':
+            fails = sum(run_check(a, f) for f in a.words[1:])
+            return EXIT_OK if not fails else EXIT_FAILED
+        cmd, args, timeout = parse_command(a.words)
+        port, _ = find_target(a)
+        r = request(port, cmd, args, timeout)
+        if a.json:
+            print(json.dumps(r))
+        elif r.get('ok'):
+            print(fmt_result(cmd, r))
+        else:
+            print(f'{cmd}: {r.get("error")}', file=sys.stderr)
+        if r.get('ok'):
+            return EXIT_OK
+        return EXIT_TIMEOUT if r.get('code') == 'timeout' else EXIT_FAILED
+    except Failed as e:
+        print(f'vibctl: {e}', file=sys.stderr)
+        return e.code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

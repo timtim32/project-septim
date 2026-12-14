@@ -307,6 +307,44 @@ On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 - [Switch] iRenderScale=100: percent of that resolution
 - [Switch] iHandheldGpuMHz=460: handheld GPU clock
 
+## Live control (development builds)
+
+A development build (CMake option VIBLIVION_DEV_TOOLS, on by default) listens on 127.0.0.1, never on the network, on
+a port the OS picks, and writes `{"pid","port","started"}` to vibctl.port in its user folder. There is no setting to
+turn it on: every development game can be reached, release builds have none of it. Requests and replies are one JSON
+object per line (`{"id","cmd","args"}`, `{"id","ok","frame","result"|"error","code"}`); commands run on the main
+thread at the frame's safe point, after the F10 overlay's buttons, and the reply carries that frame's number.
+
+toolchain/tools/vibctl/vibctl is the client (Python 3, standard library). Without options it talks to the current
+run (below); `--attach user` talks to your own game, `--port N` to any. It prints one compact line per reply,
+`--json` the reply itself. Exit codes: 0 ok, 1 the command failed, 2 no game, 3 a time-out.
+
+    vibctl start --save "Save 9" [--mark NAME] [--set Display:iMaxFPS=30] [--label NAME]
+    vibctl state                        # place, player, camera (position, heading, pitch, fov, free), hour, weather, fps
+    vibctl get Display:iSSAOStrength    # value and how it applies: live, apply (Video menu) or restart
+    vibctl set Display:iSSAOStrength 0
+    vibctl console "player.GetPos z"    # as the console, harness commands too (FlyCam, RunScriptFile ...); returns its lines
+    vibctl cam 47448 82900 400 90 10    # free camera at x y z heading pitch (degrees, pitch positive looks down); cam off
+    vibctl mark Hair-shadow             # a spot from Viblivion-marks.txt (F10 Cheats > Teleport > Mark spot), its hour too
+    vibctl focus 14 --angle 45          # a reference (form ID in hex) fills the view: front, side, top or 45
+    vibctl wait in-world | frames 30 | seconds 2 | shaders-idle [--timeout 60]
+    vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
+    vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
+    vibctl overlay on|off               # the F10 panel
+    vibctl quit | stop | runs | ping
+
+`vibctl start` makes a run of its own in build/<platform>/runs/<time>-<label>/: links to the game folder's entries,
+a copy of your Oblivion.ini with the run keys and a copy of the one save. The game runs there with that folder as
+working and user folder, so its logs, ini and saves stay in the run and your own are never written. Runs mute the
+sound, cap at 60 fps, skip the intro, load the save as soon as the menu is ready (fHarnessLoadDelay=0) and quit after
+600 s (fHarnessMaxRunTime); a watchdog kills a hung game 30 s later. The watchdog holds viblivion-run.lock in the game
+folder, so runs wait for each other. `vibctl stop` quits the current run.
+
+Events (`vibctl events`) are recorded in a ring of 4096: load phases (main menu, load started, in world, shaders
+idle), setting changes, shader compiles and failures, pipelines created, cells attached, renderer warnings, and with
+VK_RHI_VALIDATION Vulkan validation messages. While commands come in, a status line at the bottom left names the
+last one for whoever watches the game; it hides a minute after the last command and is never in a shot.
+
 ## Render benchmarks (macOS)
 
 `toolchain/tools/bench/` measures rendering changes in fixed scenes (method in

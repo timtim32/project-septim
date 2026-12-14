@@ -7,6 +7,7 @@
 #ifndef DEVTOOLS_DEVTOOLS_H
 #define DEVTOOLS_DEVTOOLS_H
 
+#include <stdarg.h>
 #include <stdint.h>
 
 namespace devtools
@@ -55,6 +56,25 @@ struct EventRecord
     int iType;
     char acText[240];
 };
+
+#ifdef VIBLIVION_DEV_TOOLS
+// The control channel. Start (once, with the user folder that gets vibctl.port) begins listening on 127.0.0.1;
+// Tick runs on the main thread at the frame's safe point (after the overlay's button actions): it stamps the frame
+// and runs the commands that arrived. See README "Live control".
+void Start(const char* apUserDir);
+void Tick();
+// Interface::PrintLine's text, so `vibctl console` can return what a command printed.
+void ConsoleLine(const char* apFormat, va_list aArgs);
+// The status line's text, or null when it is hidden (60 s after the last command; shader errors show for 10 s).
+const char* StatusText();
+// The frame of the newest event of a type (0: none yet), for `wait shaders-idle`.
+uint64_t LastEventFrame(EventType aeType);
+#else
+inline void Start(const char*) {}
+inline void Tick() {}
+inline void ConsoleLine(const char*, va_list) {}
+inline const char* StatusText() { return nullptr; }
+#endif
 
 #ifdef VIBLIVION_DEV_TOOLS
 // Copies the events with sequence number > auiAfter, oldest first, into apOut (at most aiMax); returns the count.
