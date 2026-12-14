@@ -117,6 +117,10 @@ every platform, the same image with the setting at 0, and a cost that stays near
 - **Projected actor shadows off:** while the feature is on (quality > 0, the device supports it, and the SLS and land
   replacements are on), the actor shadow count is forced to 0 in `DrawWorld_UpdateOffscreenBuffers`, indoors and
   outdoors. This is the same switch the sun shadows use outdoors. Quality 0 gives back the original behaviour.
+- **Flickering lights stay put (user, 2026-12-14):** the engine's flicker (TESLight, LF_FLICKER / LF_FLICKER_SLOW)
+  moves the light every frame by up to `fFlickerMovement` (8) units as well as dimming it. With shadows that made
+  every shadow dance and redrew the light's six faces each frame. While the feature is on the movement is zero; the
+  brightness flicker stays. Off, the original movement.
 - **All original shadows off (user, 2026-12-14):** while the feature is on, the trees' canopy mask (pass 0x20) is off
   too, indoors and outdoors, day and night, so no original shadow mixes with the atlas (also for testing). The canopy
   switch now runs outside the engine's shadow block, because the canopy mask has its own setting and stays on with

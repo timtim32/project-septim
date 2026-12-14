@@ -5094,7 +5094,8 @@ float PshBrightness(ShadowSceneLight* apLight, NiLight* apNi)
 }  // namespace
 
 // The receivers' half: true while the feature is on (quality, a device with the atlas, both receiver classes on).
-static bool PointShadowsEnabled()
+// Also TESLight's flicker (the flame stays put while the shadows are on).
+bool PointShadowsEnabled()
 {
     return iPointShadowQuality.uValue.i > 0 && rhi::g_pActiveDevice && rhi::g_pActiveDevice->PointShadowAtlasFormat() &&
            bReplaceSLS.uValue.b && bReplaceLand.uValue.b;
