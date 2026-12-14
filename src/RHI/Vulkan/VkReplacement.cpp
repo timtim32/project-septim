@@ -41,6 +41,8 @@ enum : uint8_t
     kHookSky = 2,     // SKY_AMBIENT: the flat ambient takes the sky ambient
     kHookPoint = 4,   // POINT_SHADOWS: each point light's terms take its slot's row
     kHookWater = 8,   // WATER_STYLES: the water style block
+    kHookNoTag = 16,  // the pass adds to (or blends over) an earlier one: no sun record or sky mark (the receiver tag
+                      // stays the earlier pass's)
 };
 
 struct ReplacementEntry
@@ -609,6 +611,27 @@ vec3 sls_fog(vec3 p, vec3 q) {
     return Toggles.y > 0.0 ? fogged : lit;
 }
 
+// PARALLAX (PAR2000-2011, PAR2026-2029): the base and normal maps are read at the coordinates shifted by the height in
+// the base map's alpha along the view vector t6; the glow map stays at t0.
+#ifdef PARALLAX
+vec2 sls_uv() {
+    float height = texture(s0, t0.xy).w;
+    vec2 offset = vec2(min(inversesqrt(abs(dot(t6.xyz, t6.xyz))), 3.402823466e+38)) * t6.xy;
+    return offset * vec2(height * 0.04 + -0.02) + t0.xy;
+}
+// The base map's alpha is the height there, so the output alpha is the material's alone.
+float sls_alpha(vec4 base) {
+    return AmbientColor.a;
+}
+#else
+vec2 sls_uv() {
+    return t0.xy;
+}
+float sls_alpha(vec4 base) {
+    return base.a * AmbientColor.a;
+}
+#endif
+
 #ifdef HAIR
 vec3 sls_hair_albedo(vec3 base) {
     vec4 layer = texture(s4, t0.xy);
@@ -638,13 +661,14 @@ float sls_hair_spec(vec3 n, vec3 h, float gloss) {
 // SPECULAR LIGHTS=2 (SLS2021, SLS2022 with SI): t3 and t4 the sun's and the point light's half vectors, t5 the
 // attenuation map coordinates.
 vec4 repl_main() {
+    vec2 uv = sls_uv();
 #ifdef SUN_SHADOWS
     ssh_sun_prepare();
 #endif
 #ifdef POINT_SHADOWS
     psh_prepare();
 #endif
-    vec4 nmap = texture(s1, t0.xy);
+    vec4 nmap = texture(s1, uv);
     vec3 hp = sls_normalize(t4.xyz);
     vec3 nb = nmap.xyz + vec3(-0.5);
     nb = nb + nb;
@@ -656,7 +680,7 @@ vec4 repl_main() {
     float sP = (-ndlP + 0.2 >= 0.0) ? edgeP : specP;
     vec3 specPoint = vec3(sP) * PointColor.xyz;
     float atten = clamp(-texture(s5, t5.zw).x + (-texture(s5, t5.xy).x + 1.0), 0.0, 1.0);
-    vec4 base = texture(s0, t0.xy);
+    vec4 base = texture(s0, uv);
     vec3 hs = sls_normalize(t3.xyz);
     float specS = nmap.w * d3d_pow(clamp(dot(n, hs), 0.0, 1.0), Toggles.z);
     float ndlS = dot(n, t1.xyz);
@@ -701,12 +725,13 @@ vec4 repl_main() {
     ssh_record(sun, light, sunVis, false);
 #endif
 #ifdef SKY_AMBIENT
-    sky_mark(base.w * AmbientColor.w, false);
+    sky_mark(sls_alpha(base), false);
 #endif
-    return vec4(color, base.w * AmbientColor.w);
+    return vec4(color, sls_alpha(base));
 }
 #else
 vec4 repl_main() {
+    vec2 uv = sls_uv();
 #ifdef SUN_SHADOWS
     ssh_sun_prepare();
 #endif
@@ -719,8 +744,8 @@ vec4 repl_main() {
 #endif
     float noise = texture(s6, t0.xy * 20.0).x;
 #endif
-    vec4 nmap = texture(s1, t0.xy);
-    vec4 base = texture(s0, t0.xy);
+    vec4 nmap = texture(s1, uv);
+    vec4 base = texture(s0, uv);
     vec3 n = sls_normalize(nmap.xyz * 2.0 - 1.0);
 #ifdef SPECULAR
     float ndl = dot(n, t1.xyz);
@@ -808,14 +833,208 @@ vec4 repl_main() {
 #endif
 #ifdef SKY_AMBIENT
 #if defined(FADE_NOISE) && !defined(SHADOW_MAP)
-    sky_mark(base.a * AmbientColor.a, d3d_killed);
+    sky_mark(sls_alpha(base), d3d_killed);
 #else
-    sky_mark(base.a * AmbientColor.a, false);
+    sky_mark(sls_alpha(base), false);
 #endif
 #endif
-    return vec4(color, base.a * AmbientColor.a);
+    return vec4(color, sls_alpha(base));
 }
 #endif
+)glsl";
+
+// Specular.p, the additive highlight passes (SLS2037-2042 2x_SPECULARDIR/PT, PAR2023-2025): one light's highlight
+// added over the lit object. Macros: POINT (the light is a point light in slot 0, attenuated by s3 at t5), HAIR (the
+// strand highlight), PROJ_SHADOW (the canopy map: s4 at t6.xy, mask s5 at t6.zw), PARALLAX (the coordinates shifted by
+// the height in s1's alpha along t7). Inputs: t0.xy normal map coordinates (s0, a = gloss), t1 the light's direction,
+// t3 the half vector; c2 the light's colour, c7.z the specular power. Output: the highlight saturated, alpha its sum.
+// The light's visibility scales the highlight before the canopy and the attenuation (design D3).
+const char kSpecularPS[] = R"glsl(
+vec3 spc_normalize(vec3 v) {
+    return v * vec3(min(inversesqrt(dot(v, v)), FLT_MAX));
+}
+
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    ssh_sun_prepare();
+#endif
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
+#ifdef PARALLAX
+    float height = texture(s1, t0.xy).w;
+    vec2 offset = vec2(min(inversesqrt(abs(dot(t7.xyz, t7.xyz))), FLT_MAX)) * t7.xy;
+    vec2 uv = offset * vec2(height * 0.04 + -0.02) + t0.xy;
+#else
+    vec2 uv = t0.xy;
+#endif
+    vec4 nmap = texture(s0, uv);
+    vec3 nb = nmap.xyz + vec3(-0.5);
+    nb = nb + nb;
+    vec3 n = spc_normalize(nb);
+#ifdef HAIR
+    vec2 a = n.xy * 0.5;
+    float aw = n.z * 0.5 + 1.0;
+    vec3 b = n * 0.5 + vec3(-0.0, -0.0, 1.0);
+    float d = a.x * b.x;
+    d = a.y * b.y + d;
+    d = aw * b.z + d;
+    vec3 t = b * vec3(min(inversesqrt(abs(d)), FLT_MAX));
+    float th = dot(t, spc_normalize(t3.xyz));
+    vec3 l = spc_normalize(t1.xyz);
+    float gloss = nmap.w * 0.7;
+    float x = clamp(abs(-th + dot(t, l)), 0.0, 1.0);
+    float spec = gloss * d3d_pow(-x + 1.0, 30.0);
+#else
+    float spec = nmap.w * d3d_pow(clamp(dot(n, spc_normalize(t3.xyz)), 0.0, 1.0), psc.c[7].z);
+    vec3 l = spc_normalize(t1.xyz);
+#endif
+    float ndl = dot(n, l);
+    float edge = spec * max(ndl + 0.5, -0.0);
+    float sel = (-ndl + 0.2 >= 0.0) ? edge : spec;
+    vec3 term = vec3(sel) * psc.c[2].xyz;
+#if defined(POINT) && defined(POINT_SHADOWS)
+    term *= psh_visibility_for(term, 0);
+#elif !defined(POINT) && defined(SUN_SHADOWS)
+    term *= ssh_sun_visibility_for(term);
+#endif
+#ifdef PROJ_SHADOW
+    vec3 shadow = vec3(texture(s5, t6.zw).x) * (texture(s4, t6.xy).xyz + vec3(-1.0)) + vec3(1.0);
+    term = term * shadow;
+#endif
+#ifdef POINT
+    float atten = clamp(-texture(s3, t5.zw).x + (-texture(s3, t5.xy).x + 1.0), 0.0, 1.0);
+    term = term * vec3(atten);
+#endif
+    vec4 color = vec4(clamp(term, 0.0, 1.0), dot(term, vec3(1.0)));
+#if defined(SUN_SHADOWS) && !defined(POINT)
+    color.rgb *= ssh_tint;
+#endif
+#if defined(POINT_SHADOWS) && defined(POINT)
+    color.rgb *= psh_tint;
+#endif
+    return color;
+}
+)glsl";
+
+// EnvMap.p EYE, the eyes' reflection pass (SLS2045; additive): the cube map (s1) along the reflection of the view (t2)
+// about the normal (t1.xyz), times the base map's alpha (s0), the material alpha, the vertex colour (Toggles.x) and the
+// sun's colour (c2), times t1.w and 3. The sun's visibility scales it after the sun's colour.
+const char kEnvMapEyePS[] = R"glsl(
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    ssh_sun_prepare();
+#endif
+    vec3 nb = t1.xyz + vec3(-0.5);
+    nb = nb + nb;
+    vec3 e = t2.xyz * vec3(min(inversesqrt(dot(t2.xyz, t2.xyz)), FLT_MAX));
+    float ne = dot(nb, e);
+    float nn = dot(nb, nb);
+    float ne2 = ne + ne;
+    vec3 r = vec3(ne2) * nb + -(e * vec3(nn));
+    vec3 env = texture(s1, r).xyz * vec3(texture(s0, t0.xy).w);
+    env = env * psc.c[1].www;
+    env = psc.c[7].x <= 0.0 ? env : env * v0.xyz;
+    env = env * psc.c[2].xyz;
+#ifdef SUN_SHADOWS
+    env *= ssh_sun_visibility_for(env);
+#endif
+    env = env * t1.www;
+    env = env * vec3(3.0);
+#ifdef SUN_SHADOWS
+    env *= ssh_tint;
+#endif
+    return vec4(env, 1.0);
+}
+)glsl";
+
+// ADTS FACEGENBLEND, the FaceGen skin (SKIN2000-2003): the base map (s0) plus twice the detail offset (s2), times twice
+// the tint map (s3), doubled; the sun's term (and the point light's with LIGHTS=2) has a rim, the cubed complement of
+// N.V (t6 the view vector), at half the light's colour. PROJ_SHADOW: the canopy map (s6 at t7.xy, mask s7 at t7.zw)
+// scales the sun's term; LIGHTS=2: the point light (t2 its direction, attenuation s5 at t4) in slot 1. The sun's
+// visibility scales the sun's term with its rim, the point light's its term (design D3).
+const char kSkinPS[] = R"glsl(
+#ifdef PROJ_SHADOW
+#define SHADOW_MAP
+#endif
+#if defined(LIGHTS) && LIGHTS == 2
+#define POINT_LIGHT
+#endif
+#define AmbientColor psc.c[1]
+#define PSLightColor psc.c[2]
+#define PointColor psc.c[3]
+#define Toggles psc.c[7]
+
+vec3 skn_normalize(vec3 v) {
+    return v * vec3(min(inversesqrt(dot(v, v)), FLT_MAX));
+}
+
+vec4 repl_main() {
+#ifdef SUN_SHADOWS
+    ssh_sun_prepare();
+#endif
+#ifdef POINT_SHADOWS
+    psh_prepare();
+#endif
+    vec3 nb = texture(s1, t0.xy).xyz + vec3(-0.5);
+    nb = nb + nb;
+    vec3 n = skn_normalize(nb);
+    float rimBase = -max(dot(n, skn_normalize(t6.xyz)), 0.0) + 1.0;
+    float rim = rimBase * (rimBase * rimBase);
+    vec3 sun = PSLightColor.xyz * vec3(max(dot(n, t1.xyz), 0.0)) + (vec3(rim) * PSLightColor.xyz) * vec3(0.5);
+#ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility_for(sun);
+    sun *= sunVis;
+#endif
+#ifdef POINT_LIGHT
+    vec3 point = PointColor.xyz * vec3(max(dot(n, skn_normalize(t2.xyz)), 0.0)) + (vec3(rim) * PointColor.xyz) * vec3(0.5);
+    float atten = clamp(-texture(s5, t4.zw).x + (-texture(s5, t4.xy).x + 1.0), 0.0, 1.0);
+#ifdef POINT_SHADOWS
+    point *= psh_visibility_for(point * vec3(atten), 1);
+#endif
+#endif
+    vec3 ambient = AmbientColor.xyz;
+#ifdef SKY_AMBIENT
+    ambient = sky_ambient(ambient);
+#endif
+#ifdef SHADOW_MAP
+    vec3 shadow = vec3(texture(s7, t7.zw).x) * (texture(s6, t7.xy).xyz + vec3(-1.0)) + vec3(1.0);
+#ifdef POINT_LIGHT
+    vec3 light = max((sun * shadow + vec3(atten) * point) + ambient, 0.0);
+#else
+    vec3 light = max(sun * shadow + ambient, 0.0);
+#endif
+#elif defined(POINT_LIGHT)
+    vec3 light = max((point * vec3(atten) + sun) + ambient, 0.0);
+#else
+    vec3 light = max(sun + ambient, 0.0);
+#endif
+    vec4 base = texture(s0, t0.xy);
+    vec3 tint = texture(s3, t0.xy).xyz;
+    vec3 albedo = vec3(2.0) * (texture(s2, t0.xy).xyz + vec3(-0.5)) + base.xyz;
+    albedo = (tint + tint) * albedo;
+    albedo = albedo + albedo;
+    albedo = Toggles.x <= 0.0 ? albedo : albedo * v0.xyz;
+    vec3 lit = light * albedo;
+    vec3 color = Toggles.y <= 0.0 ? lit : v1.www * (light * -albedo + v1.xyz) + lit;
+#ifdef SUN_SHADOWS
+    color *= ssh_tint;
+#endif
+#ifdef POINT_SHADOWS
+    color *= psh_tint;
+#endif
+#ifdef SUN_RECORD
+    float visAll = sunVis;
+#ifdef SHADOW_MAP
+    visAll *= clamp(dot(shadow, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+#endif
+    ssh_record(sun, light, visAll, false);
+#endif
+#ifdef SKY_AMBIENT
+    sky_mark(base.w * AmbientColor.w, false);
+#endif
+    return vec4(color, base.w * AmbientColor.w);
+}
 )glsl";
 
 // ShadowLightShader lighting pass with two point lights, AD.p LIGHTS=3 (SLS2031, package 010, ps_2_x; interiors): the
@@ -1543,6 +1762,11 @@ layout(set = 0, binding = 30) uniform sampler2D wtr_depth;
 // the sun's diffuse term (multiplied by c9 again), so it is skipped.
 const char kSm3LightingPatch[] = "";
 
+// HairShader's hair.p (HAIR2000-2002, one bytecode; its point lights are per-vertex, in v0): no source of its own
+// either. The sun's colour c2 feeds every sun term (the wrapped diffuse, the rim, the highlight), so the replacement is
+// the translation's shader_main with c2 read as the sun's colour times its visibility (PatchSunColour).
+const char kSunColourPatch[] = "";
+
 // The translation's shader_main (from "\nvoid shader_main() {" to the entry point) as repl_main: oC0 becomes a local
 // that is returned, and after each multiply by c9 (the sun's colour: the diffuse term, then in the SPECULAR
 // permutations the highlight) the result takes the sun's visibility, computed at the first. Empty when the code has
@@ -1603,6 +1827,27 @@ std::string PatchSm3Lighting(std::string kMain, int iSkip)
     return iSun ? kOut : std::string();
 }
 
+// The translation's shader_main as repl_main with every read of psc.c[2] replaced by repl_sun, the sun's colour
+// times its visibility. Exact with the sun shadows off (repl_sun is c2). Empty when the code does not read c2.
+std::string PatchSunColour(std::string kMain)
+{
+    size_t uiHead = kMain.find("void shader_main() {\n");
+    size_t uiClose = kMain.rfind("\n}\n");
+    if (uiHead != 0 || uiClose == std::string::npos || kMain.find("psc.c[2]") == std::string::npos)
+        return std::string();
+    std::string kBody = kMain.substr(21, uiClose + 1 - 21);
+    std::string kTail = kMain.substr(uiClose + 3);
+    for (size_t i = 0; (i = kBody.find("psc.c[2]", i)) != std::string::npos; i += 8)
+        kBody.replace(i, 8, "repl_sun");
+    for (size_t i = 0; (i = kBody.find("oC0", i)) != std::string::npos; i += 6)
+        kBody.replace(i, 3, "repl_c");
+    for (size_t i = 0; (i = kBody.find("return;", i)) != std::string::npos; i += 14)
+        kBody.replace(i, 7, "return repl_c;");
+    return "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n    vec4 repl_sun = psc.c[2];\n"
+           "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n    repl_sun.xyz *= ssh_sun_visibility_for(psc.c[2].xyz);\n#endif\n" +
+           kBody + "#ifdef SUN_SHADOWS\n    repl_c.rgb *= ssh_tint;\n#endif\n    return repl_c;\n}\n" + kTail;
+}
+
 // The hand-written sources still in use, by package entry: the generated row gives the hash, sampler mask and
 // constant count, this table the source, its defines and hooks. The family sources (FamilyRow) replace them.
 struct HandRow
@@ -1647,10 +1892,34 @@ bool FamilyRow(const GeneratedShader& g, ReplacementEntry& e)
     if (!strcmp(g.pFamily, "SM3Lighting"))
     {
         e.pSource = kSm3LightingPatch;
-        e.uiHooks = kHookSun;
+        e.uiHooks = kHookSun | kHookNoTag;   // also draws alpha-blended objects
         return true;
     }
-    if (!strcmp(g.pFamily, "ADTS") && e.uiClass == kReplaceSLS)
+    if (!strcmp(g.pFamily, "hair"))
+    {
+        e.pSource = kSunColourPatch;
+        e.uiHooks = kHookSun | kHookNoTag;
+        return true;
+    }
+    if (!strcmp(g.pFamily, "EnvMap") && strstr(g.pMacros, "EYE"))
+    {
+        e.pSource = kEnvMapEyePS;
+        e.uiHooks = kHookSun | kHookNoTag;
+        return true;
+    }
+    if (!strcmp(g.pFamily, "Specular"))
+    {
+        e.pSource = kSpecularPS;
+        e.uiHooks = (strstr(g.pMacros, "POINT") ? kHookPoint : kHookSun) | kHookNoTag;
+        return true;
+    }
+    if (!strcmp(g.pFamily, "ADTS") && strstr(g.pMacros, "FACEGENBLEND"))
+    {
+        e.pSource = kSkinPS;
+        e.uiHooks = kHookSun | kHookSky | (bPoint ? kHookPoint : 0);
+        return true;
+    }
+    if (!strcmp(g.pFamily, "ADTS") && (e.uiClass == kReplaceSLS || e.uiClass == kReplaceParallax))
     {
         e.pSource = kAdtsPS;
         e.uiHooks = kHookSun | kHookSky | (bPoint ? kHookPoint : 0);
@@ -1764,12 +2033,17 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         uiEntry > uiMain)
         kSource = PatchSm3Lighting(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1),
                                    strstr(e->pDefines, "FACEGENBLEND") ? 1 : 0);
+    if (e->pSource == kSunColourPatch && uiMain != std::string::npos && uiEntry != std::string::npos &&
+        uiEntry > uiMain)
+        kSource = PatchSunColour(kGlsl.substr(uiMain + 1, uiEntry - uiMain - 1));
     const char* pSource = e->pSource && !kSource.empty() ? kSource.c_str() : nullptr;
     char acWhy[160] = "";
     if (!pSource)
     {
         if (e->pSource == kSm3LightingPatch)
             snprintf(acWhy, sizeof(acWhy), "no sun term (c9 multiply) in the translation");
+        else if (e->pSource == kSunColourPatch)
+            snprintf(acWhy, sizeof(acWhy), "the translation does not read the sun's colour (c2)");
         else
             snprintf(acWhy, sizeof(acWhy), "no source for class %u", (unsigned)e->uiClass);
     }
@@ -1810,8 +2084,9 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     // The row's hooks, where the backend has their resources: the sun's terms take the cascades, the flat ambient the
     // sky ambient, the point lights' terms their rows, the water the style block.
     bool bSunShadow = (e->uiHooks & kHookSun) && m_bSunShadowsReady;
+    bool bRecord = bSunShadow && m_bSunRecord && !(e->uiHooks & kHookNoTag);
     if (bSunShadow)
-        kDefines += m_bSunRecord ? "#define SUN_SHADOWS\n#define SUN_RECORD\n" : "#define SUN_SHADOWS\n";
+        kDefines += bRecord ? "#define SUN_SHADOWS\n#define SUN_RECORD\n" : "#define SUN_SHADOWS\n";
     bool bSky = (e->uiHooks & kHookSky) && m_bSkyAmbientReady;
     if (bSky)
         kDefines += "#define SKY_AMBIENT\n";
@@ -1824,7 +2099,7 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
     std::string kHead = kGlsl.substr(0, uiVersionEnd) + kDefines + kGlsl.substr(uiVersionEnd, uiMain - uiVersionEnd);
     // The receiver tag (VkDevice.h m_kRecvTag): sky marks and the sun record, written at location 1 at the end. With
     // no tag attachment in the pass the write is dropped.
-    bool bTag = (bSky && m_bSkyMarkReady) || (bSunShadow && m_bSunRecord);
+    bool bTag = (bSky && m_bSkyMarkReady && !(e->uiHooks & kHookNoTag)) || bRecord;
     if (bSky || bSunShadow)
         kHead += "uvec2 repl_tag = uvec2(0xFFFFFFFFu);\n";
     if (bTag)

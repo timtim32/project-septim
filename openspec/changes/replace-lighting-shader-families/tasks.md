@@ -13,8 +13,8 @@
 
 ## 3. Specular and EnvMap
 
-- [ ] 3.1 Specular source (`POINT`, `HAIR`, `PROJ_SHADOW`, `PARALLAX`): the sun's highlight takes the cascades, the point's highlight its slot's row; verify the off state exact and no highlight in a building's shadow at noon or behind a wall from a torch in Vilverin
-- [ ] 3.2 EnvMap EYE: the reflection scaled by the sun's visibility; verify the off state exact
+- [x] 3.1 Specular source (`POINT`, `HAIR`, `PROJ_SHADOW`, `PARALLAX`): the sun's highlight takes the cascades, the point's highlight its slot's row; verify the off state exact and no highlight in a building's shadow at noon or behind a wall from a torch in Vilverin
+- [x] 3.2 EnvMap EYE: the reflection scaled by the sun's visibility; verify the off state exact
 
 ## 4. Parallax
 

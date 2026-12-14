@@ -179,3 +179,21 @@ revert; no data changes.
     features off; with the sun shadows on SM3LL000 (96 346 draws), 001, 003, 010, 011, 013 look up the cascades on every
     draw and differ where the shadows fall [measured]. SM3LL000/001/003 draw only once the canopy mask is off, so
     their off state was not measured; with the features off their code is the translation's (only oC0 renamed).
+- **Specular, EnvMap EYE, parallax ADTS, FaceGen skin, hair** (tasks 3.1, 3.2, parts of 4.1 and 5.1, 5.2 in code):
+  `kSpecularPS` (SLS2037–2042, PAR2023–2025: the light's visibility scales the highlight before the canopy and the
+  attenuation), `kEnvMapEyePS` (SLS2045), `PARALLAX` in `kAdtsPS` (PAR2000–2011, PAR2026–2029: base and normal maps at
+  the shifted coordinates; the output alpha is c1.w alone, since the base map's alpha is the height), `kSkinPS`
+  (SKIN2000–2003: the sun's term with its rim takes the sun's visibility), and hair (HAIR2000–2002, one bytecode) as a
+  patched translation that reads c2 as the sun's colour times its visibility (`PatchSunColour`). The additive and
+  blended passes (Specular, EYE, SM3Lighting, hair) write no sun record or sky mark (`kHookNoTag`): the receiver tag
+  stays the opaque pass's. Offline: all compile off, on and as the comparison module.
+  - Runs `rlsf5`/`rlsf6` (quicksave, Market District, 16:30, comparison, features off, then sun 2, sky 50, point 2 at
+    30 s): registry "107 rows (SLS 72, terrain 7, water 3, parallax 19, skin and hair 6)". `rlsf5` found PAR2002 and
+    PAR2010 off by 1.0 (the alpha, fixed above); in `rlsf6` every row drawn with the features off is 0.000000:
+    PAR2002, PAR2010, PAR2024, SKIN2001, SLS2000/2001/2003/2005/2018/2039/2048/2049/2066–2068, SM3LL010/011/013
+    [measured]. With the features on PAR2000/2002/2008/2010/2023/2024, SKIN2000/2001, SLS2037/2039/2045 look up the
+    cascades on every draw. Not drawn with the features off (off state unmeasured): PAR2000, PAR2008, PAR2023,
+    SKIN2000, SLS2037, SLS2045 in this run; hair (HAIR2000–2002) not at all: with 3.0 shaders the game draws hair with
+    Lighting30Shader.
+  - Remaining receiver gaps in the Market District: GRASS2002, STLEAF2001 (tasks 7.1, 7.2) and SLS2080/2081, the
+    engine's own SimpleShadow actor-shadow pass (not a lit receiver; out of scope).
