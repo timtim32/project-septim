@@ -1053,9 +1053,9 @@ const ReplacementEntry kEntries[] = {
     {0x4e18460f8526df27ull, true, kReplaceSLS, "SLS2006.pso", "SUN_SCALE=0.85", 0x03, 8},
     {0xa1743b488e3b5c9eull, true, kReplaceSLS, "SLS2012.pso", "SHADOW_MAP POINT_LIGHT", 0xE3, 8},
     {0xd4e10c7441c338b0ull, true, kReplaceSLS, "SLS2018.pso", "SHADOW_MAP SPECULAR", 0xC3, 8},
-    // Terrain (package 010 hashes; the 002-009 packages hold other bytecode for the same entries). The permutations that
-    // drew in the survey (extend-replacement-shaders design); SI, the ambient-free
-    // land passes and the specular and shadowed landlighting passes never drew, so they keep their translations.
+    // Terrain (package 010 hashes; the 002-009 packages hold other bytecode for the same entries). The permutations
+    // that drew in the survey (extend-replacement-shaders design); SI, the ambient-free land passes and the specular
+    // and shadowed landlighting passes never drew, so they keep their translations.
     {0xd68cb3e6a2e887afull, true, kReplaceLand, "SLS2048.pso", "PROJ_SHADOW ALPHA=c0_def.z", 0x0F, 3, kLandPS},
     {0x938efae6b3250190ull, true, kReplaceLand, "SLS2049.pso", "PROJ_SHADOW LANDALPHA", 0x0F, 5, kLandPS},
     {0xe4b3988129d509b9ull, true, kReplaceLand, "SLS2066.pso", "ALPHA=c0_def.y", 0x03, 3, kLandPS},
