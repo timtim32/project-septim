@@ -195,11 +195,23 @@ vec3 ssh_view_pos() {
     return vec3((ndc.x - ssh.proj.z) * z / ssh.proj.x, (ndc.y - ssh.proj.w) * z / ssh.proj.y, z);
 }
 
+// The filter runs only where the sun's term is not zero (ssh_sun_filter), outside uniform control flow, so the taps
+// take level 0 explicitly (the maps have one level: the same result as the implicit level).
 float ssh_tap(int i, vec3 c) {
-    if (i == 0) return texture(ssh_c0, c);
-    if (i == 1) return texture(ssh_c1, c);
-    if (i == 2) return texture(ssh_c2, c);
-    return texture(ssh_c3, c);
+    if (i == 0) return textureLod(ssh_c0, c, 0.0);
+    if (i == 1) return textureLod(ssh_c1, c, 0.0);
+    if (i == 2) return textureLod(ssh_c2, c, 0.0);
+    return textureLod(ssh_c3, c, 0.0);
+}
+
+// The depth test of the 2x2 texels a bilinear tap at c.xy reads (1 = lit), summed.
+float ssh_gather(int i, vec3 c) {
+    vec4 g;
+    if (i == 0) g = textureGather(ssh_c0, c.xy, c.z);
+    else if (i == 1) g = textureGather(ssh_c1, c.xy, c.z);
+    else if (i == 2) g = textureGather(ssh_c2, c.xy, c.z);
+    else g = textureGather(ssh_c3, c.xy, c.z);
+    return dot(g, vec4(1.0));
 }
 
 vec2 ssh_texel(int i) {
@@ -216,8 +228,21 @@ vec3 ssh_coord(int i, vec3 p) {
 }
 
 // Filtered depth test: a 3x3 grid of bilinear comparisons, r texels apart (one texel: a smooth 4x4 footprint).
+// Early out: gathers at the four corner taps (and the centre when r > 1) read the texels of those taps; all lit or
+// all shadowed (most pixels: open sun or deep shadow) returns that value without the nine taps. At r = 1 the corner
+// taps cover every texel the nine read, so the result is exact; at wider r only a caster thinner than the gaps between
+// the gathered taps, away from the centre, could be missed.
 float ssh_pcf(int i, vec3 s, float r) {
     vec2 d = ssh_texel(i) * r;
+    float g = ssh_gather(i, vec3(s.xy - d, s.z)) + ssh_gather(i, vec3(s.xy + d, s.z))
+            + ssh_gather(i, vec3(s.xy + vec2(d.x, -d.y), s.z)) + ssh_gather(i, vec3(s.xy + vec2(-d.x, d.y), s.z));
+    float gn = 16.0;
+    if (r > 1.0) {
+        g += ssh_gather(i, s);
+        gn = 20.0;
+    }
+    if (g == 0.0 || g == gn)
+        return g / gn;
     float sum = 0.0;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++)
@@ -262,15 +287,20 @@ float ssh_pcss(vec3 s) {
     float r = clamp(penumbra, 1.0, search);
     float vis = 0.0;
     for (int k = 0; k < 16; k++)
-        vis += texture(ssh_c0, vec3(s.xy + rot * ssh_disk[k] * (r * tx), s.z));
+        vis += textureLod(ssh_c0, vec3(s.xy + rot * ssh_disk[k] * (r * tx), s.z), 0.0);
     return vis * (1.0 / 16.0);
 }
 
-// How much of the sun reaches this pixel (1 = lit).
-float ssh_sun_visibility() {
+// How much of the sun reaches this pixel (1 = lit), in two steps: ssh_sun_prepare at the top of the shader, in uniform
+// control flow (view position, the geometric normal from its derivatives, the cascade and the biased coordinates),
+// and ssh_sun_filter only where the sun's term is not zero (the filter's value is multiplied by zero elsewhere).
+int ssh_i = -1;      // the cascade, -1: outside the cascades (lit)
+vec3 ssh_s;          // coordinates and depth in cascade ssh_i
+float ssh_r = 1.0;   // the PCF's width in texels
+bool ssh_sun_prepare() {
     int n = ssh.misc.x;
     if (n <= 0)
-        return 1.0;
+        return false;
     vec3 p = ssh_view_pos();
     ssh_z = p.z;
     vec3 dpx = dFdx(p), dpy = dFdy(p);
@@ -280,7 +310,7 @@ float ssh_sun_visibility() {
         ng = -ng;  // toward the camera
     float z = p.z;
     if (z >= ssh.splitFar[n - 1])
-        return 1.0;
+        return false;
     int i = 0;
     while (i < n - 1 && z >= ssh.splitFar[i])
         i++;
@@ -289,19 +319,32 @@ float ssh_sun_visibility() {
     vec3 s = ssh_coord(i, p + ng * (1.5 * texel));
     s.z -= texel / ssh.depthRange[i];
     s.xy = clamp(s.xy, vec2(0.0), vec2(1.0));
-    float r = max(1.0, ssh.proj2.z * ssh.texelWorld[0] / texel);
-    float vis = i == 0 && ssh.misc.y != 0 ? ssh_pcss(s) : ssh_pcf(i, s, r);
+    ssh_i = i;
+    ssh_s = s;
+    ssh_r = max(1.0, ssh.proj2.z * ssh.texelWorld[0] / texel);
+    if (ssh.misc.z != 0)
+        ssh_tint = i == 0 ? vec3(1.0, 0.45, 0.45) : i == 1 ? vec3(0.45, 1.0, 0.45) : i == 2 ? vec3(0.45, 0.6, 1.0)
+                                                                                     : vec3(1.0, 1.0, 0.4);
+    return true;
+}
+
+float ssh_sun_filter() {
+    int i = ssh_i, n = ssh.misc.x;
+    if (i < 0)
+        return 1.0;
+    float vis = i == 0 && ssh.misc.y != 0 ? ssh_pcss(ssh_s) : ssh_pcf(i, ssh_s, ssh_r);
     float start = i > 0 ? ssh.splitFar[i - 1] : 0.0;
     if (i == n - 1)
     {
         float fadeStart = ssh.splitFar[i] - ssh.proj2.w * (ssh.splitFar[i] - start);
-        vis = mix(vis, 1.0, smoothstep(fadeStart, ssh.splitFar[i], z));
+        vis = mix(vis, 1.0, smoothstep(fadeStart, ssh.splitFar[i], ssh_z));
     }
-    vis = mix(1.0, vis, ssh.zrange.z);
-    if (ssh.misc.z != 0)
-        ssh_tint = i == 0 ? vec3(1.0, 0.45, 0.45) : i == 1 ? vec3(0.45, 1.0, 0.45) : i == 2 ? vec3(0.45, 0.6, 1.0)
-                                                                                     : vec3(1.0, 1.0, 0.4);
-    return vis;
+    return mix(1.0, vis, ssh.zrange.z);
+}
+
+// The sun's visibility for a term: the filter only where the term is not zero.
+float ssh_sun_visibility_for(vec3 term) {
+    return any(notEqual(term, vec3(0.0))) ? ssh_sun_filter() : 1.0;
 }
 #ifdef SUN_RECORD
 // Writes this fragment into the record (the receiver tag's g; per pixel of the world target: view depth as half in
@@ -360,7 +403,7 @@ vec3 sls_fog(vec3 p, vec3 q) {
 
 vec4 repl_main() {
 #ifdef SUN_SHADOWS
-    float sunVis = ssh_sun_visibility();
+    ssh_sun_prepare();
 #endif
 #ifdef FADE_NOISE
     if (-(t7.x + -0.1) < 0.0) d3d_killed = true;
@@ -382,10 +425,13 @@ vec4 repl_main() {
     sun *= SUN_SCALE;
 #endif
 #ifdef SUN_SHADOWS
-    sun *= sunVis;
 #ifdef SPECULAR
+    float sunVis = ssh_sun_visibility_for(sun + specular);
     specular *= sunVis;
+#else
+    float sunVis = ssh_sun_visibility_for(sun);
 #endif
+    sun *= sunVis;
 #endif
 #ifdef SHADOW_MAP
     vec3 shadow = texture(s7, t7.zw).x * (texture(s6, t7.xy).rgb - 1.0) + 1.0;
@@ -468,7 +514,7 @@ vec4 repl_main() {
 const char kLandPS[] = R"glsl(
 vec4 repl_main() {
 #ifdef SUN_SHADOWS
-    float sunVis = ssh_sun_visibility();
+    ssh_sun_prepare();
 #endif
     vec4 nmap = texture(s1, t1.xy);
     vec4 base = texture(s0, t0.xy);
@@ -484,6 +530,7 @@ vec4 repl_main() {
 #endif
     vec3 sun = vec3(ndl) * psc.c[2].xyz;
 #ifdef SUN_SHADOWS
+    float sunVis = ssh_sun_visibility_for(sun);
     sun *= sunVis;
 #endif
 #ifdef PROJ_SHADOW

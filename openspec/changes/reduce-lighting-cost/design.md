@@ -216,3 +216,38 @@ Checks, all City Isle 13:00, Save 9, 60 fps cap, `--configs user`, the Mac on it
 - Shots of different runs cannot be compared pixel by pixel: the camera lands slightly differently per run
   (posts show doubled in a difference map), so every image check above compares windows within one run.
 - Tasks 3.1–3.3 (filter skip, gather early out, fewer PCSS taps) are not needed for the limits and stay undone.
+
+## Filter skip and gather early out (3.1, 3.2; 2026-12-14, before add-point-light-shadows)
+
+Done after all, on the cross-platform review's advice (research 14.5, X5): the point-light shadows add taps to the same
+receivers, and on GPUs without hidden surface removal every overdrawn receiver fragment pays for the filter.
+
+- **3.1:** the sun-shadow block is split in two. `ssh_sun_prepare` runs at the top of the shader in uniform control
+  flow (view position, geometric normal from derivatives, cascade, biased coordinates, the debug tint);
+  `ssh_sun_visibility_for(term)` runs the filter only where the term it multiplies is not zero: the sun's diffuse
+  term in land.p and SLS, sun plus specular in the SLS specular permutation (the specular edge lights up to
+  N·L = −0.5). Inside the branch the compare taps take level 0 explicitly (`textureLod`; the maps have one level, so
+  the result is the same). Where the term is zero the contact-shadow record keeps visibility 1, which the composite
+  multiplies by the sun share 0, so the contact shadows are unchanged too.
+- **3.2, revised from decision 5:** one gather at the centre would cover only 2×2 texels of the PCF's footprint (4×4
+  at r = 1, wider with the softness), so it would cut the outer part of every penumbra. Instead the PCF gathers at
+  its four corner taps (and its centre when r > 1); when all of those texels agree the nine taps are skipped. At
+  r = 1 the corner taps cover every texel the nine read, so the result is exact; at wider r a caster thinner than the
+  gaps between the gathered taps, off the centre, could be missed. PCSS (cascade 0 on Ultra) is unchanged apart
+  from the explicit level.
+- **Check** (run `rlc31-32b`, City Isle 13:00, known-good settings: High, softness 234 % so r = 2.34 in cascade 0,
+  film grain off; a temporary debug value switched to the old path within the run, removed afterwards; Mac on its
+  charger, 100 %) [measured]:
+
+  | Window | Path | GPU mean | Scene |
+  |---|---|---:|---:|
+  | 15.5–20.0 s, High | new | 6.31 ms | 2.26 ms |
+  | 20.6–23.4 s, High | old | 7.09 | 2.80 |
+  | 24.3–27.0 s, Ultra | new | 5.92 | 2.38 |
+  | 27.6–30.4 s, Ultra | old | 6.66 | 2.80 |
+
+  - Saved about 0.5 ms of scene time on High and 0.4 ms on Ultra (one run, 140–250 frames per window).
+  - Difference map (shots at 20 s and 23.5 s, High, amplified 16×): differences only on wind-moved foliage, the trees
+    and the water; the pier, its posts, the rocks and the ground show none. Luma p50 0.2, 11 % of pixels over 4,
+    against 18 % between the two Ultra shots, where the same motion dominates.
+- 3.3 (fewer PCSS taps) stays undone.

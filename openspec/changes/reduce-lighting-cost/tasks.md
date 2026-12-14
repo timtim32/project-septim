@@ -13,8 +13,8 @@
 
 ## 3. Sun shadow receivers (optional: only if 4.3 misses a cost limit; not needed, see design.md "Receiver tag")
 
-- [ ] 3.1 Run the cascade filter only where the sun's term is above zero, with the derivatives outside the branch; verify identical shots (difference map) and the time saved
-- [ ] 3.2 Add the gather early out to the PCF; verify shadow edges at the rock bases and posts match the build before (difference map)
+- [x] 3.1 Run the cascade filter only where the sun's term is above zero, with the derivatives outside the branch; verify identical shots (difference map) and the time saved
+- [x] 3.2 Add the gather early out to the PCF; verify shadow edges at the rock bases and posts match the build before (difference map)
 - [ ] 3.3 Fewer PCSS taps on Ultra; verify Ultra's soft edges look the same
 
 ## 4. Finish
