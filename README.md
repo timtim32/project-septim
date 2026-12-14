@@ -159,10 +159,17 @@ the port:
   in front of the water's height), 2 shows the found reflections alone
   (black where the search missed), 3 shows the search (red: steps used, green: how far it got, blue: found) (F10
   overlay only)
-- [Display] bReplaceSLS=1: light objects outdoors (the ShadowLightShader exterior first pass, SLS2xxx) with
-  hand-written replacement shaders instead of the translated originals; they reproduce the originals exactly and are
-  the base for later lighting effects. 0 draws the originals. Unlisted permutations and changed shader packages keep
-  the originals (Video menu: Lighting > Enhanced Lighting, with bReplaceLand; debug overlay: Replacement shaders)
+- [Display] bReplaceSLS=1: light objects (every lit ShadowLightShader permutation, SLS2xxx: one light, two and three
+  lights, specular, glow, canopy shadow; and Lighting30Shader's SM3/SM3LL, which draws hair, alpha-blended and morphing
+  objects with 3.0 shaders) with replacement shaders instead of the translated originals: one source per original
+  shader family that takes the original's macros, or for the generated loop and selection code the translation with
+  the lights' visibility patched in. They reproduce the originals exactly and carry the sun shadows, point-light
+  shadows and sky ambient. 0 draws the originals. Unlisted permutations and changed shader packages keep the originals
+  (Video menu: Lighting > Enhanced Lighting, with bReplaceLand; debug overlay: Replacement shaders)
+- [Display] bReplaceParallax=1, bReplaceSkin=1, bReplaceVegetation=1: the same for the parallax permutations
+  (PAR2xxx), the FaceGen skin, the eyes' reflection and the hair (SKIN2xxx, HAIR2xxx), and the tall grass
+  (GRASS2002-2005, DISTLOD2001). 0 draws those originals. SpeedTree leaves and fronds sum their lights per vertex and
+  keep the originals (debug overlay: Replacement shaders)
 - [Display] bReplaceLand=1: the same for the terrain (land.p first pass and texture layers, landlighting.p point-light
   passes); exact like bReplaceSLS, and the base for sun shadows on the ground. 0 draws the originals
 - [Display] bReplaceWater=1: the same for the water surface (water.p with the wave normal map: open water, water
@@ -200,8 +207,10 @@ the port:
 - [Display] iPointShadowDebug=0: 1 tints each shadowed light's lit area by its atlas row (F10 overlay only)
 - [Display] iLightDebugLog=0: 1 writes light diagnostics to the RHI log (F10 "Light log"): a table of the point
   lights, the engine's view-culling flips checked against an own frustum test, a probe of the mesh under the
-  crosshair (its lights, passes and what blocks each light), and a receiver audit per pixel shader (draws with the
-  sun cascades or a shadowed point light on, and how many of them looked the shadows up)
+  crosshair (its lights, passes and what blocks each light), and a receiver audit per pixel shader (by package name:
+  draws with the sun cascades or a shadowed point light on, how many of them looked the shadows up, whether it is
+  replaced, "per-vertex lights" for the shaders that sum their lights in the vertex shader, and "GAP" for a lit
+  shader that takes no shadows)
 - [Display] iSkyAmbientStrength=50: sky ambient in percent, 0 = the weather's flat ambient exactly (Video menu: Lighting >
   Sky Ambient). Replaced objects and the terrain take their ambient from the sky's colours by direction (sky above,
   horizon, ground below, a glow toward the sun) instead of one flat colour; with iSkyAmbientContrast 0 it never goes

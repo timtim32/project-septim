@@ -36,10 +36,10 @@
 
 ## 8. Verification and docs
 
-- [ ] 8.1 Build on the Mac with no warnings in the changed files
+- [x] 8.1 Build on the Mac with no warnings in the changed files
 - [ ] 8.2 Smoke run at City Isle (Save 9, 60 fps cap, sound off): comparison mode with the features off (every registered permutation max diff 0), then sun shadows and point shadows on at noon and 22:00; the receiver audit and a basic cost (scene bucket) recorded in design.md
 - [ ] 8.3 In-game check on the ultrawide window by the user: the Market District street at noon, NPCs in shadow, the Elven Gardens trees, the Anvil castle candle alcove and Vilverin at night
-- [ ] 8.4 README.md: the new class switches and the receiver audit
+- [x] 8.4 README.md: the new class switches and the receiver audit
 
 ## 9. Lighting30Shader (D7)
 
