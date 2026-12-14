@@ -150,6 +150,15 @@ void VulkanDevice::W_SetPointShadowAtlas(int iFaceSize, int iRows)
         Log("Vulkan: point-light shadow atlas freed");
         return;
     }
+    // The atlas is 6 faces wide and a face high per row: 12 rows of 512 are 6144 high, within every desktop GPU's
+    // limit (16384) but over Vulkan's guaranteed minimum (4096), so check it; over the limit the shadows stay off.
+    if ((uint32_t)iFaceSize * 6 > m_kProps.limits.maxImageDimension2D ||
+        (uint32_t)iFaceSize * (uint32_t)iRows > m_kProps.limits.maxImageDimension2D)
+    {
+        Log("Vulkan: point-light shadow atlas of %d rows of 6 x %d is over the image limit %u: off", iRows, iFaceSize,
+            m_kProps.limits.maxImageDimension2D);
+        return;
+    }
     GpuImage& a = m_kPshAtlas;
     a.format = m_ePshFormat;
     a.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;

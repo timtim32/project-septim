@@ -193,8 +193,8 @@ layout(set = 0, binding = 53, std140) uniform PointShadow {
     vec4 atlas;     // 1 / width, 1 / height, face size, border texels
     vec4 rot[3];    // view space -> world: world_i = dot(rot[i].xyz, v)
     ivec4 misc;     // lights on, PCSS, debug, rows
-    vec4 light[12]; // per row: [2r] position (view space), radius; [2r + 1] P22, P32, tan half angle, strength
-    mat4 toFace[36];// per row and face (+X, -X, +Y, -Y, +Z, -Z): view space -> the face's clip space
+    vec4 light[24]; // per row: [2r] position (view space), radius; [2r + 1] P22, P32, tan half angle, strength
+    mat4 toFace[72];// per row and face (+X, -X, +Y, -Y, +Z, -Z): view space -> the face's clip space
 } psh;
 layout(push_constant) uniform PointShadowRows { ivec4 rows; } psh_rows;
 layout(set = 0, binding = 29) uniform sampler2DShadow psh_atlas;
@@ -319,7 +319,7 @@ float psh_visibility_for(vec3 term, int slot) {
     if (psh.misc.z != 0) {
         const vec3 kTint[6] = vec3[](vec3(1.0, 0.45, 0.45), vec3(0.45, 1.0, 0.45), vec3(0.45, 0.6, 1.0),
                                      vec3(1.0, 1.0, 0.4), vec3(1.0, 0.5, 1.0), vec3(0.4, 1.0, 1.0));
-        psh_tint = kTint[row];
+        psh_tint = kTint[row % 6];
     }
     return vis;
 }

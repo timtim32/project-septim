@@ -487,7 +487,7 @@ struct SunShadowParams
 // Point-light shadows (VkPointShadows.cpp): a depth-only atlas with one row of six cube faces per shadowed light,
 // rendered by the engine (render mode 5) between BeginPointShadowFace and EndPointShadowFace. The replacement lighting
 // shaders shadow each point light's own term by the row its light slot names (SetPointShadowSlot).
-enum : int { kMaxPointShadowLights = 6, kPointShadowBorder = 6 };
+enum : int { kMaxPointShadowLights = 12, kPointShadowBorder = 6 };
 struct PointShadowLight
 {
     float afPosView[3];     // the light's position in the world camera's view space

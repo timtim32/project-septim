@@ -188,10 +188,10 @@ the port:
   Softness)
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)
 - [Display] iPointShadowQuality=0: shadows from point lights (torches, lanterns, fires), indoors and outdoors, 0 off,
-  1 medium (2 lights, 256 texel faces), 2 high (4 lights, 512), 3 ultra (6 lights, 512, contact-hardening soft
+  1 medium (4 lights, 256 texel faces), 2 high (8 lights, 512), 3 ultra (12 lights, 512, contact-hardening soft
   shadows) (Video menu: Lighting > Point-Light Shadows). The nearest, brightest lights (the player's torch first) render
   cube depth maps into one depth-only atlas; a light's shadow darkens only that light's term on replaced objects and
-  the terrain, so it needs bReplaceSLS and bReplaceLand. Lights change places with a 0.3 s fade; outdoors a light's
+  the terrain, so it needs bReplaceSLS and bReplaceLand. Lights change places with a 0.6 s fade; outdoors a light's
   shadow fades as the sun outshines it, so by day nothing is drawn. While it is on, the projected actor shadows are
   off indoors and outdoors (actors cast into the atlas). Needs a depth format with filtered comparison (D16 or D32F);
   without one it stays off with a log line

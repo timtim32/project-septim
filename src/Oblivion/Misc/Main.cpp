@@ -4997,15 +4997,18 @@ static void SetSunShadowReceivers(NiD3DRenderer* apRenderer, NiCamera* apCamera,
 // ---- point-light shadows ------------------------------------------------------------------------------------------
 // The nearest, brightest point lights (the player's torch first) take the atlas rows the preset gives (2/4/6); each
 // row is a light's cube map, rendered by the engine (render mode 5, the sun cascades' depth passes) face by face into
-// the backend's atlas (BeginPointShadowFace). Places change with hysteresis and fade in and out over 0.3 s; outdoors a
+// the backend's atlas (BeginPointShadowFace). Places change with hysteresis and fade in and out over 0.6 s; outdoors a
 // light's shadow fades as the sun outshines it. SetLight1x2x tells the backend which row each light slot of a pass has.
 namespace
 {
-const int kPshBudget[4] = {0, 2, 4, 6};
+const int kPshBudget[4] = {0, 4, 8, 12};
 const int kPshFaceSize[4] = {0, 256, 512, 512};
 const float kPshNear = 8.0f;
-const float kPshFadeSec = 0.3f;
-const float kPshHysteresis = 1.25f;
+const float kPshFadeSec = 0.6f;
+const float kPshHysteresis = 1.5f;
+// A light whose range is out of view keeps half its rank: lights in view come first, but turning around does not
+// swap the set (popping shadows).
+const float kPshOutOfView = 0.5f;
 const UInt32 kPshEvery = 8;   // static lights are redrawn every 8 frames (staggered by row) for doors and other movers
 
 struct PointShadowPlace
@@ -5035,7 +5038,7 @@ bool s_bPshTimeValid = false;
 NiPointer<NiCamera> s_spPshCamera;
 NiPointer<ShadowSceneLight> s_spPshDepthLight;   // the depth passes' light (as the sun's: specular red = range)
 NiPointer<BSRenderedTexture> s_spPshDummy;       // a small target the engine binds while the backend draws faces
-char s_acPshStatus[256] = "off (quality 0)";
+char s_acPshStatus[640] = "off (quality 0)";
 
 const char* PointShadowStatus()
 {
@@ -5049,8 +5052,8 @@ void PointShadowsRegister()
         return;
     s_bRegistered = true;
     static const char kSection[] = "Lighting/Point-light shadows";
-    static const char* const kapQuality[] = {"Off", "Medium (2 lights, 256)", "High (4 lights, 512)",
-                                             "Ultra (6 lights, 512, PCSS)"};
+    static const char* const kapQuality[] = {"Off", "Medium (4 lights, 256)", "High (8 lights, 512)",
+                                             "Ultra (12 lights, 512, PCSS)"};
     overlay::AddChoice(kSection, "Quality", &iPointShadowQuality.uValue.i, kapQuality, 4);
     overlay::AddInt(kSection, "Softness", &iPointShadowSoftness.uValue.i, 0, 400, "%d%%");
     static const char* const kapDebug[] = {"Off", "Tint by light"};
@@ -5220,7 +5223,7 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         float fDist = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
         float fRank = fBright * fRadius / (fDist > 1.0f ? fDist : 1.0f);
         if (pL->usFrustumCull == 0xFF)
-            fRank *= 0.001f;   // its range is not in view
+            fRank *= kPshOutOfView;   // its range is not in view
         if (PshIsPlayerLight(pNi))
             fRank = 1e30f;
         akCand[nCand++] = {pL, fRank, fOut};

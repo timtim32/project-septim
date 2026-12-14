@@ -14,10 +14,10 @@ shadow term per light, point-light shadows can be added the same way, indoors an
 - Shadows from the nearby point lights, indoors and in exteriors, onto the surfaces lit by the replacement shaders.
   Each shadowed light shadows only its own contribution; the ambient, the sun and the other lights stay as they are,
   so a shadow never goes darker than the light that is left.
-- A shadow budget per quality preset: 2 lights on Medium, 4 on High, 6 on Ultra (0 = off). The player's own torch
+- A shadow budget per quality preset: 4 lights on Medium, 8 on High, 12 on Ultra (0 = off). The player's own torch
   always gets a place; the other places go to the lights with the most influence (brightness times radius over the
   distance to the camera), lights in view first.
-- Lights move in and out of the budget with a fade of about 0.3 s and a margin, so a light at the edge of the budget
+- Lights move in and out of the budget with a fade of about 0.6 s and a margin, so a light at the edge of the budget
   does not flicker between shadowed and unshadowed.
 - All shadowed lights share one shadow atlas (the six faces of each light's cube), depth only, read through one
   comparison sampler, with the lights' matrices and atlas places in a lights block. 16 samplers per pixel stage is

@@ -20,7 +20,7 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 
 ## 3. Engine: selection, faces, actor shadows
 
-- [x] 3.1 Light selection per frame: candidates, influence, in-view first, the player's torch first, hysteresis 1.25, fades of 0.3 s, outdoor outshine factor; the set and rows exposed for `SetLight1x2x`; verify with the status line (rows, weights) in the smoke run
+- [x] 3.1 Light selection per frame: candidates, influence, in-view first, the player's torch first, hysteresis 1.5 (first 1.25), fades of 0.6 s (first 0.3 s), out-of-view lights at half rank, outdoor outshine factor; the set and rows exposed for `SetLight1x2x`; verify with the status line (rows, weights) in the smoke run
 - [x] 3.2 Face rendering: six perspective faces per light with the cascades' render state, the player's body hidden for the player's torch, caching (moving lights and actors in range every frame, others every 8 frames staggered), per-face matrices kept for the receivers; verify casters and ms in the status line and the log
 - [x] 3.3 Per-draw rows: `SetLight1x2x` and `ResetLightSlots` call `SetPointShadowSlot`; verify in Vilverin with the debug tint that each torch's shadow falls on its own light
 - [ ] 3.4 Projected actor shadows off while the feature is on (actor shadow count 0, indoors and outdoors); quality 0 restores them; verify in the log and in Vilverin that the player casts one shadow

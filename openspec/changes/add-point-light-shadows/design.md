@@ -77,12 +77,17 @@ every platform, the same image with the setting at 0, and a cost that stays near
 
 - **Candidates:** the point lights of the scene's light list (not the actor-shadow lights, not culled to nothing),
   with a radius. **Influence** = luminance(diffuse × dimmer) × radius / max(distance to the camera, 1). Lights whose
-  range is in view (the light's own frustum test, `usFrustumCull != 0xFF`) rank before lights whose range is not.
+  range is not in view (the light's own frustum test, `usFrustumCull == 0xFF`) keep half their influence
+  (`kPshOutOfView`), so lights in view come first but turning around does not swap the set. (First 0.001: the user saw
+  shadows pop in and out as the set swapped while turning, 2026-12-14.)
 - **The player's torch** (a light whose node hangs under the player's first or third person body) always takes the
   first place while it is lit.
-- **Budget:** 2 / 4 / 6 by preset. A light in the set keeps its place unless a candidate has 1.25 times its score
+- **Budget:** 4 / 8 / 12 by preset (first 2 / 4 / 6; raised at the user's request, 2026-12-14: with 6 slots shadows
+  still popped in busy halls). Ultra's atlas is 3072 x 6144 at D16, about 36 MB; it needs a 2D image limit of 6144,
+  which every desktop GPU has (16384), and stays off with a log line where it does not. A light in the set keeps its
+  place unless a candidate has 1.5 times its score
   (hysteresis).
-- **Fading:** each place has a weight that moves toward 1 (in the set) or 0 (leaving) at 1 / 0.3 s; a newcomer takes
+- **Fading:** each place has a weight that moves toward 1 (in the set) or 0 (leaving) at 1 / 0.6 s; a newcomer takes
   the place once the leaving light's weight reaches 0. The receivers multiply the shadow's strength by the weight,
   so there is never a pop.
 - **Outdoors:** the sun's outshine = daylight × luminance(sun colour) / luminance(light). The strength is multiplied

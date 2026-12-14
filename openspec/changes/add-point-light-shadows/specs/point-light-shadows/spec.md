@@ -27,7 +27,7 @@ lights SHALL stay as they are, so a shadowed area is never darker than the light
 - **THEN** that spot still shows the ambient and the other torch's light
 
 ### Requirement: Shadow budget per preset
-The number of shadowed point lights SHALL follow the quality setting: 0 off, 2 lights on Medium, 4 on High and 6 on
+The number of shadowed point lights SHALL follow the quality setting: 0 off, 4 lights on Medium, 8 on High and 12 on
 Ultra. Lights beyond the budget SHALL light as without this change.
 
 #### Scenario: Many torches on High
@@ -36,8 +36,9 @@ Ultra. Lights beyond the budget SHALL light as without this change.
 
 ### Requirement: Light priority
 The player's own torch SHALL always have a place in the budget while it is lit. The other places SHALL go to the
-lights with the largest influence, brightness times radius over the distance to the camera, lights whose range is in
-view before lights whose range is not.
+lights with the largest influence, brightness times radius over the distance to the camera. A light whose range is
+not in view SHALL keep a part of its influence (half), so lights in view come first but turning the camera does not
+swap the set.
 
 #### Scenario: Player's torch
 - **WHEN** the player holds a lit torch in a hall with more bright torches than the budget
@@ -45,10 +46,11 @@ view before lights whose range is not.
 
 #### Scenario: Light behind the camera
 - **WHEN** a bright light behind the camera and a weaker light in view compete for the last place
-- **THEN** the light in view gets the place, unless the range of the light behind reaches into the view
+- **THEN** the light in view gets the place, unless the light behind has more than twice its influence or its range
+  reaches into the view
 
 ### Requirement: Smooth budget changes
-A light entering or leaving the budget SHALL fade its shadow in or out over about 0.3 s, and a light SHALL need a
+A light entering or leaving the budget SHALL fade its shadow in or out over about 0.6 s, and a light SHALL need a
 clearly larger influence than the last light in the budget to take its place, so a light at the edge of the budget
 does not flicker between shadowed and unshadowed.
 
