@@ -440,7 +440,7 @@ struct HeightFogParams
     float fDensity;      // a: extinction at the base height, per world unit (already scaled by hour and setting)
     float fFalloff;      // b: per world unit of height
     float fBaseHeight;   // world z where the density is a
-    float fSkyShare;     // 0..1: scales the optical depth of sky pixels (0: the sky is left alone)
+    float fSkyShare;  // 0..1: scales the optical depth of sky pixels (0: the sky is left alone)
 };
 
 // What the sun shadow receivers last did, for the debug overlay (set by the render thread).
@@ -484,7 +484,7 @@ struct VolumetricParams
     float fAnisotropy;      // Henyey-Greenstein g (0 isotropic, toward 1 forward)
     float fFar;             // the volume's far end (view depth, world units)
     float fFogNear, fFogFar;   // the game's linear fog (the hand-over); huge when there is none
-    float fSkyShare;        // 0..1: scales the optical depth of sky pixels (0: the sky is left alone; 0 indoors)
+    float fSkyShare;  // 0..1: scales the optical depth of sky pixels (0: the sky is left alone; 0 indoors)
     // Light of the air (palette lock): lit air converges to afAmbientAir + fSunShare x (the fog colour shaped by the
     // phase, sun-coloured toward the sun); shadowed air to afAmbientAir. Exteriors split the fog colour by the ratio
     // of the flat ambient to the sunlight, the ambient share in the sky ambient's colour (its SH's mean); interiors

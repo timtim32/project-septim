@@ -4,10 +4,10 @@
 // from kVolNear to the volume's far distance. Three passes at the height fog point (after the world draw, before the
 // first-person view and HDR):
 //   inject     (compute, one thread per froxel): the medium's extinction from the height fog model (a haze that
-//              fades with distance from the camera plus a * exp(-b * (height - base))) and the sun's in-scattering: extinction * sun colour * phase *
-//              visibility through the cascades, with a Henyey-Greenstein phase blended with an isotropic share.
-//              Plus the ambient light of the air (unshadowed) and, at Ultra, up to eight point lights near the
-//              camera (unshadowed, attenuation (1 - (d / radius)^2)^2, isotropic).
+//              fades with distance from the camera plus a * exp(-b * (height - base))) and the sun's in-scattering:
+//              extinction * sun colour * phase * visibility through the cascades, with a Henyey-Greenstein phase
+//              blended with an isotropic share. Plus the ambient light of the air (unshadowed) and, at Ultra, up to
+//              eight point lights near the camera (unshadowed, attenuation (1 - (d / radius)^2)^2, isotropic).
 //   temporal   (compute, one thread per froxel): the inject runs at a jittered point in each froxel (Halton, 16
 //              frames); this pass reprojects the froxel's centre into last frame's volume, clamps that history to
 //              the current neighbourhood and blends 10% of the new sample in. Two history volumes swap each frame.
@@ -17,8 +17,9 @@
 //              target = scene * transmittance + in-scattered light, by blending (ONE, SRC_ALPHA).
 // Palette lock: lit air converges to the weather's fog colour, the colour the game gives air it has fogged: the
 // in-scattered light per unit extinction is fog colour x phase where the phase is below its mean (1), and fog colour
-// + (phase - 1) x sun colour toward the sun, times the sun's visibility. The fog wall: the engine has already blended the scene toward the fog colour by
-// f = saturate((distance - fog near) / (fog far - fog near)); the volume acts only on the unfogged share 1 - f:
+// + (phase - 1) x sun colour toward the sun, times the sun's visibility. The fog wall: the engine has already blended
+// the scene toward the fog colour by f = saturate((distance - fog near) / (fog far - fog near)); the volume acts only
+// on the unfogged share 1 - f:
 //   result = (1 - f) * (scene * T + L) + f * fog = engine image * T + (1 - f) * L + f * fog * (1 - T),
 // so at and beyond fog far (f = 1) the image is the engine's. Sky pixels (depth at the far plane) take the volume at
 // its far end, which is what terrain beyond the volume gets, with no engine fog (f = 0; the dome keeps its authored
@@ -222,7 +223,7 @@ const char kVolApply[] =
     "    vec2 uv = (vec2(p) + 0.5 - vol.depth.zw) * vol.pix.zw;\n"
     "    float d = texelFetch(uDepth, p, 0).r;\n"
     "    bool sky = d >= 0.999999;\n"
-    "    if (sky && vol.misc.x <= 0.0) discard;\n"   // the sky: see the file's comment
+    "    if (sky && vol.misc.x <= 0.0) discard;\n"  // the sky: see the file's comment
     "    float zr = sky ? 1e30 : vol.depth.y / (d - vol.depth.x);\n"
     "    float z = min(zr, vol.slices.y);\n"
     "    float n = vol.slices.w;\n"
@@ -246,7 +247,8 @@ const char kVolApply[] =
     "        float dh = (zb - zf) * (dir.x * vol.r0.z + dir.y * vol.r1.z + dir.z * vol.r2.z);\n"
     "        float x = max(vol.medium.y * dh, -40.0);\n"
     "        float g = abs(x) < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;\n"
-    "        float tb = exp(-4.0 * s * vol.medium.x * exp(-clamp(vol.medium.y * ha, -20.0, 80.0)) * (zb - zf) * length(dir) * g);\n"
+    "        float ext = 4.0 * s * vol.medium.x * exp(-clamp(vol.medium.y * ha, -20.0, 80.0));\n"
+    "        float tb = exp(-ext * (zb - zf) * length(dir) * g);\n"
     // Where that layer is thick, the sky lies behind the game's fog wall, which drops the volume's light (f = 1): the
     // sky's light converges to the fog colour as the wall's does; where the ray leaves the layer the lit air and its
     // sun glow stay.
@@ -256,8 +258,8 @@ const char kVolApply[] =
     "    float f = sky ? 0.0 : clamp((zr * length(dir) - vol.misc.y) / max(vol.misc.z - vol.misc.y, 1.0), 0.0, 1.0);\n"
     "    vec4 o = vec4((1.0 - f) * v.rgb + f * vol.fog.rgb * (1.0 - v.a), v.a);\n"
     "    int dbg = int(vol.grid.z);\n"
-    "    if (dbg == 1) outColor = vec4(o.rgb, 0.0);\n"   // the in-scattered light alone
-    "    else if (dbg == 2) {\n"                          // one slice of the inject volume: light per extinction
+    "    if (dbg == 1) outColor = vec4(o.rgb, 0.0);\n"  // the in-scattered light alone
+    "    else if (dbg == 2) {\n"  // one slice of the inject volume: light per extinction
     "        vec4 a = texture(uInjectRead, vec3(uv, (vol.grid.w + 0.5) / n));\n"
     "        outColor = vec4(a.rgb / max(a.a, 1e-9) * 0.25, 0.0);\n"
     "    } else outColor = o;\n"
