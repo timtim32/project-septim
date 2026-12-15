@@ -84,6 +84,15 @@ as in first person); changing modes 1 and 2 or the dialogue look; tuning the nea
   pc.b.x = K and pc.b.y = the dialogue weight (the fixed focus and transition there are unused), and the focus pass
   uses the free pc.frame lanes for the deadband and the flags (1 hold, 2 dialogue speaker, 4 pick).
 
+- **One mode (after the user's test).** iDOF: 0 off, any other value on (old 1-4 read as on), default 1. The
+  non-auto CoC path, mode 4's fade and the CPU focus easing of mode 2 go; the shader always runs the auto path.
+  Sky: the fallback is the far plane (1/f = 1/far, about 0 D), so looking at the sky only the near ground blurs.
+  iDOFFocus goes. The dialogue blur keeps mode 2's shape with r = iDOFDialogueRange / 100 (default 300, the old
+  default ratio 24000 / 8000; full blur at the speaker's distance x (1 + r)); iDOFTransition goes. Video menu: a
+  function-backed row Off / Subtle / Strong; Subtle sets iDOF 1 and aperture 300, Strong 600; the row shows Strong
+  for an aperture of 450 or more (the user's own tuning, 582, reads as Strong). Default on means about 0.64 ms at
+  3024x1210 in normal play (measured above) instead of mode 4's nothing outside dialogue; the user chose that.
+
 ## Risks / Trade-offs
 
 - [x3 still too subtle or too strong for the user] -> the aperture is live in the overlay; the smoke run reports the
@@ -137,3 +146,10 @@ world frozen).
 - Cost: gpu_fx_dof 0.644 ms (off -> auto) and 0.212 -> 0.638 ms (mode 1 -> auto) at 3024x1210. add-depth-of-field
   measured 0.239 ms for auto at 1512x917; scaled by the pixel count (2.6x) that is about 0.63 ms [estimate], so the
   eye model, the wider area and the trace-free focus pass add no measurable cost.
+- One mode (fourth run, user's ini with iDOF=3, strength 72, aperture 582; clear weather forced with fw 00038EEE;
+  window 3024x1834): iDOF read back as 1. Sky view (pitch -35): the frame's target was the far plane (283409, no
+  world in the centre area), rows 0-700 unchanged against off (0%), the whole frame 0.13% (bottom rows, near
+  ground). Off records gpu_fx_dof 0.000 ms, on 0.811 ms. Merchant dialogue (Rochelle Bantien at view depth 294):
+  face 0% changed against off, background 78% (mean 0.0070). The Video menu row could not be driven from vibctl;
+  Off / Subtle / Strong was checked by the user in game ("werkt goed"), and the ini afterwards held iDOF=1 and
+  iDOFAperture=582.

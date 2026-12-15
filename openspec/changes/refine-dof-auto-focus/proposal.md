@@ -22,8 +22,13 @@ come from the explore session of 2026-12-15 (notes: side-session note dof-human-
   from near to far than from far to near.
 - **Motion**: while the camera turns fast the focus is held, and while turning fast or moving at running speed the
   blur fades toward none; it returns once the camera settles.
-- **BREAKING (look)**: this replaces today's mode 3 look; no separate mode keeps it. Modes 1 and 2 do not change, and
-  the dialogue focus keeps today's look in every mode (in mode 3 the dialogue scene uses today's formula).
+- **BREAKING (look)**: this replaces today's mode 3 look; no separate mode keeps it. The dialogue focus keeps mode
+  2's look (only the background behind the speaker blurs).
+- **BREAKING (modes)**, after the user's test of the eye model (2026-12-15): auto focus becomes the only mode. Modes
+  1 (distant blur), 2 (distant + dialogue) and 4 (dialogue only, the former default) are removed; iDOF is 0 off,
+  anything else on, and on by default. The focus distance setting goes (the sky is far away, as an eye relaxes);
+  the transition setting becomes the dialogue blur range. The Video menu row offers Off, Subtle and Strong (eye
+  aperture 300% and 600%).
 
 Verify in game (Save 9, City Isle, mode 3): look at the distant hills: the bridge and ruins stay sharp (today they
 blur), only the ground within a few metres softens. Walk up to a wall or door within about 1.5 m and look at it: the
@@ -39,8 +44,9 @@ Market District: the scene looks as in mode 2. The weapon stays sharp throughout
 
 ### Modified Capabilities
 
-- `depth-of-field`: the auto focus requirement changes (eye blur model, focus target priority, deadband and dwell,
-  motion hold and fade); the dialogue focus look and modes 1 and 2 stay. This capability is introduced by
+- `depth-of-field`: the auto focus, dialogue focus and settings requirements change (eye blur model, focus target
+  priority, deadband and dwell, motion hold and fade, one mode); distant blur and dialogue-only-by-default are
+  removed. This capability is introduced by
   add-depth-of-field, which must be archived before this change.
 
 ## Impact
@@ -50,6 +56,8 @@ Market District: the scene looks as in mode 2. The weapon stays sharp throughout
 - `src/RHI/Vulkan/VkPost.cpp` (DofPass push constants and the focus state image), `src/RHI/RHI.h`
   (PostProcessParams fields).
 - `src/Oblivion/Misc/Main.cpp`: UpdateDofFocus (crosshair target depth from InterfaceManager's activation pick,
-  camera turn and move speed, fade), new setting iDOFAperture, overlay row; README and the settings comment block.
+  camera turn and move speed, fade), new settings iDOFAperture and iDOFDialogueRange, overlay rows, modes 1, 2 and 4
+  removed; `src/Oblivion/Interface/Menus/VideoMenu.cpp` (Off / Subtle / Strong); README and the settings comment
+  block.
 - Depends on add-depth-of-field (branch claude/add-depth-of-field-3b50a2, not archived yet).
 - Cost: expected near zero (estimate); measured once in the smoke run.

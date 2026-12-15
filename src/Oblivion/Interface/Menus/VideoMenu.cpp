@@ -918,6 +918,7 @@ extern SettingT<INISettingCollection> iVignette;
 extern SettingT<INISettingCollection> iFilmGrain;
 extern SettingT<INISettingCollection> iChromaticAberration;
 extern SettingT<INISettingCollection> iDOF;
+extern SettingT<INISettingCollection> iDOFAperture;
 extern SettingT<INISettingCollection> bReplaceSLS;
 extern SettingT<INISettingCollection> bReplaceLand;
 extern SettingT<INISettingCollection> iSunShadowQuality;
@@ -997,9 +998,9 @@ const char* const kapWater[] = {"Normal", "High"};
 const char* const kapWindow[] = {"Windowed", "Borderless"};
 const char* const kapLighting[] = {"Off", "Bloom", "HDR"};
 const char* const kapTonemap[] = {"Original", "ACES", "AgX"};
-// Depth of field: the menu's order (Off, Dialogue, Distant, Distant + Dialogue, Auto Focus) over iDOF's values.
-const SInt32 kaiDofSteps[] = {0, 4, 1, 2, 3};
-const char* const kapDof[] = {"Off", "Dialogue", "Distant", "Distant + Dialogue", "Auto Focus"};
+// Depth of field: Off, Subtle (eye aperture 300%), Strong (600%); an aperture of 450% or more reads as Strong.
+const SInt32 kaiDofSteps[] = {0, 1, 2};
+const char* const kapDof[] = {"Off", "Subtle", "Strong"};
 const char* const kapBloom[] = {"Original", "Soft"};
 #define N(a) ((SInt32)(sizeof(a) / sizeof(a[0])))
 
@@ -1264,6 +1265,16 @@ void SetBlood(const SettingRow&, SInt32 aiValue)
     TESObjectCELL::fDecalLifetime.uValue.f = aiValue ? 10.0f : 0.0f;
     Renderer::bDecalsOnSkinnedGeometry.uValue.b = aiValue == 2;
 }
+SInt32 GetDof(const SettingRow&)
+{
+    return iDOF.uValue.i == 0 ? 0 : iDOFAperture.uValue.i >= 450 ? 2 : 1;
+}
+void SetDof(const SettingRow&, SInt32 aiValue)
+{
+    iDOF.uValue.i = aiValue ? 1 : 0;
+    if (aiValue)
+        iDOFAperture.uValue.i = aiValue == 2 ? 600 : 300;
+}
 
 // ---- detail ----
 SInt32 GetViewDistance(const SettingRow&) { return Clamp(RoundF(SceneGraph::fNoLODFarDistancePct.uValue.f * 100.0f), 0, 100); }
@@ -1514,11 +1525,10 @@ void BuildRows(SettingsPage& p)
     p.Add(R(TAB_EFFECTS, "Chromatic Aberration", "Colored fringes toward the edges of the screen.")
         .Int(&iChromaticAberration).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF)
         .Preset(0, 0, 0, 0));
-    p.Add(R(TAB_EFFECTS, "Depth of Field", "Dialogue blurs the background behind the person you talk or trade with. "
-        "Distant also softens the distant land in normal play. Auto Focus keeps sharp what is at the centre of the "
-        "screen, near or far, and blurs what is in front of and behind it. Strength and distances are in the F10 "
-        "overlay.").Int(&iDOF).Steps(kaiDofSteps, N(kaiDofSteps)).Names(kapDof).Rule(NoMSAA).Preset(4, 4, 4, 4)
-        .Default(4));
+    p.Add(R(TAB_EFFECTS, "Depth of Field", "Focuses like an eye: what you look at is sharp, near or far, and the rest "
+        "softens by its distance from it; while talking or trading, the background behind the person blurs. Strong "
+        "blurs more. Strength and the eye aperture are in the F10 overlay.").Fn(GetDof, SetDof)
+        .Steps(kaiDofSteps, N(kaiDofSteps)).Names(kapDof).Rule(NoMSAA).Preset(1, 1, 1, 1).Default(1));
     p.Add(R(TAB_EFFECTS, "Blood", "Blood decals on the world and, at High, on bodies.").Section("Other")
         .Fn(GetBlood, SetBlood).Steps(kaiThree, 3).Names(kapOffLowHigh).Preset(2, 2, 2, 2).Default(2));
 

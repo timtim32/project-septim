@@ -464,7 +464,7 @@ void VulkanDevice::DofTrace(VkCommandBuffer hCmd, GpuImage& kFocus, float fFar)
 // Depth of field: kIn (full size, shader-read) into hOutView (kOut). W_ApplyPostProcess made its images and
 // pipelines and checked the depth pyramid.
 // Bindings of the CoC pass and the composite: 0 the colour, 1 the far blur (composite), 2 the linear depth, 3 the first
-// person mask, 4 the auto focus (1x1), 5 the near layer (composite); unused ones hold the linear depth.
+// person mask, 4 the focus state (2x1), 5 the near layer (composite); unused ones hold the linear depth.
 void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, GpuImage& kIn, GpuImage& kOut,
                            VkImageView hOutView)
 {
@@ -478,14 +478,16 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
     bool bMask = m_uiDofMaskPresent == m_uiPresents && m_kDofMask.image;
     if (bMask)
         m_kDofMask.lastUse = m_kDofMask.lastMainUse = m_uiSerial;
-    bool bAuto = k.bDofAuto;
 
-    // The largest radius scales with the image height: 8 half-size texels at 1440 lines and full strength. Auto focus
-    // scales it by the motion fade.
+    // The largest radius scales with the image height: 8 half-size texels at 1440 lines and full strength, times the
+    // motion fade. The eye model: the blur circle's angle is aperture x 4 mm x |1/z - 1/f| (metres, 70 units each),
+    // its radius in half-size texels that angle x projY x viewport height / 8; over the unfaded largest radius it is
+    // the CoC, so pc.b.x = K with CoC = K (1/f - 1/z) on depths over far. pc.b.y = the dialogue weight, pc.c.z = the
+    // dialogue blur range.
     float fFar = std::max(m_fPyrFar, 1.0f);
     float fRadius0 = k.fDofStrength * (float)hh / 90.0f;
-    float fFade = bAuto ? std::min(std::max(k.fDofMotionFade, 0.0f), 1.0f) : 1.0f;
-    float fRadius = fRadius0 * fFade;
+    float fFade = std::min(std::max(k.fDofMotionFade, 0.0f), 1.0f);
+    float fVpH = std::max(m_afPyrViewport[3], 1.0f);
     float afBase[16] = {1.0f / hw,
                         1.0f / hh,
                         (float)hw,
@@ -494,30 +496,20 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
                         m_afPyrViewport[1],
                         m_afPyrViewport[2],
                         m_afPyrViewport[3],
-                        k.fDofFocus / fFar,
-                        std::max(k.fDofTransition, 1.0f) / fFar,
-                        fRadius,
-                        (bMask ? 1.0f : 0.0f) + (bAuto ? 2.0f : 0.0f),
+                        std::max(k.fDofAperture, 0.0f) * 0.035f * std::fabs(k.fDofProjY) * fVpH /
+                            (fFar * std::max(fRadius0, 1e-3f)),
+                        std::min(std::max(k.fDofDialogueWeight, 0.0f), 1.0f),
+                        fRadius0 * fFade,
+                        bMask ? 1.0f : 0.0f,
                         (float)w,
                         (float)h,
-                        std::max(k.fDofRatio, 0.01f),
+                        std::max(k.fDofDialogueRange, 0.01f),
                         0.0f};
-    // Auto focus's eye model: the blur circle's angle is aperture x 4 mm x |1/z - 1/f| (metres, 70 units each), its
-    // radius in half-size texels that angle x projY x viewport height / 8; over the unfaded largest radius it is the
-    // CoC, so pc.b.x = K with CoC = K (1/f - 1/z) on depths over far. pc.b.y = the dialogue weight (transition model).
-    if (bAuto)
-    {
-        float fVpH = std::max(m_afPyrViewport[3], 1.0f);
-        afBase[8] = std::max(k.fDofAperture, 0.0f) * 0.035f * std::fabs(k.fDofProjY) * fVpH /
-                    (fFar * std::max(fRadius0, 1e-3f));
-        afBase[9] = std::min(std::max(k.fDofDialogueWeight, 0.0f), 1.0f);
-    }
     const VkImageLayout eRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, eGen = VK_IMAGE_LAYOUT_GENERAL;
     VkImageView hPyr = m_kPyrLinear.sampledView;
 
-    // Auto focus: the eased focus into the other 1x1 image, from the previous one (reset when it is not last frame's).
+    // The focus state into the other image, from the previous one (reset when it is not last frame's).
     GpuImage* pFocus = nullptr;
-    if (bAuto)
     {
         uint32_t uiPrev = m_uiDofFocusIndex, uiNext = uiPrev ^ 1u;
         bool bReset = m_uiDofFocusPresent + 1 != m_uiPresents;
@@ -538,7 +530,7 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
                              m_afPyrViewport[1],
                              m_afPyrViewport[2],
                              m_afPyrViewport[3],
-                             k.fDofFocus / fFar,
+                             1.0f,  // the sky: far away
                              k.fDofTarget > 0.0f ? k.fDofTarget / fFar : 0.0f,
                              std::min(std::max(k.fDofDeltaTime, 0.0f), 0.25f),
                              bReset ? 1.0f : 0.0f,
@@ -558,17 +550,12 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
         m_uiDofFocusPresent = m_uiPresents;
     }
 
-    VkImageLayout aeLayouts[6] = {eRead, eRead, eGen, bMask ? eRead : eGen, bAuto ? eRead : eGen, eGen};
-    VkImageView ahIn[6] = {kIn.sampledView,
-                           kIn.sampledView,
-                           hPyr,
-                           bMask ? m_kDofMask.sampledView : hPyr,
-                           bAuto ? pFocus->sampledView : hPyr,
-                           hPyr};
+    VkImageLayout aeLayouts[6] = {eRead, eRead, eGen, bMask ? eRead : eGen, eRead, eGen};
+    VkImageView ahIn[6] = {
+        kIn.sampledView, kIn.sampledView, hPyr, bMask ? m_kDofMask.sampledView : hPyr, pFocus->sampledView, hPyr};
     PostDraw(hCmd, m_kDofHalfA, m_kDofHalfA.sampledView, hCoc, ahIn, 5, afBase, false, aeLayouts);
     Transition(hCmd, m_kDofHalfA, eRead);
-    // Auto focus: the near layer from the CoC image before the far gather overwrites it.
-    if (bAuto)
+    // The near layer from the CoC image before the far gather overwrites it.
     {
         PostDraw(hCmd, m_kDofNear, m_kDofNear.sampledView, PostPipeline(POST_DOF_NEAR, eHalf), &m_kDofHalfA.sampledView,
                  1, afBase);
@@ -593,11 +580,8 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
     afComp[12] = (float)k.iDofDebug;
     afComp[13] = m_fPyrNearOverFar;
     ahIn[1] = m_kDofHalfA.sampledView;
-    if (bAuto)
-    {
-        ahIn[5] = m_kDofNear.sampledView;
-        aeLayouts[5] = eRead;
-    }
+    ahIn[5] = m_kDofNear.sampledView;
+    aeLayouts[5] = eRead;
     PostDraw(hCmd, kOut, hOutView, hComp, ahIn, 6, afComp, false, aeLayouts);
 }
 
@@ -665,9 +649,8 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
               EnsurePostImage(m_kDofHalfB, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofHalfB") &&
               PostPipeline(POST_DOF_COC, VK_FORMAT_R16G16B16A16_SFLOAT) &&
               PostPipeline(POST_DOF_BLUR, VK_FORMAT_R16G16B16A16_SFLOAT) &&
-              PostPipeline(POST_DOF_COMPOSITE, kBack.format);
-    if (bOk && bDof && k.bDofAuto)
-        bOk = EnsurePostImage(m_kDofNear, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofNear") &&
+              PostPipeline(POST_DOF_COMPOSITE, kBack.format) &&
+              EnsurePostImage(m_kDofNear, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofNear") &&
               EnsurePostImage(m_akDofFocus[0], 2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, "DofFocus0") &&
               EnsurePostImage(m_akDofFocus[1], 2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, "DofFocus1") &&
               PostPipeline(POST_DOF_NEAR, VK_FORMAT_R16G16B16A16_SFLOAT) &&

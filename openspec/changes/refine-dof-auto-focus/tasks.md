@@ -26,6 +26,12 @@
 - [x] 5.2 In-game check on the ultrawide window (21:9): hills view and near wall in mode 3, centre area and edges behave as at 16:10
 - [x] 5.3 Update README.md's depth of field section for the new mode 3 behaviour and the overlay status text; verify every setting name in README matches the code
 
+## 6. One mode (after the user's test)
+
+- [x] 6.1 Remove modes 1, 2 and 4: iDOF 0 off / other on (default 1), the auto path only in the shaders and DofPass, mode 4's fade and mode 2's CPU easing gone, sky fallback the far plane, iDOFFocus and iDOFTransition replaced by iDOFDialogueRange; verify the build and that an ini with iDOF=4 runs auto focus (status text)
+- [x] 6.2 Video menu row Off / Subtle / Strong over iDOF and iDOFAperture; verify by setting the row's values through the settings (Subtle -> aperture 300, Strong -> 600) and that an aperture of 582 reads as Strong (checked by the user in game, 2026-12-15)
+- [x] 6.3 Smoke run at City Isle and the Market District (Save 9, clear weather forced with fw, 60 fps cap, sound off): sky view blurs only the near ground, merchant dialogue face as sharp as off at strength 72, iDOF 0 records no gpu_fx_dof; README and the settings comment block updated, every setting name matching the code
+
 ## Workflow follow-up
 
 - Archive add-depth-of-field before this change, so the depth-of-field spec this delta modifies exists.

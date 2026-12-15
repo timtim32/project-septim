@@ -276,32 +276,27 @@ the port:
   - iVignetteRadius=50: 0-100, how far from the centre the vignette starts
   - iFilmGrain=0: animated luma grain 0-100, strongest in the midtones
   - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
-- [Display] iDOF=4: depth of field in the post stage, right after anti-aliasing. 4 (the default) dialogue only: in
-  normal play it records nothing; while a dialogue or barter menu is open the background behind the speaker blurs,
-  fading in and out over about half a second. 0 off, 1 distant blur (the world
-  softens beyond the focus distance, so the distant land loses its flat look), 2 also dialogue focus (while a dialogue
-  or barter menu is open the focus moves to the speaker's head over about half a second, and back when it closes),
-  3 auto focus, like an eye (what you look at is sharp at any distance and the rest blurs by its difference in
-  1/distance, as a real eye does: looking into the distance only the ground within a few metres softens, looking at
-  something near the distance softens). The focus goes to the thing under the crosshair you can activate when the
-  centre of the screen shows it, else to a centre-weighted area (on the sky: the focus distance); it ignores small
-  depth changes such as grass and edges, moves only after a new depth has held for 0.2 s and then settles in about
-  half a second. While the camera turns fast the focus is held, and turning fast or running fades the blur out until
-  the camera settles. An open dialogue or barter menu's speaker takes the focus with the look of mode 2. The first person weapon and hands are never blurred. Reads the depth pyramid, which it turns on; does not work with
-  MSAA. Video menu: Effects > Depth of Field (Off, Dialogue, Distant, Distant + Dialogue, Auto Focus); the rest in the
-  F10 overlay ("Image/Depth of field"). Off, at strength 0, or in mode 4 outside a dialogue it records nothing
+- [Display] iDOF=1: depth of field in the post stage, right after anti-aliasing: auto focus like an eye (0 off,
+  anything else on; the older modes 1-4 all read as on). What you look at is sharp at any distance and the rest blurs
+  by its difference in 1/distance, as a real eye does: looking into the distance only the ground within a few metres
+  softens, looking at something near the distance softens, and on the sky the focus is far away. The focus goes to
+  the thing under the crosshair you can activate when the centre of the screen shows it, else to a centre-weighted
+  area; it ignores small depth changes such as grass and edges, moves only after a new depth has held for 0.2 s and
+  then settles in about half a second. While the camera turns fast the focus is held, and turning fast or running
+  fades the blur out until the camera settles. While a dialogue or barter menu is open the focus goes to the speaker's
+  head and only the background behind them blurs; the speaker stays sharp. The first person weapon and hands are
+  never blurred. Reads the depth pyramid, which it turns on; does not work with MSAA. Video menu: Effects > Depth of
+  Field (Off, Subtle: eye aperture 300%, Strong: 600%; an aperture of 450% or more shows as Strong); the rest in the
+  F10 overlay ("Image/Depth of field"). Off, or at strength 0, it records nothing
   - iDOFStrength=50: percent of the largest blur radius (at 100: 8 half-resolution pixels at 1440 lines, scaled with
     the height)
-  - iDOFFocus=8000: view depth in world units where the blur starts; nearer stays sharp (auto focus: the focus while
-    the screen centre shows the sky)
-  - iDOFTransition=24000: world units from the focus to full blur. During dialogue focus it scales with the focus (a
-    speaker at 1/50 of iDOFFocus gets 1/50 of the transition), so the background behind them blurs (in every mode,
-    the speaker and what is in front of them stay sharp). Not used by auto focus outside a dialogue
-  - iDOFAperture=300: auto focus's eye aperture, percent of a 4 mm pupil (25-1000; 100 is a real eye and barely
-    noticed, 300 noticeable, higher more cinematic). Strength still caps the largest blur
+  - iDOFAperture=300: the eye aperture, percent of a 4 mm pupil (25-1000; 100 is a real eye and barely noticed, 300
+    noticeable, higher more cinematic). Strength still caps the largest blur
+  - iDOFDialogueRange=300: during a dialogue the background is fully blurred at the speaker's distance x (1 + this /
+    100); lower blurs sooner behind the speaker
   - iDOFDebug=0: 1 the linear depth as the post stage reads it, 2 the first person mask in red, 3 the blur amount
-    (behind the focus blue, in front orange), 4 auto focus trace: RHI.log gets the focus, its candidate and source,
-    the hold, the motion fade and the camera's turn and move speed ten times a second
+    (behind the focus blue, in front orange), 4 focus trace: RHI.log gets the focus, its candidate and source, the
+    hold, the motion fade and the camera's turn and move speed ten times a second
 - [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; Video menu:
   Graphics > Tonemapping, and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
   to clip to white roll off instead. Shadows and dark midtones keep the original values (the curves' toes would crush
