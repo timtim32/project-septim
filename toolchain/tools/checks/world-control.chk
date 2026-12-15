@@ -1,0 +1,33 @@
+# World control check: move, freeze, console --ref at City Isle (Save 9), then a mark in another worldspace (cow).
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/world-control.chk
+# FF000811 is the mud crab by the City Isle pier in Save 9.
+start --save "Save 9" --label world-control
+ref player
+expect ref.ref == 00000014
+move player 47450 82946 199 71
+expect move.x ~= 47450±1
+console --ref player "getpos x"
+expect console.ref == 00000014
+expect console.lines.0 contains 47450
+refs --radius 4000
+expect refs.count > 0
+move FF000811 47500 83100 199 90
+freeze FF000811
+expect freeze.frozen == true
+wait seconds 2
+ref FF000811
+expect ref.x ~= 47500±1
+expect ref.y ~= 83100±1
+expect ref.heading ~= 90±1
+expect ref.frozen == true
+expect ref.processing == false
+unfreeze all
+expect unfreeze.count == 1
+ref FF000811
+expect ref.processing == true
+mark ICMarketDistrict-130024
+state
+expect state.worldspace == ICMarketDistrict
+expect state.player.x ~= 32512±1
+expect state.player.y ~= 69371±1
+quit

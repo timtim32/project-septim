@@ -74,6 +74,12 @@ uint64_t LastEventFrame(EventType aeType);
 // names (index = DebugViewParams::iProbeView).
 void SetProbeMode(bool abOn);
 const char* ProbeCrosshairText();
+// World commands (World.cpp): around a save, the actors `vibctl freeze` holds get their processing as it was before
+// the freeze, so the save never stores them frozen; after it they are frozen again.
+void BeforeSave();
+void AfterSave();
+// Releases every actor `vibctl freeze` holds (vibctl quit, the run's time limit); returns how many.
+int ReleaseAllFrozen();
 extern const char* const kProbeViewNames[];
 extern const int kProbeViewCount;
 #else
@@ -83,6 +89,9 @@ inline void ConsoleLine(const char*, va_list) {}
 inline const char* StatusText() { return nullptr; }
 inline void SetProbeMode(bool) {}
 inline const char* ProbeCrosshairText() { return ""; }
+inline void BeforeSave() {}
+inline void AfterSave() {}
+inline int ReleaseAllFrozen() { return 0; }
 #endif
 
 #ifdef VIBLIVION_DEV_TOOLS

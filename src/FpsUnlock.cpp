@@ -386,6 +386,7 @@ void FpsUnlock::CountAudio(AudioEvent aeEvent)
 // Quits as the window's close button does; the window's handler sets Main::bQuitGame.
 static void HarnessQuit()
 {
+    devtools::ReleaseAllFrozen();  // vibctl freeze: nothing of it outlives the run
     char acAudio[200];
 #ifdef VIBLIVION_SDL
     UInt32 uiBackendErrors = port::AudioErrorCount();
@@ -1156,7 +1157,7 @@ bool FpsUnlock::QHarnessAutoAnswer(const char* apText)
 // One harness command: the extra commands below (FlyCam, Heading, VideoMenu, RunScriptFile, ...) or any console
 // command, compiled and run as the console does. Used by the sHarnessConsole timeline and by vibctl's console
 // command (src/DevTools); logged to Harness.log as "console: <command>".
-void FpsUnlock::RunCommand(const char* acCmd)
+void FpsUnlock::RunCommand(const char* acCmd, TESObjectREFR* apRef)
 {
     InterfaceManager* pIM = InterfaceManager::Instance(false, true);
     if (!_stricmp(acCmd, "OpenInventory"))  // no console command for it: the Tab key path
@@ -1273,7 +1274,7 @@ void FpsUnlock::RunCommand(const char* acCmd)
         Script kScript;
         kScript.SetTemporary();
         kScript.SetText(acCmd);
-        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, 0);
+        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, apRef);
     }
     char acMsg[240];
     _snprintf(acMsg, sizeof(acMsg) - 1, "console: %s", acCmd);
