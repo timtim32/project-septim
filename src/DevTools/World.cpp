@@ -17,6 +17,8 @@
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/MobileObject.h"
 #include "Oblivion/AI/PlayerCharacter.h"
+#include "Oblivion/Interface/FaderManager.h"
+#include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/Menus/HUDInfoMenu.h"
 #include "OBSE/Access.h"
 #include "RHI/RHI.h"
@@ -468,6 +470,26 @@ CommandStatus CmdMove(Command& c)
 }
 
 // ---- freeze and unfreeze -------------------------------------------------------------------------------------------
+namespace
+{
+// A load still finishing: its loading menu, or the fade from black that closes it. The fade runs on the game timer,
+// so a world hold taken now would keep the loading screen up until unfreeze world.
+bool LoadFinishing()
+{
+    return !InWorld() || Tile::GetMenuByClass(Interface::eLoadingMenu) ||
+           (pFaderManager && pFaderManager->IsFaderActive(FADER_TO_BLACK));
+}
+
+CommandStatus FreezeWorld(Command& c)
+{
+    bool bChanged = !s_bWorldHeld;
+    SetWorldHold(true, "vibctl freeze world");
+    WriteWorldHold(c.kResult, bChanged);
+    c.kStatus = "world frozen";
+    return CMD_DONE;
+}
+}  // namespace
+
 CommandStatus CmdFreeze(Command& c)
 {
     std::string kArg = c.Arg("ref");
@@ -477,11 +499,16 @@ CommandStatus CmdFreeze(Command& c)
         return c.Fail("not in the world", "state");
     if (kArg == "world")
     {
-        bool bChanged = !s_bWorldHeld;
-        SetWorldHold(true, "vibctl freeze world");
-        WriteWorldHold(c.kResult, bChanged);
-        c.kStatus = "world frozen";
-        return CMD_DONE;
+        if (!LoadFinishing())
+            return FreezeWorld(c);
+        // Right after a load or a move to another place: hold once the loading screen and its fade are done.
+        c.kPoll = [](Command& c) {
+            if (LoadFinishing())
+                return Now() - c.fStarted > 30.0 ? c.Fail("freeze world: the load did not finish in 30 s", "timeout")
+                                                 : CMD_PENDING;
+            return FreezeWorld(c);
+        };
+        return CMD_PENDING;
     }
     TESObjectREFR* pRef = RefArg(c);
     if (!pRef)

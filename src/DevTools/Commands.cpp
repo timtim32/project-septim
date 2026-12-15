@@ -11,6 +11,7 @@
 #include "TESShared/Settings/Setting.h"
 #include "BSShared/BSUtilities.h"
 #include "Oblivion/AI/PlayerCharacter.h"
+#include "Oblivion/Interface/FaderManager.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "OBSE/Access.h"
@@ -712,8 +713,8 @@ CommandStatus CmdWait(Command& c)
     uint64_t uiFrames = (uint64_t)c.Num("frames", 0);
     double fSeconds = c.Num("seconds", 0.0);
     int iIdle = (int)c.Num("idle_frames", 30);
-    if (kWhat != "in-world" && kWhat != "frames" && kWhat != "seconds" && kWhat != "shaders-idle")
-        return c.Fail("wait in-world | frames N | seconds S | shaders-idle", "args");
+    if (kWhat != "in-world" && kWhat != "frames" && kWhat != "seconds" && kWhat != "shaders-idle" && kWhat != "fade")
+        return c.Fail("wait in-world | frames N | seconds S | shaders-idle | fade", "args");
     c.kPoll = [=](Command& c) {
         bool bDone;
         if (kWhat == "in-world")
@@ -722,6 +723,9 @@ CommandStatus CmdWait(Command& c)
             bDone = GetFrame() >= c.uiStartFrame + uiFrames;
         else if (kWhat == "seconds")
             bDone = Now() >= c.fStarted + fSeconds;
+        else if (kWhat == "fade")  // a load's fade from black: its loading menu closed, the fader not let go yet
+            bDone = InWorld() && pFaderManager && pFaderManager->IsFaderVisible(FADER_TO_BLACK) &&
+                    !Tile::GetMenuByClass(Interface::eLoadingMenu);
         else
         {
             uint64_t uiLast = LastEventFrame(EV_SHADER);

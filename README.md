@@ -336,7 +336,7 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl freeze 0001C4BC              # one actor's AI, movement and animation stop in its pose; unfreeze REF|all
     vibctl freeze world                 # the whole world held while it keeps drawing; unfreeze world (see "Frozen frames and A/B")
     vibctl ab Display:iContactShadowStrength 0 100 [--region R] [--buffers world,final,depth] [--eps E]   # setting A against B
-    vibctl wait in-world | frames 30 | seconds 2 | shaders-idle [--timeout 60]
+    vibctl wait in-world | frames 30 | seconds 2 | shaders-idle | fade [--timeout 60]   # fade: see "Loads and fades"
     vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
@@ -415,6 +415,17 @@ A check file is a list of vibctl commands with expectations, run by `vibctl chec
 
 toolchain/tools/checks/settings-live.chk runs the settings sweep at City Isle and expects no failures; run it after
 adding or changing an F10 row.
+
+### Loads and fades
+
+A load (a save, `coc`, `cow`, a door, `vibctl mark` to another place) ends in a fade from black: its first visible
+frame closes the loading menu, its tenth lets the fader go, a few frames after `start` and `wait in-world` return.
+A second load in between used to open a loading menu nothing closed, so the game stayed in menu mode behind a full
+bar (`menu: true`, the hour standing still); the fade now counts again from its first frame, with the load event
+"fade counted again". `vibctl wait fade` returns inside that window (loading menu closed, fader not let go), so a
+check can time a move into it; toolchain/tools/checks/loading-race.chk does, and pins the fix. The fade runs on
+the game timer, so `freeze world` sent while a loading menu or its fade is up waits for them (at most 30 s) and
+then holds.
 
 `#` starts a comment. Each command prints ok, each expectation PASS or FAIL with the value it found (`<missing>` for
 a path the reply does not have). A failed expectation does not stop the check; a failed command does. The exit code
@@ -529,7 +540,8 @@ Eye adaptation follows the frame delta, so the exposure holds too. While held, t
 shadow faces are redrawn every frame (a frame with a cached cascade and one with a redrawn one differ a little), which
 costs about 0.3 ms more GPU time ("other" in VkProfile.csv). The camera stays free (`cam`, `focus`, `mark`) and
 console commands still act: `console "set gamehour to 15"` moves the sun while held. `unfreeze world` continues
-where it stood: no jump in game time (0.0004 h after a 60 s hold), and NPCs walk again. A load, or a move to another
+where it stood: no jump in game time (0.0004 h after a 60 s hold), and NPCs walk again. Sent during a load's loading menu or fade
+from black, it waits for them first (see "Loads and fades"). A load, or a move to another
 worldspace or interior, releases the hold with an event; nothing of it is saved. The world hold and the actor
 freezes are independent: `unfreeze all` releases the actors and leaves the world held. `state` gives
 `world_frozen`, and the status line shows `[world frozen]`.

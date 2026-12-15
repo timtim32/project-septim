@@ -6688,6 +6688,18 @@ void Main::Swap()
         Renderer::UpdateGamma();
     if (pFaderManager->IsFaderVisible(FADER_TO_BLACK))
     {
+#ifdef VIBLIVION
+        // A load that starts during this fade (cow or coc from the console or vibctl a few frames after a save load)
+        // opens a new loading menu after frame 1 closed the last one, and its CreateFader returns early because this
+        // fader is still fading in. Frame 10 would then let the fader go with that menu still open: the game stayed
+        // in menu mode behind a full loading bar for good. Count the fade again from frame 1, as the load's own fade.
+        if (g_iFadeFrame > 0 && Tile::GetMenuByClass(Interface::eLoadingMenu))
+        {
+            devtools::Event(devtools::EV_LOAD, "loading menu opened during the fade at its frame %d: fade counted again",
+                            (int)g_iFadeFrame);
+            g_iFadeFrame = 0;
+        }
+#endif
         switch (++g_iFadeFrame)
         {
         case 1:
