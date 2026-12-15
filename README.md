@@ -364,7 +364,8 @@ working and user folder, so its logs, ini and saves stay in the run and your own
 game is killed. Without --save it loads your newest save (not the quick or auto save). Runs mute the sound, cap at
 60 fps, stay active in the background, skip the intro and logo movies, load the save as soon as the menu's loader
 tasks are done (fHarnessLoadDelay=0; about 1.5 s to the world) and quit after 600 s (fHarnessMaxRunTime, also a
---set); a watchdog kills a hung game 30 s later. `start` returns once the game is in the world (--menu: once it
+--set); a watchdog kills a hung game 30 s later. A run opens behind the app you work in (VIBLIVION_BACKGROUND=1):
+it takes neither the focus nor the mouse until you click into its window. `start` returns once the game is in the world (--menu: once it
 listens) and lists the load phases.
 
 One run at a time per game folder: the watchdog holds viblivion-run.lock there, and bench.py takes the same lock, so a

@@ -83,6 +83,8 @@ namespace port
         return "";
     }
 
+    bool g_bRelativeMousePending;
+
     void InputInit(bool abExclusiveMouse)
     {
         for (UInt32 i = 0; i < sizeof(s_akKeyMap) / sizeof(s_akKeyMap[0]); ++i)
@@ -93,7 +95,10 @@ namespace port
         // No mouse; touches arrive as SDL's synthesised mouse, whose deltas move the menu cursor.
         (void)abExclusiveMouse;
 #else
-        if (abExclusiveMouse)
+        // A background start does not take the mouse from the app the user works in (PlatformSDL takes it at focus).
+        if (abExclusiveMouse && BackgroundStart() && !SDL_GetKeyboardFocus())
+            g_bRelativeMousePending = true;
+        else if (abExclusiveMouse)
             SDL_SetRelativeMouseMode(SDL_TRUE);
 #endif
     }

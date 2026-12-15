@@ -455,7 +455,8 @@ def watchdog(run):
     lock = RunLock(info['game_dir'])
     lock.take(wait=True, on_wait=lambda h: say(state='waiting for the run lock', holder=h))
     lock.write(tool='vibctl', run=run)
-    env = dict(os.environ, VIBLIVION_USER_DIR=run)
+    # VIBLIVION_BACKGROUND: the game opens behind the user's apps and takes no focus or mouse until clicked.
+    env = dict(os.environ, VIBLIVION_USER_DIR=run, VIBLIVION_BACKGROUND='1')
     with open(os.path.join(run, 'game.log'), 'w') as log:
         proc = subprocess.Popen([info['exe']], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL)
