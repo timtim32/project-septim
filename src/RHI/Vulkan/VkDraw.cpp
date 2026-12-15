@@ -838,19 +838,22 @@ void VulkanDevice::LogReceiverAudit()
     if (m_kReceiverAudit.empty())
         return;
     Log("Receiver audit: %zu pixel shaders by frame %llu", m_kReceiverAudit.size(), (unsigned long long)m_uiPresents);
-    // Gap: draws with the sun cascades or a shadowed point light on that did not look them up. Per vertex: the shader
-    // sums some lights per vertex (hair, SpeedTree), so part of its light stays unshadowed whatever it looks up.
+    // Gap: draws of a lighting shader (one of the generated table's families) with the sun cascades or a shadowed point
+    // light on that did not look them up. Other shaders (sky, the engine's fog pass SLS1030 with the sky's bytecode,
+    // particles, effects; the water, which has its own class) are listed as not a lighting family, never a gap (as
+    // coverage counts them). Per vertex: the shader sums some lights per vertex (hair, SpeedTree), so part of its
+    // light stays unshadowed whatever it looks up.
     for (const auto& e : m_kReceiverAudit)
     {
         const ReceiverAudit& a = e.second;
         bool bPerVertex = false;
         const char* pName = LitShaderName(e.first, bPerVertex);
-        bool bGap = a.sunLooked < a.sunDraws || a.pointLooked < a.pointDraws;
-        Log("Receiver audit: ps %016llx %s sun %llu/%llu point %llu/%llu slots 0x%X class %u%s%s%s",
+        bool bGap = pName && (a.sunLooked < a.sunDraws || a.pointLooked < a.pointDraws);
+        Log("Receiver audit: ps %016llx %s sun %llu/%llu point %llu/%llu slots 0x%X class %u%s%s%s%s",
             (unsigned long long)e.first, pName ? pName : "-", (unsigned long long)a.sunLooked,
             (unsigned long long)a.sunDraws, (unsigned long long)a.pointLooked, (unsigned long long)a.pointDraws,
             a.slots, (unsigned)a.replClass, a.replaced ? " replaced" : "", bPerVertex ? " per-vertex lights" : "",
-            bGap ? " GAP" : "");
+            pName ? "" : " not a lighting family", bGap ? " GAP" : "");
     }
 }
 

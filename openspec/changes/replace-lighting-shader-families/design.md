@@ -267,8 +267,12 @@ revert; no data changes.
   Vegetation/highDetail 52.5%, Vegetation/leaf 12.5%, original lit 0%. `pick` on grass in a tree's shadow names
   GRASS2002 (the patched translation) with sunVis 0, cascade 0; over the grass under the tree (1600 900 3000 1500)
   sunVis mean 0.37, p50 0.095 [measured]. The off state of GRASS2002 is 0.000000 (comparison, `rlsf8` and today at
-  Mandil). The terrain's blended texture layers there are still the original ps cf9adac663942577 (no sun term; the
-  receiver audit's unnamed class-0 gap), outside this change.
+  Mandil). What `pick` showed there as the original ps cf9adac663942577 over the terrain ("Block (0,0)") is not a
+  texture layer: it is SLS1030 (`lighting\1x\p\base.p` with FOG, `mov oC0, v0`, the same bytecode as SKY.pso),
+  the engine's separate fog pass (`BSSM_FOG`: blended src_alpha over the lit terrain, z-equal), which has no light to
+  shadow. The receiver audit's "unnamed class-0 gap" was this pass and the sky. The audit now only calls a lighting
+  shader (one of the generated table's families) a gap and lists the others as "not a lighting family", as coverage
+  already counted them; at the grass mark (run `audit`, 12:00, 1300 frames) it lists no gap [measured].
 - **Task 8.2**: Save 9 (City Isle) no longer exists, so the smoke runs are the ones above: comparison with the
   features off at Mandil and Elisa (every drawn row 0.000000 but WATER000, the water style, outside this change),
   sun shadows at noon (Merchants Inn street, grass mark), point shadows at 22:00 in the Market District and in
