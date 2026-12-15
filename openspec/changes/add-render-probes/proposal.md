@@ -8,72 +8,84 @@ When the user reports what they see ("hair is partly lit in shadow", Market Dist
 - what the shadow and light terms were there.
 
 The existing aids are totals per shader over a whole run (the receiver audit, comparison mode) or pictures to look at
-(`iSunShadowDebug`). The agent works far more reliably with numbers than with judging images. So the renderer's
-intermediate values should be readable as data, per pixel and per region, with on-screen views only as a complement.
+(`iSunShadowDebug`, the depth-pyramid and sky-ambient debug views). The agent works far more reliably with numbers
+than with judging images. So the renderer's intermediate values should be readable as data, per pixel and per region,
+with one on-screen view as a complement.
+
+What the renderer already has (checked in the code, 2026-12-15):
+- The world target holds display-encoded colour (FP16 with HDR on), not linear light: the game shades in display
+  space. The depth buffer, the GTAO image (half size), the contact shadow term (full size) exist as images.
+- The **receiver tag**, an R32G32_UINT colour attachment on the passes of the world target (reduce-lighting-cost):
+  `r` the sky-occlusion mark, `g` the sun record (view depth, sun visibility, sun share). Only receivers write it;
+  every other pipeline has write mask 0 for it. A colour attachment keeps Apple's hidden surface removal on, where a
+  storage write turned it off (about 4 ms measured there).
+- Every lit replacement row, the hand-written GLSL sources and the patched DXSO translations (hair HAIR2000, AD,
+  DiffusePt, grass), takes its shadow terms through the same helpers: the sun visibility, the point-light visibility
+  per slot and the sky ambient.
+- Engine fog and height fog are functions of distance and the frame's fog parameters; the cascade a pixel uses
+  follows from its view depth.
+- vibctl's `expect` already tests any path of a reply, so check files need no change to test probe values.
 
 ## What Changes
 
-- **Debug buffers**, written only while probes are on (no cost when off):
-  - linear scene colour before tonemapping, and the final colour;
-  - linear depth;
-  - sun visibility and cascade index;
-  - ambient occlusion;
-  - sky ambient, contact shadow and point-light shadow terms;
-  - fog factor;
-  - a draw ID.
+- **Probe mode**, off at start, turned on by the first probe command or the buffer view, and kept on until
+  `vibctl probe off` or the end of the run. While on:
+  - the receiver tag widens to four channels and is on every world-target pass each frame;
+  - every pipeline that writes colour there also writes its **draw ID**;
+  - the light-term helpers record their terms, and the receivers (GLSL and patched translations) write them packed into
+    the fourth channel: sky-ambient ratio, point-light visibility per slot, the cascade used;
+  - the draw path keeps a **draw table** for the frame.
 
-  The replacement shaders get a debug output path for their light terms. The draw ID is an R32 colour attachment, not
-  a storage write, so Apple's hidden surface removal stays on (see reduce-lighting-cost).
-- **Probe commands** in `vibctl`, all returning numbers:
-  - `probe X Y`: every buffer's value at a pixel.
-  - `region NAME|x0 y0 x1 y1 BUFFER`: mean, min, max, p5/p50/p95 and a histogram. Luminance clipping is reported as a
-    percentage.
-  - `line x0 y0 x1 y1 BUFFER`: the values along a line, to find edges, seams and halos.
-  - `temporal REGION BUFFER --frames N`: per-pixel variance over N frames, to catch shimmer, flicker and cascade pops
-    without a video.
-- **Pixel inspector.** `pick X Y` (default: the crosshair) joins the draw ID with a per-frame draw table:
-  - pass and render target, VS/PS hashes and blend state;
-  - replacement row (name, family, class) or "original";
-  - reference: form ID, base object, model path, geometry name;
-  - the probed shadow and light terms.
+  Turning it on builds a pipeline variant per world pipeline; the command waits for that (bounded) and says so. With
+  probe mode off nothing changes: same pipelines, same passes, same GPU buckets.
+- **Buffers** probes read: `world` (the world target after the AO, contact-shadow and fog composites, before the
+  first-person pass), `final` (the image before the UI), `depth` (linear), `ao`, `contact`, `sunVis`, `sunShare`,
+  `cascade`, `sky`, `point`, `fog` (engine and height fog, computed from depth), `draw`.
+- **Queries** in `vibctl`, all returning numbers:
+  - `probe [X Y]`: every buffer's value at a pixel (default: the crosshair).
+  - `region NAME|X0 Y0 X1 Y1 BUFFER`: mean, min, max, p5/p50/p95, a histogram, and luminance clipping as a
+    percentage. Names: `full`, `center`, `crosshair`.
+  - `line X0 Y0 X1 Y1 BUFFER`: the values along a line, for edges, seams and halos.
+  - `temporal REGION BUFFER --frames N`: per-pixel variance over N frames, for shimmer, flicker and cascade pops.
+- **Pixel inspector.** `pick [X Y]` joins the draw ID with the draw table: pass and render target, VS/PS hashes, blend
+  state, replacement row (name, family, class) or "original" with the shader's name, the reference (form ID, base
+  object, model path, geometry name) and the probed terms. Shaders without term output say so.
+- **Draw table and coverage.** `draws` lists one frame's draws as data. `coverage [REGION]` gives the share of pixels
+  per replacement family and class and per original shader, so gaps like hair or leaves show up as a number.
+- **One buffer view.** Any buffer full screen from an F10 dropdown (Debug tab, Probes section) or `vibctl view BUFFER`,
+  plus the `pick` readout for the crosshair as a line in that section. For the user, and for what data cannot show.
 
-  The F10 overlay shows the same readout for the crosshair.
-- **Draw table and coverage.**
-  - `draws` lists one frame's draws as data: pass, shader pair, replacement row, reference, blend state, counts.
-  - `coverage [REGION]` gives the share of pixels per replacement family and class, and per original shader, so gaps
-    like hair or leaves show up as a number.
-  - `frame-dump FILE` writes the whole frame as text.
-- **Full-screen buffer views.** Any debug buffer can be shown full screen from an F10 dropdown or `vibctl view BUFFER`:
-  sun cascades, sun visibility, family tint (originals in red), each light term. These are for the user and for the
-  cases where data is not enough. They read the same buffers as the probes.
+Dropped from the first draft: `frame-dump` (`draws --json` gives the same data), a separate view per buffer, and a
+"linear scene colour" buffer (the game has none; `world` is what it shades).
 
 Goal and check in game:
-- Market District, the user's hair-in-shadow spot (a mark), newest save. `pick` on a hair pixel names the shader
-  family and replacement row (or "original") and gives its sun visibility and sky ambient. That answers whether
-  Lighting30 hair lacks the terms.
-- City Isle at 13:00: `region` over a shadowed patch of ground gives a sun-visibility mean near 0; one in full sun
+- Market District, the user's hair-in-shadow spot, newest save. The user marks it in game (F10 Cheats > Teleport >
+  Mark spot, `hair-shadow`) during the final check. `pick` on a hair pixel names the shader and replacement row (or
+  "original") and gives its sun visibility and sky ambient. That answers whether hair lacks the terms.
+- City Isle at 13:00 (Save 9): `region` over a shadowed patch of ground gives a `sunVis` mean near 0; one in full sun
   gives near 1.
-- `coverage` at the Market District lists the share of pixels drawn by original lit shaders, which should go down as
+- `coverage` at the Market District gives the share of pixels drawn by original lit shaders, which should go down as
   replace-lighting-shader-families lands.
-- With probes off, the GPU buckets match a run without this change.
+- In one run: the GPU buckets before the first probe and after `probe off` match.
 
 ## Capabilities
 
 ### New Capabilities
-- `render-probes`: the debug buffers, the probe, region, line and temporal queries, the pixel inspector and draw
-  table, coverage, the frame dump and the full-screen buffer views.
+- `render-probes`: probe mode, the buffers, the probe, region, line and temporal queries, the pixel inspector, the draw
+  table, coverage and the buffer view.
 
 ### Modified Capabilities
-None. `iSunShadowDebug` stays. Its cascade view also becomes available as a buffer view.
+None. `iSunShadowDebug` and the existing debug views stay. The F10 Probes section is an ordinary overlay section.
 
 ## Impact
 
-- `src/RHI/Vulkan`: a debug attachment set on the main pass while probes are on, readback of small regions, the draw
-  table (written by the draw path, indexed by draw ID), and buffer views in the present path.
-- Replacement shader sources (`VkReplacement.cpp`, the families): a debug output of the light terms behind a
-  compile-time define, so the normal pipelines are unchanged.
-- The reference data for each draw: the BSShader/NiGeometry path passes the form ID and model to the RHI draw table
-  (debug only).
-- `src/RHI/DebugOverlay.*`: the buffer-view dropdown and the crosshair readout.
-- `vibctl`: the probe, pick, draws, coverage and view commands, and `expect` on their values in check files.
-- Depends on add-live-control-channel. It is most useful after check-render-settings-live.
+- `src/RHI/Vulkan`: the widened receiver tag in probe mode (VkSkyAmbient.cpp, VkDraw.cpp, VkPipelines.cpp), the draw
+  ID per draw, the term output in the replacement wrapper and the light-term helpers (VkReplacement.cpp,
+  `shaders/replacement/*.glsl`), the draw ID output in translated and fixed-function modules, readback of small
+  regions, the draw table, and the buffer view in the debug-view path (VkFrameData.cpp `DrawDebugView`).
+- The draw source per draw: the BSShader render-pass path tells the RHI which geometry a draw belongs to; the reference
+  is resolved only for a frame a query asks about (probe mode only).
+- `src/DevTools/Commands.cpp` and `vibctl`: `probe`, `region`, `line`, `temporal`, `pick`, `draws`, `coverage`, `view`.
+- `Main.cpp`: the F10 Probes section.
+- Depends on add-live-control-channel. Used by add-frozen-ab-compare (per-buffer differences), add-caster-inspector
+  (`pick`) and add-issue-report-bundle (`pick` at the crosshair).
