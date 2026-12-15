@@ -1,0 +1,196 @@
+# Volumetric lighting agent check (add-volumetric-lighting 3.2). One run from Save 9, quality 0 (off) against 3
+# (ultra, the user's ini) per spot with the world held: the A/B, the fog wall unchanged (pixels with engine fog above
+# 0.95, the palette lock and the hand-over at fog-far), no flicker over 30 held frames, and once a fast turn; at the
+# end, sun shafts stay off while the volume is on. Values measured 2026-12-15 in the comments.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/volumetric-lighting.chk
+start --save "Save 9" --label volumetric
+wait shaders-idle
+console "fw 38eee"
+
+# ---- great-forest-7h
+# Shafts through the canopy: changed 100%, mean_abs 0.021; fog wall 0.2026 -> 0.2029.
+console "coc CeyatatarExterior"
+wait in-world
+console "set gamehour to 7"
+cam -23620 30630 3600 330 0
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 0
+wait frames 30
+region full world --where fog>0.95
+keep wall0
+set Display:iVolumetricQuality 3
+wait frames 30
+region full world --where fog>0.95
+expect region.mean ~= ${wall0.mean} +- 0.005
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/great-forest-7h.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+unfreeze world
+
+# ---- lake-rumare-6h
+# Dawn over the water: changed 99.9%, mean_abs 0.022; still 0.01% changed; after a 90 degree turn 0.63% over 30
+# frames (0.26% with the volume off).
+cam off
+console "coc WeyeExterior"
+wait in-world
+console "set gamehour to 6"
+cam 490 63202 1091 0 0
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 0
+wait frames 30
+region full world --where fog>0.95
+keep wall0
+set Display:iVolumetricQuality 3
+wait frames 30
+region full world --where fog>0.95
+expect region.mean ~= ${wall0.mean} +- 0.005
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/lake-rumare-6h.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+cam 490 63202 1091 90 0
+temporal full world --frames 30
+expect temporal.changed_pct < 2
+cam 490 63202 1091 0 0
+unfreeze world
+
+# ---- lake-rumare-12h
+console "set gamehour to 12"
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 0
+wait frames 30
+region full world --where fog>0.95
+keep wall0
+set Display:iVolumetricQuality 3
+wait frames 30
+region full world --where fog>0.95
+expect region.mean ~= ${wall0.mean} +- 0.005
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/lake-rumare-12h.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+unfreeze world
+
+# ---- lake-rumare-rain
+console "fw 38ef2"
+wait seconds 8
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 0
+wait frames 30
+region full world --where fog>0.95
+keep wall0
+set Display:iVolumetricQuality 3
+wait frames 30
+region full world --where fog>0.95
+expect region.mean ~= ${wall0.mean} +- 0.005
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/lake-rumare-rain.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+unfreeze world
+
+# ---- lake-rumare-23h
+console "fw 38eee"
+console "set gamehour to 23"
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 0
+wait frames 30
+region full world --where fog>0.95
+keep wall0
+set Display:iVolumetricQuality 3
+wait frames 30
+region full world --where fog>0.95
+expect region.mean ~= ${wall0.mean} +- 0.005
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/lake-rumare-23h.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+unfreeze world
+
+# ---- oblivion-plane
+cam off
+console "coc OblivionRD001Entrance"
+wait in-world
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 0
+wait frames 30
+region full world --where fog>0.95
+keep wall0
+set Display:iVolumetricQuality 3
+wait frames 30
+region full world --where fog>0.95
+expect region.mean ~= ${wall0.mean} +- 0.005
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/oblivion-plane.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+unfreeze world
+
+# ---- vilverin
+console "coc Vilverin"
+wait in-world
+wait shaders-idle
+wait frames 90
+freeze world
+wait frames 20
+ab Display:iVolumetricQuality 0 3 --buffers world
+expect ab.buffers.world.changed_pct > 1
+set Display:iVolumetricQuality 3
+wait frames 30
+shot --scale 0.5 --out build/macos/review/add-volumetric-lighting/vilverin.png
+# The volume history settles after the A/B put the quality back (interiors at ultra take longest).
+wait frames 90
+temporal full world --frames 30
+expect temporal.changed_pct < 1
+unfreeze world
+
+# ---- sun shafts stay off while the volume is on (the volume draws its own): no difference.
+cam off
+console "coc CeyatatarExterior"
+wait in-world
+console "set gamehour to 7"
+cam -23620 30630 3600 90 0
+wait shaders-idle
+wait frames 60
+freeze world
+ab Display:iSunShafts 0 100 --buffers world
+expect ab.buffers.world.changed_pct < 0.05
+unfreeze world
+quit

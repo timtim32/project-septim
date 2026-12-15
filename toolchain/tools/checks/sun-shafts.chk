@@ -1,0 +1,46 @@
+# Sun shafts agent check (add-sun-shafts 3.2). One run from Save 9 with the volume off (it switches the shafts off):
+# the Great Forest at 7:00 facing the low eastern sun through the trees and turned away from it, 23:00, and an
+# interior; ab compares the shafts off (0) with 100 per spot, the world held. Values measured 2026-12-15 in the
+# comments.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/sun-shafts.chk
+start --save "Save 9" --label sun-shafts --set Display:iVolumetricQuality=0
+wait shaders-idle
+console "fw 38eee"
+console "coc CeyatatarExterior"
+wait in-world
+console "set gamehour to 7"
+# ---- facing the sun (heading 90, east): beams over the screen
+cam -23620 30630 3600 90 0
+wait shaders-idle
+wait frames 90
+freeze world
+ab Display:iSunShafts 0 100 --buffers world
+expect ab.buffers.world.changed_pct > 5
+shot --scale 0.5 --out build/macos/review/add-sun-shafts/forest-7h-facing.png
+unfreeze world
+# ---- turned away (heading 270): the sun is off screen, nothing is drawn
+cam -23620 30630 3600 270 0
+wait frames 60
+freeze world
+ab Display:iSunShafts 0 100 --buffers world
+expect ab.buffers.world.changed_pct < 0.05
+unfreeze world
+# ---- night: no sun, no shafts
+console "set gamehour to 23"
+cam -23620 30630 3600 90 0
+wait frames 90
+freeze world
+ab Display:iSunShafts 0 100 --buffers world
+expect ab.buffers.world.changed_pct < 0.05
+unfreeze world
+# ---- interior: no shafts
+cam off
+console "coc Vilverin"
+wait in-world
+wait shaders-idle
+wait frames 60
+freeze world
+ab Display:iSunShafts 0 100 --buffers world
+expect ab.buffers.world.changed_pct < 0.05
+unfreeze world
+quit
