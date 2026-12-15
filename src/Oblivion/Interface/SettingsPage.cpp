@@ -869,7 +869,10 @@ void SettingsPage::Layout()
         return;
     fCanvasW = fW;
     fCanvasH = fH;
-    float fFrameW = ClampF(fW - 160.0f, 900.0f, 1500.0f);
+    // The row's controls hang from its right edge (the left arrow 400 in), so the frame keeps room for the longest label
+    // ("Screen-Space Reflections", about 420 at font 1, indented 34): a smaller canvas (a large UI scale, 4:3) gets the
+    // same frame and InterfaceManager::QMenuFit shrinks the whole menu to fit, text and controls alike.
+    float fFrameW = ClampF(fW - 160.0f, 1480.0f, 1500.0f);
     float fFrameH = ClampF(fH - 140.0f, 480.0f, 820.0f);
     float fListW = (float)(SInt32)(fFrameW * 0.6f);
     float fTop = PresetCount() ? kfListTop : kfListTopNoPreset;
@@ -909,6 +912,9 @@ void SettingsPage::Layout()
         kTile.iSliderPushed = SettingRow::kNone;      // the slider's track changed: show the value again
     }
     ScrollTo(iScroll);   // the bar's range follows the rows that fit
+    // The menu fits itself to the canvas when its root updates (InterfaceManager::QMenuFit): the frame's new size has
+    // to reach it.
+    bRefit = true;
 }
 
 void SettingsPage::SelectTab(SInt32 aiTab)
@@ -978,9 +984,17 @@ void SettingsPage::PushSlider(RowTiles& akTile, SInt32 aiValue)
     akTile.iSliderPushed = aiValue;
 }
 
+// The tile under the pad's focus, or under the mouse: while the mouse moves the game clears the mouse-over target every
+// frame and keeps the tile under the cursor in pOverTileTarget instead.
+static Tile* HoverTile()
+{
+    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+    return pIM->GetMouseOverTarget() ? pIM->GetMouseOverTarget() : pIM->pOverTileTarget;
+}
+
 bool SettingsPage::UnderMouse(Tile* apTile) const
 {
-    Tile* pTile = InterfaceManager::Instance(false, true)->GetMouseOverTarget();
+    Tile* pTile = HoverTile();
     for (SInt32 iDepth = 0; pTile && iDepth < 6; iDepth++, pTile = pTile->GetParent())
         if (pTile == apTile)
             return true;
@@ -990,7 +1004,7 @@ bool SettingsPage::UnderMouse(Tile* apTile) const
 // The row under the pad focus or the mouse (the row or one of its parts), -1 for none.
 SInt32 SettingsPage::Hovered() const
 {
-    Tile* pTile = InterfaceManager::Instance(false, true)->GetMouseOverTarget();
+    Tile* pTile = HoverTile();
     for (SInt32 iDepth = 0; pTile && iDepth < 6; iDepth++, pTile = pTile->GetParent())
         for (SInt32 i = 0; i < (SInt32)kTiles.size(); i++)
             if (kTiles[i].pRow == pTile)
@@ -1035,6 +1049,13 @@ void SettingsPage::Update()
     if (!pRoot)
         return;
     Layout();
+    if (bRefit && iRefitFrames++ > 0)   // a frame after the layout, once the frame's width trait holds the new size
+    {
+        bRefit = false;
+        iRefitFrames = 0;
+        pRoot->SetNeedsUpdate(pRoot->GetNeedsUpdate() | 1);
+        pRoot->UpdateClipwindows();
+    }
     SInt32 iHover = Hovered();
     char acText[64];
     for (SInt32 i = 0; i < (SInt32)kTiles.size(); i++)
@@ -1117,7 +1138,7 @@ void SettingsPage::Update()
         }
     }
     // Tabs: the shown one full, the one under the pointer faint.
-    Tile* pOver = InterfaceManager::Instance(false, true)->GetMouseOverTarget();
+    Tile* pOver = HoverTile();
     for (SInt32 i = 0; kConfig.iTabs > 1 && i < kConfig.iTabs; i++)
     {
         char acName[24];

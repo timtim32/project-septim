@@ -2652,6 +2652,13 @@ static void DebugOverlayTick()
 }
 #endif
 
+#ifdef VIBLIVION
+// Frames left in which the menu background is drawn again: the background is a still of the world taken when the menu
+// opened, so a setting changed live from the Video menu would show only after the menu closed. A few frames let
+// temporal effects (TAA, the volume, GTAO) settle in the new still.
+static SInt32 s_iMenuBGRefreshFrames;
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0040D800 XB1.2.1 0x82117278 PC1.2 0x0040D7D0 PC1.1 0x0040D390 PC1.0 0x0040D4C0 XB1.0 ?.
 void Main::OnIdle()
@@ -2827,6 +2834,13 @@ void Main::OnIdle()
     }
 #else
     bool bBackground;
+#ifdef VIBLIVION
+    if (s_iMenuBGRefreshFrames > 0 && Main::bMenuBGReady && Interface::GetMenuMode())
+    {
+        s_iMenuBGRefreshFrames--;
+        Main::bMenuBGReady = false;   // drawn again below with the new settings
+    }
+#endif
     if (Interface::GetMenuMode() && InterfaceManager::Instance(false, true)->GetMenuMode() != 4 && !Interface::InDialog()
         && !Interface::IsMenuIDVisible(Interface::eRaceSexMenu, 0) && !Interface::IsMenuIDVisible(Interface::eMainMenu, 0)
         && !Interface::IsMenuIDVisible(Interface::eGenericMenu, 0) && !Interface::IsMenuIDVisible(Interface::eMessageMenu, 0) && !Interface::IsConsoleVisible())
@@ -9940,6 +9954,12 @@ void Main::SwapSwitchProfile(bool abDocked)
 
 void Main::ApplyVideoSettings(bool abFromIni)
 {
+#ifdef VIBLIVION
+    // A change that reloads world data (distant LOD, grass, textures, the water's resolution) finishes in world updates,
+    // which menu mode skips: drawing the world before then reads half-replaced cells. The menu background is drawn
+    // again only for changes without one; the rest show once the menu closes, as before.
+    bool bWorldReload = abFromIni;
+#endif
     Main::SnapshotVideoSettings();
     if (abFromIni)
     {
@@ -9971,6 +9991,9 @@ void Main::ApplyVideoSettings(bool abFromIni)
     {
         g_iTexMipMapSkip = Renderer::iTexMipMapSkip.uValue.i;
         ReloadFileTextures();
+#ifdef VIBLIVION
+        bWorldReload = true;
+#endif
     }
     UInt16 usShadow = (UInt16)Renderer::iShadowMapResolution.uValue.u;
     if (usShadow >= 128 && usShadow <= 4096 && usShadow != BSShaderManager::usShadowMapResolution && BSShaderManager::pTextureManager)
@@ -9983,11 +10006,19 @@ void Main::ApplyVideoSettings(bool abFromIni)
         BSShaderManager::pTextureManager->FreeUnusedSized(usOld, usOld);
     }
     if (iMinGrassSize.uValue.i != s_iSnapMinGrass || abFromIni)
+    {
         ApplyGrassDensity();
+#ifdef VIBLIVION
+        bWorldReload = true;
+#endif
+    }
     bool bResize = uGridDistantCount.uValue.u != s_uiSnapGridDistant;
     if (bResize || bDisplayLODBuildings.uValue.b != s_bSnapLODBuildings || bDisplayLODTrees.uValue.b != s_bSnapLODTrees)
     {
         ReloadDistantLOD(bResize);
+#ifdef VIBLIVION
+        bWorldReload = true;
+#endif
         s_uiSnapGridDistant = uGridDistantCount.uValue.u;
         s_bSnapLODBuildings = bDisplayLODBuildings.uValue.b;
         s_bSnapLODTrees = bDisplayLODTrees.uValue.b;
@@ -9997,6 +10028,10 @@ void Main::ApplyVideoSettings(bool abFromIni)
         s_fSnapFOV = SceneGraph::fDefaultFOV.uValue.f;
         pPlayer->SetFOV(s_fSnapFOV);
     }
+#ifdef VIBLIVION
+    if (Interface::GetMenuMode())
+        s_iMenuBGRefreshFrames = bWorldReload ? 0 : 20;
+#endif
     // Saved now when anything changed, not only at a clean quit.
     // Not while a repro script runs: its changes are undone when it ends.
     uint64_t uiHash = IniSettingsHash();

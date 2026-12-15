@@ -922,8 +922,8 @@ float InterfaceManager::QUIScale()
 
 float InterfaceManager::QMenuFit(Tile* apTile)
 {
-    if (QUIScale() <= 1.0f)
-        return 1.0f;
+    // Any UI scale: a menu wider or taller than the canvas (the settings page on a small canvas) shrinks to fit; the
+    // retail menus fit at 100% and below and keep 1.
     InterfaceManager* pManager = InterfaceManager::Instance(false, false);
     Tile* pRoot = pManager ? pManager->GetMenusRoot() : 0;
     Tile* pMenu = apTile;
@@ -931,25 +931,36 @@ float InterfaceManager::QMenuFit(Tile* apTile)
         pMenu = pMenu->GetParent();
     if (!pRoot || !pMenu)
         return 1.0f;
-    // The menu's extent: its own size, else its children's.
+    // The menu's extent: its own size, else its children's (a child centred on a smaller canvas reaches past both
+    // edges, so the left and top edges count too).
     float fW = pMenu->GetFloat(Tile::eWidth), fH = pMenu->GetFloat(Tile::eHeight);
+    float fLeft = 0.0f, fTop = 0.0f;
     if (fW <= 0.0f || fH <= 0.0f)
     {
+        fW = fH = 0.0f;
         for (NiTListItem<Tile*>* pItem = pMenu->xChildren.m_pkHead; pItem; pItem = pItem->m_pkNext)
         {
             Tile* pChild = pItem->m_element;
-            float fRight = pChild->GetFloat(Tile::eX) + pChild->GetFloat(Tile::eWidth);
-            float fBottom = pChild->GetFloat(Tile::eY) + pChild->GetFloat(Tile::eHeight);
+            float fX = pChild->GetFloat(Tile::eX), fY = pChild->GetFloat(Tile::eY);
+            float fRight = fX + pChild->GetFloat(Tile::eWidth);
+            float fBottom = fY + pChild->GetFloat(Tile::eHeight);
             fW = fRight > fW ? fRight : fW;
             fH = fBottom > fH ? fBottom : fH;
+            fLeft = fX < fLeft ? fX : fLeft;
+            fTop = fY < fTop ? fY : fTop;
         }
     }
     float fCanvasW = GetScreenWidth(), fCanvasH = GetScreenHeight();
     // Screen-sized layouts (the HUD, full-screen menus) anchor to the canvas edges and take the whole scale.
     if (fW <= 0.0f || fH <= 0.0f || fabsf(fW - fCanvasW) < 2.0f || fabsf(fH - fCanvasH) < 2.0f)
         return 1.0f;
-    float fFit = (fCanvasW - 2.0f * GetScreenSafeX()) / fW;
-    float fFitH = (fCanvasH - 2.0f * GetScreenSafeY()) / fH;
+    // The menu shrinks about the canvas centre: what has to fit is its farthest reach from there on each axis.
+    float fReachX = fmaxf(fW - fCanvasW * 0.5f, fCanvasW * 0.5f - fLeft);
+    float fReachY = fmaxf(fH - fCanvasH * 0.5f, fCanvasH * 0.5f - fTop);
+    // Up to 100% the safe margins do not count, so a retail menu that fits the canvas keeps its size exactly.
+    bool bLarge = QUIScale() > 1.0f;
+    float fFit = (fCanvasW * 0.5f - (bLarge ? GetScreenSafeX() : 0.0f)) / fReachX;
+    float fFitH = (fCanvasH * 0.5f - (bLarge ? GetScreenSafeY() : 0.0f)) / fReachY;
     fFit = fFitH < fFit ? fFitH : fFit;
     return fFit < 1.0f ? (fFit > 0.25f ? fFit : 0.25f) : 1.0f;
 }

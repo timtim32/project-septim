@@ -230,8 +230,11 @@ p->Attach(menu, menuTile);                        // then forward DoIdle, DoClic
 
 - [Retail rows lose their bespoke handling] → each rule moved into the row's `Set` or `Disabled` (decision 3 lists
   them).
-- [The world may not be drawn behind the options menu] → checked in game (task 1.1, smoke run 2): the world stays
-  drawn behind the menu, so live changes are visible while the menu is open.
+- [The world may not be drawn behind the options menu] → the menu background is a still taken when the menus open
+  (bStaticMenuBackground). Live changes are drawn into it again for 20 frames after each apply, except changes that
+  reload world data (distant LOD, grass, textures, water resolution): those finish in world updates that menu mode
+  skips, and drawing before then read half-replaced distant cells (a crash in the water stencil pass). They show once
+  the menu closes (found by the agent check, task 5.2).
 - [About 70 rows and a few hundred tiles in one menu] → the retail file is similar. Hidden rows are not drawn.
 - [Some engine settings may not survive a live change] → MSAA is a pending row by design; water detail and texture
   size were switched live by presets without trouble (decision 6).
