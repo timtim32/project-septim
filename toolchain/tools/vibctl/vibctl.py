@@ -19,7 +19,7 @@
 # Exit codes: 0 ok, 1 the command failed, 2 no game, 3 a timeout.
 #
 # Python 3, standard library only; run with python3 -I (the vibctl wrapper does).
-import argparse, datetime, fnmatch, glob, json, os, platform, shlex, shutil, signal, socket, subprocess, sys, time
+import argparse, datetime, fnmatch, glob, json, os, platform, re, shlex, shutil, signal, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -209,15 +209,22 @@ def fmt_cam(c):
             + (' free' if c.get('free') else ''))
 
 
+def fmt_menus(r):
+    if not r.get('menus'):
+        return ''
+    focus = f' focus {r["focus"]}' + (f' "{r["focus_text"]}"' if r.get('focus_text') else '') if r.get('focus') else ''
+    return f' | menus {",".join(r["menus"])}{focus}'
+
+
 def fmt_state(r):
     if not r.get('in_world'):
         return f'not in the world ({"loading" if r.get("loading") else "menu" if r.get("menu") else "starting"})' \
-               f' | {r["fps"]:.1f} fps'
+               f' | {r["fps"]:.1f} fps' + fmt_menus(r)
     place = f'interior {r["cell"]}' if r['interior'] else f'{r["worldspace"]} {r["cell"]}'
     p = r['player']
     return (f'{place} | player {p["x"]:.0f} {p["y"]:.0f} {p["z"]:.0f} {p["heading"]:.1f} | {fmt_cam(r["camera"])} | '
             f'{r["hour"]:.2f}h {r["weather"]} | {r["fps"]:.1f} fps {r["frame_ms"]:.2f} ms'
-            + (' | world frozen' if r.get('world_frozen') else ''))
+            + (' | world frozen' if r.get('world_frozen') else '') + fmt_menus(r))
 
 
 def fmt_inactive(r):
@@ -441,6 +448,12 @@ def fmt_result(cmd, reply):
         return f'{r["path"]} {r["width"]}x{r["height"]}'
     if cmd == 'overlay':
         return f'overlay {"on" if r["visible"] else "off"}'
+    if cmd == 'key':
+        return 'key ' + ('+'.join([m for b, m in ((1, 'shift'), (2, 'ctrl'), (4, 'alt')) if r['mods'] & b] + [r['key']]))
+    if cmd == 'pad':
+        return f'pad {r["button"]}'
+    if cmd == 'click':
+        return f'click {r["x"]:.0f} {r["y"]:.0f} {r["button"]}'
     if cmd in ('probe', 'region', 'line', 'temporal', 'pick', 'draws', 'coverage'):
         return fmt_probe(cmd, r)
     if cmd == 'ab':
@@ -573,6 +586,33 @@ def parse_command(words):
         if rest not in (['on'], ['off']):
             raise Failed('vibctl overlay on|off')
         return cmd, {'state': rest[0]}, timeout
+    # Input for self-tests: a press, held, then released; the reply comes once the game has seen the release.
+    if cmd == 'key':
+        p.add_argument('key', nargs='+')
+        p.add_argument('--mod', default='')
+        p.add_argument('--hold', type=float)
+        o = parse_args(p, rest)
+        args = {'key': ' '.join(o.key), 'mod': o.mod}
+        if o.hold is not None:
+            args['hold'] = o.hold
+        return cmd, args, timeout
+    if cmd == 'pad':
+        p.add_argument('button')
+        p.add_argument('--hold', type=float)
+        o = parse_args(p, rest)
+        return cmd, {k: v for k, v in (('button', o.button), ('hold', o.hold)) if v is not None}, timeout
+    if cmd == 'click':
+        p.add_argument('x', type=float)
+        p.add_argument('y', type=float)
+        p.add_argument('--right', action='store_true')
+        p.add_argument('--hold', type=float)
+        o = parse_args(p, rest)
+        args = {'x': o.x, 'y': o.y}
+        if o.right:
+            args['right'] = 1
+        if o.hold is not None:
+            args['hold'] = o.hold
+        return cmd, args, timeout
     # Render probes (README "Render probes"): the first query turns probe mode on and may wait for its shaders.
     probe_timeout = 45.0
     if cmd in ('probe', 'pick'):
@@ -968,12 +1008,47 @@ def check_lines(a, path, started):
     print(f'== {path}')
     fails = 0
     last_cmd, last = None, None
+    kept = {}   # keep NAME: a result to compare later ones with, as ${NAME.path}
     port = None
+
+    def substitute(text):
+        def value(m):
+            name, _, key = m.group(1).partition('.')
+            if name not in kept:
+                raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: nothing kept as {name}')
+            try:
+                v = get_path(kept[name], key) if key else kept[name]
+            except (KeyError, IndexError):
+                raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: no such field')
+            return v if isinstance(v, str) else json.dumps(v)
+        return re.sub(r'\$\{([^}]+)\}', value, text)
+
     for n, raw in enumerate(open(path, encoding='utf-8'), 1):
         line = raw.strip()
         if not line or line.startswith('#'):
             continue
+        line = substitute(line)
         words = shlex.split(line)
+        if words[0] == 'keep':
+            if len(words) != 2 or last is None:
+                raise Failed(f'{path}:{n}: keep NAME (after a command)')
+            kept[words[1]] = last.get('result', {})
+            continue
+        if words[0] == 'sh':   # a shell command from the folder vibctl runs in; a non-zero exit fails the check
+            p = subprocess.run(' '.join(words[1:]), shell=True, capture_output=True, text=True)
+            res = {'exit': p.returncode, 'out': p.stdout.strip()}
+            try:   # a command that prints one JSON object: its fields, for expect
+                parsed = json.loads(res['out'].splitlines()[-1]) if res['out'] else None
+                if isinstance(parsed, dict):
+                    res.update(parsed)
+            except ValueError:
+                pass
+            last_cmd, last = 'sh', {'ok': p.returncode == 0, 'result': res}
+            if p.returncode:
+                print(f'FAIL {path}:{n}: {line}: exit {p.returncode} {p.stderr.strip()}')
+                return fails + 1
+            print(f'ok   {line}')
+            continue
         if words[0] == 'start':
             sub = argparse.Namespace(**vars(a))
             o = start_parser().parse_args(words[1:])

@@ -220,4 +220,4 @@ hold time. `state` SHALL name the open menus, top first, and the focused tile wh
 
 #### Scenario: Unknown key
 - **WHEN** `vibctl key NoSuchKey` is run
-- **THEN** it exits with code 2 and lists the known key names
+- **THEN** it fails with exit code 1 (the command failed) and lists the known key names

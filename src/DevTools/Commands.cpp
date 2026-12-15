@@ -14,6 +14,7 @@
 #include "Oblivion/Interface/FaderManager.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/Tile.h"
 #include "OBSE/Access.h"
 #include "Oblivion/Misc/Main.h"
 #include "Oblivion/Misc/SceneGraph.h"
@@ -29,6 +30,7 @@
 #include "TESShared/TESWeather.h"
 #include "TESShared/TESWorldSpace.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiCamera.h"
+#include "Port/Platform.h"
 #include "RHI/DebugOverlay.h"
 #include "RHI/RHI.h"
 
@@ -126,6 +128,48 @@ void SetGameHour(float afHour)
         pHour->SetValue(afHour);
 }
 
+// The open menus (top first, the HUD left out) and the focused tile, for checks that drive menus with key/pad/click.
+void WriteMenus(JsonWriter& w)
+{
+    Interface::enumMenus eTop = Interface::GetTopMenuID();
+    auto MenuName = [](SInt32 aiId) {
+        Tile* pTile = Tile::GetMenuByClass(aiId);
+        const char* p = pTile ? pTile->GetName() : nullptr;
+        if (p && *p)
+            return std::string(p);
+        char ac[16];
+        snprintf(ac, sizeof(ac), "%d", (int)aiId);
+        return std::string(ac);
+    };
+    w.MemberBool("overlay", overlay::WantsInput());
+    w.Key("menus").BeginArray();
+    // Out of menu mode the game keeps some menus flagged visible (the quick keys); only menu mode lists them.
+    bool bMenuMode = Interface::GetMenuMode();
+    if (bMenuMode && eTop > Interface::eConsoleMenu)
+        w.String(MenuName(eTop));
+    for (SInt32 i = Interface::eMessageMenu; bMenuMode && i <= Interface::eTextEditMenu; i++)
+    {
+        if (i == eTop || (i >= Interface::eHUDMainMenu && i <= Interface::eHUDReticle))
+            continue;
+        if (Interface::IsMenuIDVisible((Interface::enumMenus)i, 0))
+            w.String(MenuName(i));
+    }
+    w.EndArray();
+    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+    Tile* pFocus = pIM ? pIM->GetCurrentFocusTarget() : nullptr;
+    if (!pFocus && pIM)
+        pFocus = pIM->pOverTileTarget;
+    const char* pText = nullptr;
+    if (pFocus)
+    {
+        pText = pFocus->GetString(Tile::eString);
+        for (NiTListItem<Tile*>* p = pFocus->xChildren.m_pkHead; (!pText || !*pText) && p; p = p->m_pkNext)
+            pText = p->m_element ? p->m_element->GetString(Tile::eString) : nullptr;
+    }
+    w.Member("focus", pFocus && pFocus->GetName() ? pFocus->GetName() : "");
+    w.Member("focus_text", pText ? pText : "");
+}
+
 // ---- state ---------------------------------------------------------------------------------------------------------
 CommandStatus CmdState(Command& c)
 {
@@ -139,6 +183,7 @@ CommandStatus CmdState(Command& c)
     const char* pStatus = StatusText();  // what the status line shows now ("": hidden)
     w.Member("status", pStatus ? pStatus : "");
     w.MemberBool("world_frozen", WorldHeld());
+    WriteMenus(w);
     if (bWorld)
     {
         TESObjectCELL* pCell = pPlayer->GetParentCell();
@@ -841,6 +886,139 @@ CommandStatus CmdShot(Command& c)
     return CMD_PENDING;
 }
 
+// ---- input: key, pad, click ----------------------------------------------------------------------------------------
+// Each presses, holds for `hold` ms (default 60, and at least two frames, so a poll sees it), releases, and replies a
+// frame after the release, so the next command sees the result of the press.
+int ParseMods(const std::string& akMods)
+{
+    int iMods = 0;
+    if (akMods.find("shift") != std::string::npos)
+        iMods |= port::INPUT_MOD_SHIFT;
+    if (akMods.find("ctrl") != std::string::npos)
+        iMods |= port::INPUT_MOD_CTRL;
+    if (akMods.find("alt") != std::string::npos)
+        iMods |= port::INPUT_MOD_ALT;
+    return iMods;
+}
+
+const char* const kModKeys[3] = {"Left Shift", "Left Ctrl", "Left Alt"};
+
+void SendMods(int aiMods, bool abDown)
+{
+    for (int i = 0; i < 3; i++)
+        if (aiMods & (1 << i))
+            port::InputSendKey(kModKeys[i], 0, abDown);
+}
+
+// Holds, then calls apfnRelease once, then replies a frame later. afSettle: seconds to wait before the press
+// (apfnPress), for a virtual pad that SDL reports only after its first frames.
+CommandStatus PressAndRelease(Command& c, double afHoldMs, double afSettle, std::function<void()> akPress,
+                              std::function<void()> akRelease)
+{
+    afHoldMs = afHoldMs < 0.0 ? 0.0 : afHoldMs;
+    struct Step
+    {
+        int iPhase = 0;
+        double fAt = 0.0;
+        uint64_t uiFrame = 0;
+    };
+    auto pStep = std::make_shared<Step>();
+    if (afSettle <= 0.0)
+    {
+        akPress();
+        pStep->iPhase = 1;
+        pStep->fAt = Now();
+        pStep->uiFrame = GetFrame();
+    }
+    else
+        pStep->fAt = Now() + afSettle;
+    c.kPoll = [pStep, afHoldMs, akPress, akRelease](Command& c) {
+        Step& s = *pStep;
+        if (s.iPhase == 0)
+        {
+            if (Now() < s.fAt)
+                return CMD_PENDING;
+            akPress();
+            s.iPhase = 1, s.fAt = Now(), s.uiFrame = GetFrame();
+            return CMD_PENDING;
+        }
+        if (s.iPhase == 1)
+        {
+            if ((Now() - s.fAt) * 1000.0 < afHoldMs || GetFrame() < s.uiFrame + 2)
+                return CMD_PENDING;
+            akRelease();
+            s.iPhase = 2, s.uiFrame = GetFrame();
+            return CMD_PENDING;
+        }
+        if (GetFrame() < s.uiFrame + 2)
+            return CMD_PENDING;
+        c.kResult.EndObject();
+        return CMD_DONE;
+    };
+    return CMD_PENDING;
+}
+
+CommandStatus CmdKey(Command& c)
+{
+    std::string kName = c.Arg("key");
+    if (kName.empty())
+        return c.Fail("key KEY [--mod shift|ctrl|alt] [--hold MS]", "args");
+    int iMods = ParseMods(c.Arg("mod"));
+    if (!port::InputKeyKnown(kName.c_str()))
+        return c.Fail("unknown key " + kName + " (known: " + port::InputKeyNames() + ")", "args");
+    c.kResult.BeginObject().Member("key", kName).Member("mods", iMods);
+    c.kStatus = "key " + (iMods ? c.Arg("mod") + "+" : std::string()) + kName;
+    return PressAndRelease(
+        c, c.Num("hold", 60.0), 0.0,
+        [kName, iMods] {
+            SendMods(iMods, true);
+            port::InputSendKey(kName.c_str(), iMods, true);
+        },
+        [kName, iMods] {
+            port::InputSendKey(kName.c_str(), iMods, false);
+            SendMods(iMods, false);
+        });
+}
+
+CommandStatus CmdPad(Command& c)
+{
+    static bool s_bAttached = false;
+    std::string kName = c.Arg("button");
+    if (kName.empty())
+        return c.Fail(std::string("pad BUTTON [--hold MS] (") + FpsUnlock::PadNames() + ")", "args");
+    if (!FpsUnlock::PadButtonByName(kName.c_str(), false))  // attaches the virtual pad on first use
+        return c.Fail("unknown pad button " + kName + " (known: " + FpsUnlock::PadNames() + ")", "args");
+    double fSettle = s_bAttached ? 0.0 : 1.0;  // SDL reports a new virtual pad after a frame or two
+    s_bAttached = true;
+    c.kResult.BeginObject().Member("button", kName);
+    c.kStatus = "pad " + kName;
+    return PressAndRelease(
+        c, c.Num("hold", 100.0), fSettle, [kName] { FpsUnlock::PadButtonByName(kName.c_str(), true); },
+        [kName] { FpsUnlock::PadButtonByName(kName.c_str(), false); });
+}
+
+CommandStatus CmdClick(Command& c)
+{
+    if (!c.Has("x") || !c.Has("y"))
+        return c.Fail("click X Y [--right] [--hold MS] (back buffer pixels, as a full-size shot)", "args");
+    float fX = (float)c.Num("x", 0.0), fY = (float)c.Num("y", 0.0);
+    UInt32 uiW = (UInt32)InterfaceManager::GetRealScreenWidth(), uiH = (UInt32)InterfaceManager::GetRealScreenHeight();
+    if (fX < 0.0f || fY < 0.0f || fX >= uiW || fY >= uiH)
+        return c.Fail("click outside the image", "args");
+    int iButton = c.Has("right") && c.Arg("right") != "false" && c.Arg("right") != "0" ? 1 : 0;
+    // The game's menus follow their own cursor, which the relative mouse moves: put it at the point first.
+    if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+        pIM->SetCursorPos(fX / uiW, fY / uiH);
+    c.kResult.BeginObject().Member("x", fX).Member("y", fY).Member("button", iButton ? "right" : "left");
+    char ac[64];
+    snprintf(ac, sizeof(ac), "click %d %d", (int)fX, (int)fY);
+    c.kStatus = ac;
+    // A frame for the menus to find the tile under the new cursor before the press.
+    return PressAndRelease(
+        c, c.Num("hold", 60.0), 0.05, [=] { port::InputSendMouseButton(iButton, fX, fY, uiW, uiH, true); },
+        [=] { port::InputSendMouseButton(iButton, fX, fY, uiW, uiH, false); });
+}
+
 // ---- misc ----------------------------------------------------------------------------------------------------------
 CommandStatus CmdPing(Command& c)
 {
@@ -888,6 +1066,8 @@ const Entry kCommands[] = {
     {"rows", CmdRows},       {"move", CmdMove},
     {"freeze", CmdFreeze},   {"unfreeze", CmdUnfreeze},
     {"ref", CmdRef},         {"refs", CmdRefs},
+    {"key", CmdKey},         {"pad", CmdPad},
+    {"click", CmdClick},
 };
 }  // namespace
 

@@ -60,6 +60,10 @@ namespace FpsUnlock
     void RunCommand(const char* apCmd, TESObjectREFR* apRef = nullptr);
     // Quits as the window's close button does (vibctl quit, the harness's own end).
     void Quit();
+    // vibctl pad: presses or releases a button of the virtual pad by name (as sHarnessPadScript names them, LT and
+    // RT included); false for an unknown name. PadNames lists them.
+    bool PadButtonByName(const char* apName, bool abDown);
+    const char* PadNames();
     bool QAlwaysActive();
     // Harness runs: answer each modal message box with its first button (logged to Harness.log).
     bool QHarnessAutoAnswer(const char* apText);

@@ -366,6 +366,9 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
+    vibctl key Escape [--mod shift] [--hold 60]   # a key press as real input (the F10 panel sees it too); see "Input"
+    vibctl pad B [--hold 100]           # a button of a virtual pad: A B X Y BACK START LS RS LB RB UP DOWN LEFT RIGHT LT RT
+    vibctl click 1516 1082 [--right]    # a click at a pixel of a full-size shot; menus put their cursor there first
     vibctl reload-shaders               # see "Shader reload" below
     vibctl probe | region | line | temporal | pick | draws | coverage | view   # see "Render probes" below
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
@@ -406,6 +409,20 @@ One run at a time per game folder: the watchdog holds viblivion-run.lock there, 
 second start or benchmark waits and names the run it waits for (--no-wait: fails at once). The OS frees the lock when
 its holder dies. Your own game takes no lock.
 
+### Input
+
+`key`, `pad` and `click` drive menus and hotkeys without anyone at the keyboard, also while the run's window is in
+the background. Each presses, holds (at least two frames), releases and replies a frame after the release, so the
+next command sees the result. `state` names the open menus (top first; none outside menu mode) and the focused tile
+with its text, and says whether the F10 panel is open. `key` takes SDL's key names ("F10", "Q", "Escape", "Left
+Shift"); an unknown name fails (exit code 1) and lists them. Opening the Options menu from the world:
+
+    $ vibctl key Escape
+    $ vibctl click 1516 1082            # "Options" in a 3024x1834 window: find it in a shot first
+    $ vibctl state
+    Tamriel 11,20 | ... | menus OptionsMenu,QuickKeysMenu focus options_audio_button "Audio"
+    $ vibctl pad B                      # back to the pause menu; the first pad command attaches the pad (1 s)
+
 ### A still scene
 
 A REF is a form ID in hex (from `refs`, `pick` or the console), `player`, or `crosshair` (what the HUD names under
@@ -438,6 +455,17 @@ A check file is a list of vibctl commands with expectations, run by `vibctl chec
     expect camera.fov ~= 97 +- 5            # == != < <= > >= contains, and ~= value +- tolerance
     focus 14 --angle front
     expect focus.camera.free == true
+
+Two more lines compare and act outside the game:
+
+    keep before                            # the last reply's result, kept as "before"
+    expect region.mean < ${before.mean}    # ${NAME.path} is replaced by a kept value, in any line
+    sh python3 toolchain/tools/checks/live_tint.py replacement/skin_ps 1440 360 1560 470
+    expect sh.drop > 0.1                   # sh: a shell command; a JSON object it prints is its result
+
+`live_tint.py` tints a replacement shader magenta through the file watcher, measures a region before, tinted and after
+the revert (`drop`, `restored`), and always puts the file back. toolchain/tools/checks/live-walkthrough.chk uses it
+on an NPC's face in the Market District.
 
 toolchain/tools/checks/settings-live.chk runs the settings sweep at City Isle and expects no failures; run it after
 adding or changing an F10 row.

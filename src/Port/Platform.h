@@ -50,6 +50,8 @@ namespace port
     void EndOwnResize();
     // A window point (SDL points) as a fraction of the image Present fits into the drawable; false outside it.
     bool WindowToImage(SInt32 aiX, SInt32 aiY, UInt32 auiImageWidth, UInt32 auiImageHeight, float& afX, float& afY);
+    // The inverse: a pixel of the image to window coordinates.
+    void ImageToWindow(float afX, float afY, UInt32 auiImageWidth, UInt32 auiImageHeight, SInt32& aiX, SInt32& aiY);
     // Leaves or enters borderless fullscreen on the window's display (the back buffer is scaled to it).
     void SetWindowFullscreen(bool abFullscreen);
     // The primary display's desktop size in pixels.
@@ -128,6 +130,22 @@ namespace port
     bool InputVirtualPadAxis(int aiAxis, SInt16 asValue);
     // Harness: one press and release of a key (DIK code), seen while the window is inactive too.
     void InputVirtualKey(UInt8 aucDik);
+    // vibctl key/click: real input events (the debug overlay and the game both see them), held until released and
+    // seen while the window is inactive too. A key by its SDL scancode name ("F10", "Q", "Escape", "Left Shift");
+    // false for a name SDL does not know or the game does not map. aiMods: INPUT_MOD_* bits.
+    enum
+    {
+        INPUT_MOD_SHIFT = 1,
+        INPUT_MOD_CTRL = 2,
+        INPUT_MOD_ALT = 4
+    };
+    bool InputSendKey(const char* apName, int aiMods, bool abDown);
+    bool InputKeyKnown(const char* apName);
+    // The names InputSendKey takes, space separated.
+    const char* InputKeyNames();
+    // A mouse button (0 left, 1 right) at a pixel of the back buffer image (auiImageWidth x auiImageHeight).
+    void InputSendMouseButton(int aiButton, float afX, float afY, UInt32 auiImageWidth, UInt32 auiImageHeight,
+                              bool abDown);
 
     // Audio on OpenAL Soft (no HRTF, linear resampling). The device keeps DirectSound's interfaces: buffers, 3D
     // buffers and the listener map onto OpenAL sources, so the game's DirectSound calls stay as they are.

@@ -341,6 +341,28 @@ namespace port
         return afX >= 0.0f && afX <= 1.0f && afY >= 0.0f && afY <= 1.0f;
     }
 
+    void ImageToWindow(float afX, float afY, UInt32 uiImageW, UInt32 uiImageH, SInt32& aiX, SInt32& aiY)
+    {
+        int iDrawW = 0, iDrawH = 0;
+#ifdef __SWITCH__
+        SDL_GetWindowSize(s_pWindow, &iDrawW, &iDrawH);
+#else
+        SDL_GetWindowSizeInPixels(s_pWindow, &iDrawW, &iDrawH);
+#endif
+        float fDstW = (float)iDrawW, fDstH = (float)iDrawH;
+        if (uiImageW && uiImageH && iDrawW > 0 && iDrawH > 0)
+        {
+            if ((double)uiImageW * iDrawH > (double)uiImageH * iDrawW)
+                fDstH = (float)iDrawW * uiImageH / uiImageW;
+            else
+                fDstW = (float)iDrawH * uiImageW / uiImageH;
+        }
+        float fDensity = PixelDensity();
+        float fU = uiImageW ? afX / uiImageW : 0.0f, fV = uiImageH ? afY / uiImageH : 0.0f;
+        aiX = (SInt32)(((iDrawW - fDstW) * 0.5f + fU * fDstW) / fDensity);
+        aiY = (SInt32)(((iDrawH - fDstH) * 0.5f + fV * fDstH) / fDensity);
+    }
+
     UInt32 TakeWindowEvents()
     {
         UInt32 uiEvents = s_uiWindowEvents;

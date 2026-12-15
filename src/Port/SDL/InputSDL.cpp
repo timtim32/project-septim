@@ -65,6 +65,13 @@ namespace port
     static UInt32 s_uiButtonLatch;
     static SInt32 s_iWheel;
 
+    // InputSendKey/InputSendMouseButton events carry this window ID, so InputEvent knows them while the window is
+    // inactive (a background run): their keys and buttons count without focus.
+    static const Uint32 kVirtualWindowID = 0xFFFFFF01u;
+    static UInt8 s_aucVirtualHeld[256];
+    static UInt32 s_uiVirtualButtons, s_uiVirtualLatch;
+    static UInt8 s_aucVirtualLatch[256];
+
     struct Pad { SDL_GameController* pController; SDL_Joystick* pJoystick; float fDeadzone; };
     static Pad s_akPads[8];
     static UInt32 s_uiPadCount;
@@ -118,6 +125,12 @@ namespace port
             bool bDown = e.type == SDL_KEYDOWN;
             if (bDown)
                 s_aucKeyLatch[ucKey] = 1;
+            if (e.key.windowID == kVirtualWindowID)
+            {
+                s_aucVirtualHeld[ucKey] = bDown ? 1 : 0;
+                if (bDown)
+                    s_aucVirtualLatch[ucKey] = 1;
+            }
             if (s_uiKeyCount < 32)   // a full DirectInput buffer drops new data too
             {
                 KeyEvent& k = s_akKeys[(s_uiKeyHead + s_uiKeyCount++) & 31];
@@ -131,6 +144,15 @@ namespace port
             break;
         case SDL_MOUSEBUTTONDOWN:
             s_uiButtonLatch |= SDL_BUTTON(e.button.button);
+            if (e.button.windowID == kVirtualWindowID)
+            {
+                s_uiVirtualButtons |= SDL_BUTTON(e.button.button);
+                s_uiVirtualLatch |= SDL_BUTTON(e.button.button);
+            }
+            break;
+        case SDL_MOUSEBUTTONUP:
+            if (e.button.windowID == kVirtualWindowID)
+                s_uiVirtualButtons &= ~SDL_BUTTON(e.button.button);
             break;
         case SDL_JOYDEVICEADDED:
         case SDL_JOYDEVICEREMOVED:
@@ -153,6 +175,69 @@ namespace port
         }
     }
 
+    bool InputKeyKnown(const char* apName)
+    {
+        SDL_Scancode eCode = SDL_GetScancodeFromName(apName);
+        return eCode != SDL_SCANCODE_UNKNOWN && s_aucDik[eCode];
+    }
+
+    bool InputSendKey(const char* apName, int aiMods, bool abDown)
+    {
+        SDL_Scancode eCode = SDL_GetScancodeFromName(apName);
+        if (eCode == SDL_SCANCODE_UNKNOWN || !s_aucDik[eCode])
+            return false;
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = abDown ? SDL_KEYDOWN : SDL_KEYUP;
+        e.key.windowID = kVirtualWindowID;
+        e.key.state = abDown ? SDL_PRESSED : SDL_RELEASED;
+        e.key.keysym.scancode = eCode;
+        e.key.keysym.sym = SDL_GetKeyFromScancode(eCode);
+        e.key.keysym.mod =
+            (Uint16)(((aiMods & INPUT_MOD_SHIFT) ? KMOD_LSHIFT : 0) | ((aiMods & INPUT_MOD_CTRL) ? KMOD_LCTRL : 0) |
+                     ((aiMods & INPUT_MOD_ALT) ? KMOD_LALT : 0));
+        return SDL_PushEvent(&e) == 1;
+    }
+
+    const char* InputKeyNames()
+    {
+        static char s_acNames[2048];
+        if (!s_acNames[0])
+        {
+            size_t n = 0;
+            for (UInt32 i = 0; i < sizeof(s_akKeyMap) / sizeof(s_akKeyMap[0]); ++i)
+            {
+                const char* p = SDL_GetScancodeName((SDL_Scancode)s_akKeyMap[i].usScancode);
+                size_t uiLen = p ? strlen(p) : 0;
+                if (!uiLen || n + uiLen + 4 >= sizeof(s_acNames))
+                    continue;
+                if (n)
+                    s_acNames[n++] = ',';
+                memcpy(s_acNames + n, p, uiLen);
+                n += uiLen;
+            }
+            s_acNames[n] = 0;
+        }
+        return s_acNames;
+    }
+
+    void InputSendMouseButton(int aiButton, float afX, float afY, UInt32 auiImageWidth, UInt32 auiImageHeight,
+                              bool abDown)
+    {
+        SInt32 iX = 0, iY = 0;
+        ImageToWindow(afX, afY, auiImageWidth, auiImageHeight, iX, iY);
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = abDown ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+        e.button.windowID = kVirtualWindowID;
+        e.button.button = aiButton == 1 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+        e.button.state = abDown ? SDL_PRESSED : SDL_RELEASED;
+        e.button.clicks = 1;
+        e.button.x = iX;
+        e.button.y = iY;
+        SDL_PushEvent(&e);
+    }
+
     void InputPollKeyboard(UInt8 aucKeys[256])
     {
         memset(aucKeys, 0, 256);
@@ -162,6 +247,15 @@ namespace port
                 aucKeys[i] = 0x80;
         }
         memset(s_aucHarnessKey, 0, sizeof(s_aucHarnessKey));
+        if (!overlay::WantsInput())
+        {
+            for (int i = 0; i < 256; ++i)
+            {
+                if (s_aucVirtualHeld[i] || s_aucVirtualLatch[i])
+                    aucKeys[i] = 0x80;
+            }
+        }
+        memset(s_aucVirtualLatch, 0, sizeof(s_aucVirtualLatch));
         if (IsWindowActive() && !overlay::WantsInput())
         {
             int iCount = 0;
@@ -186,13 +280,21 @@ namespace port
         int iX = 0, iY = 0;
         UInt32 uiButtons = SDL_GetRelativeMouseState(&iX, &iY) | s_uiButtonLatch;
         SInt32 iWheel = s_iWheel;
+        UInt32 uiVirtual = s_uiVirtualButtons | s_uiVirtualLatch;
         s_uiButtonLatch = 0;
+        s_uiVirtualLatch = 0;
         s_iWheel = 0;
-        if (!IsWindowActive() || overlay::WantsInput())
+        if (overlay::WantsInput())
             return;
-        akState.lX = iX;
-        akState.lY = iY;
-        akState.lZ = iWheel;
+        if (IsWindowActive())
+        {
+            akState.lX = iX;
+            akState.lY = iY;
+            akState.lZ = iWheel;
+        }
+        else
+            uiButtons = 0;
+        uiButtons |= uiVirtual;
         static const int aiButton[5] = { SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE, SDL_BUTTON_X1, SDL_BUTTON_X2 };
         for (int i = 0; i < 5; ++i)
         {

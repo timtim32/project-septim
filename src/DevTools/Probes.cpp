@@ -1114,7 +1114,7 @@ struct AbState
     enum Phase
     {
         P_SET,
-        P_WAIT,
+        P_SET_WAIT,
         P_SETTLE,
         P_SHOT,
         P_TIME_SET,
@@ -1432,10 +1432,10 @@ CommandStatus AbIn(Command& c, int w, int h)
                 s.bChanged = true;
                 s.uiSetFrame = GetFrame();
                 s.fSetTime = Now();
-                s.ePhase = s.ePhase == AbState::P_SET ? AbState::P_WAIT : AbState::P_TIME_WAIT;
+                s.ePhase = s.ePhase == AbState::P_SET ? AbState::P_SET_WAIT : AbState::P_TIME_WAIT;
                 return CMD_PENDING;
             }
-            case AbState::P_WAIT:
+            case AbState::P_SET_WAIT:
             case AbState::P_TIME_WAIT:
             case AbState::P_RESTORE_WAIT:
             {
@@ -1451,7 +1451,7 @@ CommandStatus AbIn(Command& c, int w, int h)
                     AbWriteResult(c, s);
                     return CMD_DONE;
                 }
-                if (s.ePhase == AbState::P_WAIT)
+                if (s.ePhase == AbState::P_SET_WAIT)
                 {
                     s.abStillBuilding[s.iSide] = !bIdle;
                     s.uiDrawnFrame = GetFrame();

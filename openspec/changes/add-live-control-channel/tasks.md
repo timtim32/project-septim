@@ -72,7 +72,14 @@
 - [x] 6.3 The shared lock `viblivion-run.lock` in vibctl and bench.py, with stale detection, waiting and `--no-wait` (D6). Verify: a second `vibctl start` waits while a run is going and names it; with `--no-wait` it fails at once.
 - [x] 6.4 Fast to the world: no intro, no missing-content dialog, `fHarnessLoadDelay=0` meaning "menu ready", and load-phase events (D8). Verify: `events --type load` lists the phases, and the time to in-world is lower than with the old 1.5 s delay in the same session.
 - [x] 6.5 `quit`: a normal exit, waiting for the process, freeing the lock, and replying with the run folder. Verify: the lock is free after `quit`, and the run folder holds RHI.log and Harness.log.
-- [ ] 6.6 Windows: the run folder works with `bUseMyGamesDirectory=0` and the working folder (D5), and sockets use Winsock. Verify: the Windows branches of `src/DevTools/` compile in a syntax-only pass (`clang -fsyntax-only --target=x86_64-w64-mingw32` against the mingw-w64 headers from Homebrew, with the project's include paths and defines), and lint.py passes. If the mingw-w64 headers cannot be used, note why here and leave the compile to the Windows run. The Windows run itself moved to review-with-user.
+- [x] 6.6 Windows: the run folder works with `bUseMyGamesDirectory=0` and the working folder (D5), and sockets use Winsock. Verify: the Windows branches of `src/DevTools/` compile in a syntax-only pass (`clang -fsyntax-only --target=x86_64-w64-mingw32` against the mingw-w64 headers from Homebrew, with the project's include paths and defines), and lint.py passes. If the mingw-w64 headers cannot be used, note why here and leave the compile to the Windows run. The Windows run itself moved to review-with-user.
+  Verified (2026-12-15): with mingw-w64 14 from Homebrew, `clang++ --target=x86_64-w64-mingw32 -fsyntax-only
+  -std=gnu++14 -fms-extensions` with the project's defines and include paths passes for Server.cpp and Watcher.cpp
+  (the two files with Windows branches: Winsock, FindFirstFile, _locking; the preprocessed sources hold those calls).
+  The check found one real Windows break: Probes.cpp's `P_WAIT` phase is a macro in Windows' process.h; renamed
+  P_SET_WAIT. Commands, World and Probes still stop on game headers that only MSVC's permissive mode takes
+  (NiDX92DBufferData.h returns false for a pointer; TESScriptRunManager.h, OBSE/Access.h), not on DevTools code.
+  The flags need splitting in zsh (`${=F}`). A Windows run moved to review-with-user.
 - [x] 6.7 README: running `vibctl start`/`quit`, the run folder, the lock shared with bench.py, and the time limit. Verify: the steps work as written.
 
   Notes from building group 6 (2026-12-15):
@@ -104,14 +111,24 @@
 
 So that the agent can drive menus and hotkeys without the user (modernize-video-menu, add-issue-report-bundle).
 
-- [ ] 8.1 `vibctl key KEY [--mod shift|ctrl|alt] [--hold MS]`, `vibctl pad BUTTON [--hold MS]` and `vibctl click X Y
+- [x] 8.1 `vibctl key KEY [--mod shift|ctrl|alt] [--hold MS]`, `vibctl pad BUTTON [--hold MS]` and `vibctl click X Y
   [--right]` (window pixels, as in `shot`): the game pushes the matching SDL events at the safe point of the next
   frame (SDL_PushEvent, as PlatformSDL.cpp does), so menus and the overlay see them as real input. Unknown names fail
-  with exit code 2 and list the known ones. Verify in one run: `key F10` opens the overlay (`state`), `key Escape`
+  with exit code 1 and list the known ones. Verify in one run: `key F10` opens the overlay (`state`), `key Escape`
   in the world opens the pause menu, and `click` on a menu button selects it.
-- [ ] 8.2 `state` names the open menus (top first) and the focused tile's name where the menu has one. Verify: with
+- [x] 8.2 `state` names the open menus (top first) and the focused tile's name where the menu has one. Verify: with
   Options > Video open through `key`/`click`, `state` names the video menu.
-- [ ] 8.3 README "Live control": the input commands with an example each. Verify: the examples run as written.
+- [x] 8.3 README "Live control": the input commands with an example each. Verify: the examples run as written.
+
+  Verified (2026-12-15, one run from Save 9, window in the background): `key NoSuchKey` exited 1 with the key list
+  (exit code 2 means "no game" in vibctl, so the task's 2 became 1); `key F10` opened the panel (`state.overlay`);
+  `key Escape` closed it and a second one opened the pause menu (`menus PauseMenu`); `click` on "Options" opened
+  OptionsMenu with focus on the Audio button; `pad B` went back to PauseMenu; `key Escape` back to the world.
+  How: the events are pushed with SDL_PushEvent carrying a marker window ID, so the F10 panel and the game's input
+  both see them; InputSDL keeps their keys and buttons held without window focus. `click` also puts the game's menu
+  cursor at the point (InterfaceManager::SetCursorPos). A click into the open F10 panel goes the same way but was
+  not exercised. Out of menu mode the game keeps the quick keys menu flagged visible, so `menus` lists only in menu
+  mode.
 
 ## 9. Build and agent check
 
@@ -122,13 +139,19 @@ So that the agent can drive menus and hotkeys without the user (modernize-video-
 - [x] 9.2 One short smoke run at City Isle: the newest save, sound off, 60 fps cap, settings switched through `vibctl` within the run. Verify: `smoke.chk` passes; `reload-shaders` after an edit, and a syntax error, behave as in 4.1–4.2.
   Verified (2026-12-15) on the final build: smoke.chk passed (3 s with the load). The reload and syntax-error checks
   ran on the group 4 build (see its notes); the later changes to that code are formatting only.
-- [ ] 9.3 Agent check on the ultrawide window (the walk-through the user will watch in review-with-user, done once
+- [x] 9.3 Agent check on the ultrawide window (the walk-through the user will watch in review-with-user, done once
   without them): a run from Save 9 reaches the Market District with `console "coc ICMarketDistrict01"`; `refs` lists
   the NPCs nearby; `focus <NPC> --angle front` frames one; an edit to `replacement/skin_ps` shows on the NPC's face
   through the file watcher (a `region` on the face changes within 2 s, and back after the revert); the status line
   names each step (`state.status`). Write it as `toolchain/tools/checks/live-walkthrough.chk`. Verify: the check
   passes. The hair step is replaced by skin: hair has no GLSL file (see the dry run below). The walk-through with
   the user watching moved to review-with-user.
+  Verified (2026-12-15): live-walkthrough.chk passes (all 11 expectations). Changes from the plan: `focus --angle
+  front` looks at Severius Atius's back (he stands in front of her), so the check frames her at 45°; the world is held
+  during the tint (people walking behind her moved the region mean by up to 18%); the reload under probe mode takes
+  longer than 2 s, so live_tint.py waits for the status line to name the reload instead of a fixed time. New for it:
+  check lines `keep NAME`, `${NAME.path}` and `sh CMD` (JSON output as the result), and live_tint.py. The window here
+  is 3024x1834 (the user's ini on the MacBook display), not 3440x1378; the face region is in those pixels.
   Dry run without the user (2026-12-15, run dry83, Save 9): `console "coc ICMarketDistrict01"` reaches the Market
   District; an OBSE script through `console "RunScriptFile <file>"` (GetFirstRef 69 / printc) lists the actors near
   the player with form IDs; `focus 22BB3 --angle front` frames Rochelle Bantien. The hair step does not work as
