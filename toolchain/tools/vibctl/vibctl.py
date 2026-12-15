@@ -6,7 +6,7 @@
 #   vibctl move REF X Y Z [HEADING] | move REF --to player|crosshair | move REF --to mark NAME
 #   vibctl freeze REF | unfreeze REF|all | ref REF | refs [--radius R] [--all]
 #     (REF: a form ID in hex, player or crosshair)
-#   vibctl wait in-world | frames N | seconds S | shaders-idle [--timeout S]
+#   vibctl wait in-world | frames N | seconds S | shaders-idle | fade [--timeout S]
 #   vibctl events [--since S] [--type T] | shot [X0 Y0 X1 Y1] [--scale S] | ping | quit | stop | runs
 #   vibctl rows | sweep-settings [--only TEXT]
 #   vibctl probe [X Y] | probe off | pick [X Y] | region NAME|X0 Y0 X1 Y1 BUFFER | line X0 Y0 X1 Y1 BUFFER
@@ -532,7 +532,7 @@ def parse_command(words):
         o = parse_args(p, rest)
         return cmd, {'ref': o.ref, 'angle': o.angle}, timeout
     if cmd == 'wait':
-        p.add_argument('what', choices=['in-world', 'frames', 'seconds', 'shaders-idle'])
+        p.add_argument('what', choices=['in-world', 'frames', 'seconds', 'shaders-idle', 'fade'])
         p.add_argument('n', nargs='?', type=float)
         p.add_argument('--timeout', type=float, default=60.0)
         o = parse_args(p, rest)

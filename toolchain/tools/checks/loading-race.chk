@@ -1,0 +1,34 @@
+# Loading race check: a move to another place inside the fade from black that ends a load (2026-12-15).
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/loading-race.chk
+# The fade closes the loading menu at its first visible frame and lets the fader go at its tenth; a load in between
+# (vibctl mark or the console's cow a few frames after a save load) opened a loading menu nothing closed, so the game
+# stayed in menu mode behind a full bar. Main::Swap now counts the fade again (event "fade counted again").
+start --save "Save 9" --label loading-race
+# Past the save load's own fade (a move right after start lands in it, the same race).
+wait shaders-idle
+# A move to another worldspace, which ends in a fade; then a second move inside that fade.
+console "cow ICMarketDistrict 7 16"
+wait fade --timeout 10
+console "cow Tamriel 11 20"
+wait in-world --timeout 10
+events --type load
+expect events.events contains fade counted again
+state
+expect state.menu == false
+expect state.worldspace == Tamriel
+# A mark (cow, then the spot and its hour) completes and the hour runs on.
+mark ICMarketDistrict-130024
+expect mark.place == ICMarketDistrict
+wait seconds 2
+state
+expect state.menu == false
+expect state.hour > 13.255
+# freeze world sent right after a move waits for the loading screen and its fade, then holds.
+console "cow Tamriel 11 20"
+freeze world
+expect freeze.world_frozen == true
+state
+expect state.menu == false
+expect state.worldspace == Tamriel
+unfreeze world
+quit
