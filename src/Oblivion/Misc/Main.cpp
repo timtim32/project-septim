@@ -3470,9 +3470,9 @@ SettingT<INISettingCollection> bShaderUsageLog("bShaderUsageLog:Display", false)
 SettingT<INISettingCollection> iSunShadowQuality("iSunShadowQuality:Display", 0);      // 0 off, 1 medium, 2 high, 3 ultra
 SettingT<INISettingCollection> iSunShadowDistance("iSunShadowDistance:Display", 8000); // world units
 SettingT<INISettingCollection> iSunShadowSoftness("iSunShadowSoftness:Display", 100);  // percent of one texel's filter
-SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);
-// Casters draw both faces in the sun cascades and the point-light faces (rhi::g_bTwoSidedCasters).
-SettingT<INISettingCollection> bShadowTwoSided("bShadowTwoSided:Display", true);          // 1 tint by cascade, 2 map 0
+SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);          // 1 tint by cascade, 2 map 0
+// Casters draw both faces in the sun cascades and the point-light faces (rhi::Device::SetTwoSidedCasters).
+SettingT<INISettingCollection> bShadowTwoSided("bShadowTwoSided:Display", true);
 // Point-light shadows: the nearest, brightest point lights render cube depth maps into one atlas the backend owns
 // (RenderPointShadows below, RHI/Vulkan/VkPointShadows.cpp), sampled by the replacement SLS and land shaders for that
 // light's term only; indoors and outdoors. In the debug overlay, the Video menu and Oblivion.ini.
@@ -4621,10 +4621,9 @@ static void SetReplacementShaders()
 // Cascades are orthographic depth maps rendered from the sun with the engine's own culling and depth-only passes
 // (render mode 5, the pass lists the actor shadows use), into R32F render targets with their own depth buffers. Only
 // the depth buffers are read: the receivers compare against the hardware depth, which is linear in an orthographic
-// projection (the colour the depth shaders write divides by a radius that does not follow object scale). So the
-// casters write no colour unless the debug view shows map 0 (rhi::g_bCasterNoColour: about 1.1 ms less GPU time with
-// three cascades drawn every frame), and they draw both faces (bShadowTwoSided, rhi::g_bTwoSidedCasters): seen from
-// the sun, a single-sided mesh such as the Imperial City's outer wall shows only its culled back.
+// projection (the colour the depth shaders write divides by a radius that does not follow object scale). Casters
+// draw both faces (bShadowTwoSided, rhi::Device::SetTwoSidedCasters, which goes through the command stream to the
+// worker): seen from the sun, a single-sided mesh such as the Imperial City's outer wall shows only its culled back.
 //
 // Fitting: each cascade covers a slice of the view frustum by the slice's bounding sphere, so its size does not change
 // as the camera turns; the light camera's position is snapped to whole texels across the light, so the map does not
@@ -4896,9 +4895,8 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
     ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
     BSShaderManager::pShadowMapLight = s_spSunLight;
     BSShaderManager::bSunShadowPass = true;
-    rhi::g_bTwoSidedCasters = bShadowTwoSided.uValue.b;
-    // Only the debug view's map shows the colour target; the receivers read the depth buffers.
-    rhi::g_bCasterNoColour = iSunShadowDebug.uValue.i != 2;
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetTwoSidedCasters(bShadowTwoSided.uValue.b);
     NiPointer<BSShaderAccumulator> spAccum(BSShaderManager::GetAccumulator());
     NiPointer<NiAccumulator> spOldAccum(apRenderer->GetSorter());
     apRenderer->SetAccumulator(spAccum);
@@ -5014,8 +5012,8 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         spAccum->IncRefCount();
     BSShaderManager::pShadowMapLight = pOldShadowLight;
     BSShaderManager::bSunShadowPass = false;
-    rhi::g_bTwoSidedCasters = false;
-    rhi::g_bCasterNoColour = false;
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetTwoSidedCasters(false);
     BSShaderManager::SetRenderMode(usOldMode);
     BSFadeNode::bFadeEnabled = bFade;
     BSFadeNode::pShadowViewCamera = nullptr;
@@ -5812,7 +5810,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         ShadowSceneLight* pOldShadowLight = BSShaderManager::pShadowMapLight;
         BSShaderManager::pShadowMapLight = s_spPshDepthLight;
         BSShaderManager::bSunShadowPass = true;
-        rhi::g_bTwoSidedCasters = bShadowTwoSided.uValue.b;
+        if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetTwoSidedCasters(bShadowTwoSided.uValue.b);
         NiPointer<BSShaderAccumulator> spAccum(BSShaderManager::GetAccumulator());
         NiPointer<NiAccumulator> spOldAccum(apRenderer->GetSorter());
         apRenderer->SetAccumulator(spAccum);
@@ -5891,7 +5890,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             spAccum->IncRefCount();
         BSShaderManager::pShadowMapLight = pOldShadowLight;
         BSShaderManager::bSunShadowPass = false;
-        rhi::g_bTwoSidedCasters = false;
+        if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetTwoSidedCasters(false);
         BSShaderManager::SetRenderMode(usOldMode);
         BSFadeNode::bFadeEnabled = bFade;
         BSFadeNode::pShadowViewCamera = nullptr;

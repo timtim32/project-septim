@@ -249,6 +249,17 @@ HRESULT VulkanDevice::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value)
     return D3D_OK;
 }
 
+void VulkanDevice::SetTwoSidedCasters(bool bOn)
+{
+    Emit([this, bOn]() {
+        if (m_bTwoSidedCasters != bOn)
+        {
+            m_bTwoSidedCasters = bOn;
+            m_bDynDirty = true;   // the cull mode is dynamic state
+        }
+    });
+}
+
 HRESULT VulkanDevice::GetRenderState(D3DRENDERSTATETYPE State, DWORD* pValue)
 {
     if ((DWORD)State >= 256 || !pValue)

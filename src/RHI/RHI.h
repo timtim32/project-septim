@@ -395,6 +395,11 @@ public:
     virtual uint32_t ProbeWorldBegin() { return 0; }
     virtual void ProbeTap(int iTap) { (void)iTap; }
     virtual void SetDrawSource(const void* pGeometry) { (void)pGeometry; }
+    // The shadow-map passes (sun cascades, point-light faces) with casters drawing both faces: the draws until the next
+    // call ignore D3DRS_CULLMODE. In the command stream, so it reaches the draws it was set around. Single-sided meshes
+    // (the Imperial City's outer wall has no outside) otherwise let the sun through: from the light only their culled
+    // back is seen.
+    virtual void SetTwoSidedCasters(bool bOn) { (void)bOn; }
     virtual void RequestProbe(const ProbeRequest& kRequest) { (void)kRequest; }
     virtual bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut)
     {
@@ -898,13 +903,6 @@ extern volatile bool g_bProbeMode;
 
 // The device the renderer created (for engine code that marks passes without access to the renderer).
 extern Device* g_pActiveDevice;
-// Set by the game around the shadow-map passes (sun cascades, point-light faces) when casters draw both faces: the
-// draws then ignore D3DRS_CULLMODE. Single-sided meshes (the Imperial City's outer wall has no outside) otherwise let
-// the sun through, since from the light only their culled back is seen.
-extern bool g_bTwoSidedCasters;
-// Set by the game around the sun cascades when nothing shows their colour target (the debug view's map): the draws
-// then write no colour, only the depth the receivers compare against.
-extern bool g_bCasterNoColour;
 
 // Render probes: names the geometry the draws in this scope belong to (no-op outside probe mode).
 struct ProbeSourceScope

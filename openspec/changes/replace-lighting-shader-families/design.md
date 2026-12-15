@@ -232,19 +232,21 @@ revert; no data changes.
 - **Market District outer wall** (reported by the user): the wall is a single-sided mesh whose faces look into the
   city. From the sun outside the city only its back shows, and the cascade pass culled back faces, so the sun shone
   through it; only the crenellations (closed meshes) cast. The casters now draw both faces in the sun cascades and
-  the point-light faces (`bShadowTwoSided`, `rhi::g_bTwoSidedCasters` forces cull none in VkDraw), and the cascades
-  write no colour unless the debug view shows map 0 (`rhi::g_bCasterNoColour`: only their depth buffers are read).
-  Measured with vibctl in run `wallfinal` (quicksave, the user's mark ICMarketDistrict-145432, 15:00, world held):
-  - `ab Display:bShadowTwoSided 0 1` at the mark: sunVis changes on 77% of the receivers, the street goes into the
-    wall's shadow (composite checked) [measured].
-  - The same `ab` at the noon mark ICMarketDistrict-130024 (sunVis 0..1 over the street) and in Vilverin at night
-    (point visibility on 86% of the screen): 0 pixels change in world, sunVis and point [measured]: closed meshes
-    keep their sun-facing faces nearest, so their maps are the same.
-  - Cost (bVkProfile, median of 2 × 120 frames, all cascades redrawn every frame while held): two-sided with colour
-    +1.0 ms; no colour −1.15 ms with sunVis, depth, AO and contact unchanged; final two-sided +0.13 ms; GPU total
-    7.45 ms before both, 6.95 ms after [measured].
-  - `sweep-settings`: 90 rows, 268 steps, 0 failures (Save 9 no longer exists, so in the same run, not with
-    settings-live.chk) [measured].
+  the point-light faces (`bShadowTwoSided`, F10 Lighting > Sun shadows > Two-sided casters). The switch goes through
+  the RHI command stream (`Device::SetTwoSidedCasters`, replayed by the worker before the cascade's draws and marking
+  the dynamic state dirty): a first version set a global on the game thread, which the worker read late, so at
+  uncapped frame rates the wall dropped out of most frames (the user saw its shadow flicker; reproduced with vibctl
+  at 83 fps: street sunVis mean 0.57 with single frames at 0.25; with the stream command 0.30 on every frame at
+  76 fps, 24 samples and 60 consecutive frames) [measured].
+  - At the user's mark ICMarketDistrict-145432 (15:00) `ab Display:bShadowTwoSided 0 1`: sunVis changes on 77% of the
+    receivers, the street goes into the wall's shadow [measured]. At the noon mark ICMarketDistrict-130024 and in
+    Vilverin at night (point visibility on 86% of the screen): 0 pixels change [measured]: closed meshes keep their
+    sun-facing faces nearest, so their maps are the same.
+  - Cost (bVkProfile, `ab` both ways, every cascade redrawn while held): GPU total −0.07 and +0.33 ms, the
+    shadow bucket +0.03/+0.07: within the noise [measured].
+  - A cascade colour-write cut (the receivers read only the depth) was tried and dropped: on frames that redrew the
+    third cascade the whole frame darkened (street 0.32 → 0.19, every light term unchanged); not understood.
+  - `sweep-settings`: 90 rows, 268 steps, 0 failures [measured].
 - **Task 2.2** (vibctl, same run family): at the noon mark in front of the Merchants Inn `coverage` gives replacement
   98.54%, original lit 0% (the rest is the sky); the street's sunVis over the lower third: mean 0.63, p5 0, p50 1, the
   buildings' shadows on the cobblestones (shot checked) [measured].

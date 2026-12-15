@@ -220,8 +220,8 @@ the port:
 - [Display] bShadowTwoSided=1: shadow casters draw both faces in the sun cascades and the point-light faces, so a
   single-sided mesh casts from either side (the Imperial City's outer wall has no outside: seen from the sun only its
   back shows, and with back faces culled the sun shone through it). 0 culls as the engine does. F10 overlay: Lighting
-  > Sun shadows > Two-sided casters. The cascades write no colour (only their depth is read), which more than pays
-  for the second faces
+  > Sun shadows > Two-sided casters. Measured cost: within the noise (±0.1 ms of GPU time with every cascade redrawn
+  each frame)
 - [Display] iPointShadowQuality=0: shadows from point lights (torches, lanterns, fires), indoors and outdoors, 0 off,
   1 medium (4 lights, 256 texel faces), 2 high (8 lights, 512), 3 ultra (12 lights, 512, contact-hardening soft
   shadows) (Video menu: Lighting > Point-Light Shadows). The nearest, brightest lights (the player's torch first) render

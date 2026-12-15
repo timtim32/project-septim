@@ -1342,6 +1342,7 @@ public:
     bool m_bDynValid = false;
     // Worker-side dirty bits: render-state / target changes since the last draw.
     bool m_bKeyStateDirty = true, m_bDynDirty = true;
+    bool m_bTwoSidedCasters = false;   // SetTwoSidedCasters, as the worker reaches it in the stream
     PipelineKey m_kKeyState;  // the state part of the pipeline key (targets, fill, blend, write masks)
     struct StageTex
     {
@@ -1541,6 +1542,7 @@ public:
     uint32_t ProbeWorldBegin() override;
     void ProbeTap(int iTap) override;
     void SetDrawSource(const void* pGeometry) override;
+    void SetTwoSidedCasters(bool bOn) override;
     void RequestProbe(const ProbeRequest& kRequest) override;
     bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut) override;
     bool GetProbeSources(uint32_t uiProbeFrame, std::vector<ProbeDrawSource>& kOut) override;
