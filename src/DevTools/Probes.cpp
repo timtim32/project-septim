@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Main.cpp: the last frame's camera and fog, and the height fog it applied.
@@ -113,7 +114,7 @@ void Send(Pending& p)
 // Turns probe mode on where needed, asks for the rectangle and calls kDone with the frames once they are complete.
 // kEach (optional) streams the frames: each is handed to it as it arrives and only the first is kept, so many frames of
 // a large rectangle need not be held at once.
-CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames, DoneFn kDone,
+CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames, const DoneFn& kDone,
                       std::function<void(const rhi::ProbeCapture&)> kEach = nullptr)
 {
     if (!rhi::g_pActiveDevice)
@@ -129,7 +130,7 @@ CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames,
     p->kRequest.x0 = r.x0, p->kRequest.y0 = r.y0, p->kRequest.x1 = r.x1, p->kRequest.y1 = r.y1;
     p->kRequest.bDraws = bDraws;
     p->uiWanted = std::max(1u, uiFrames);
-    p->kEach = kEach;
+    p->kEach = std::move(kEach);
     Send(*p);
     c.kPoll = [p, kDone](Command& c) {
         rhi::ProbeCapture k;
@@ -776,7 +777,7 @@ CommandStatus TemporalIn(Command& c, int w, int h)
                     fMean += v;
                 fMean /= kVar.size();
                 o.Key("variance").BeginObject().Member("mean", fMean);
-                o.Member("p95", kVar[std::min(kVar.size() - 1, (size_t)(0.95 * (kVar.size() - 1) + 0.5))]);
+                o.Member("p95", kVar[std::min(kVar.size() - 1, (size_t)lround(0.95 * (kVar.size() - 1)))]);
                 o.Member("max", kVar.back()).EndObject();
                 o.Member("changed_pct", Round(100.0 * uiChanged / uiWith, 100.0));
                 o.Member("changed", (int)uiChanged);
