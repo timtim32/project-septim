@@ -171,6 +171,9 @@ void WriteMenus(JsonWriter& w)
     }
     w.Member("focus", pFocus && pFocus->GetName() ? pFocus->GetName() : "");
     w.Member("focus_text", pText ? pText : "");
+    Tile* pOver = pIM ? pIM->GetMouseOverTarget() : nullptr;
+    w.Member("over", pOver && pOver->GetName() ? pOver->GetName() : "");
+    w.MemberBool("pad_ui", PAD_UI());
 }
 
 // ---- state ---------------------------------------------------------------------------------------------------------
@@ -1060,6 +1063,7 @@ struct UiTile
     int iID;
     bool bTarget;
     float fX, fY, fW, fH;  // back buffer pixels, top left and size
+    float fAlpha, fUser0;  // what menus use for selection and state (a tab's highlight, a greyed row)
 };
 
 // The tile's text and its visible children's (a row's label and value), joined with " | ".
@@ -1094,9 +1098,14 @@ void CollectTiles(Tile* apTile, bool abAll, std::vector<UiTile>& rkOut, int aiDe
         k.kText = TileText(apTile, 4);
         k.iID = (int)apTile->GetFloat(Tile::eID);
         k.bTarget = bTarget;
+        k.fAlpha = apTile->GetFloat(Tile::eAlpha);
+        k.fUser0 = apTile->GetFloat(Tile::eUser0);
         // Menu space: x to the right from the screen's centre, z up; a tile's node sits at its top left.
         float fSW = InterfaceManager::GetRealScreenWidth(), fSH = InterfaceManager::GetRealScreenHeight();
-        float fKX = fSW / InterfaceManager::GetScreenWidth(), fKY = fSH / InterfaceManager::GetScreenHeight();
+        // World units are the base canvas: the interface root already scales by the UI scale.
+        float fUI = InterfaceManager::QUIScale();
+        float fKX = fSW / (InterfaceManager::GetScreenWidth() * fUI),
+              fKY = fSH / (InterfaceManager::GetScreenHeight() * fUI);
         // A tile without locus keeps its node at its parent's place and moves its shapes by x, y (Tile::Update).
         NiNode* pModel = apTile->GetModel();
         NiPoint3 kAt = pModel ? pModel->GetWorldTranslate() : NiPoint3(0.0f, 0.0f, 0.0f);
@@ -1143,7 +1152,8 @@ void WriteTile(JsonWriter& w, const UiTile& k)
     w.BeginObject().Member("id", k.iID).Member("name", k.kName).Member("text", k.kText);
     w.MemberBool("target", k.bTarget);
     w.Member("x", (int)k.fX).Member("y", (int)k.fY).Member("w", (int)k.fW).Member("h", (int)k.fH);
-    w.Member("cx", (int)(k.fX + k.fW * 0.5f)).Member("cy", (int)(k.fY + k.fH * 0.5f)).EndObject();
+    w.Member("cx", (int)(k.fX + k.fW * 0.5f)).Member("cy", (int)(k.fY + k.fH * 0.5f));
+    w.Member("alpha", k.fAlpha).Member("user0", k.fUser0).EndObject();
 }
 
 // Finds a clickable tile: #ID; else the name; else the text or one of its " | " parts; else a part of the text (any
@@ -1387,8 +1397,8 @@ CommandStatus CmdUi(Command& c)
         return UiOpen(c);
     if (kVerb == "close")
         return UiClose(c);
-    if (kVerb != "list" && kVerb != "click" && kVerb != "find")
-        return c.Fail("ui list|find|click|open|close ...", "args");
+    if (kVerb != "list" && kVerb != "click" && kVerb != "find" && kVerb != "hover")
+        return c.Fail("ui list|find|click|hover|open|close ...", "args");
     Tile* pMenu = UiMenu(c);
     if (!pMenu)
         return c.Fail(c.Has("menu") ? "ui: no open menu " + c.Arg("menu") : "ui: no menu open", "state");
@@ -1421,6 +1431,39 @@ CommandStatus CmdUi(Command& c)
         WriteTile(c.kResult, *pTile);
         c.kResult.EndObject();
         return CMD_DONE;
+    }
+    if (kVerb == "hover")
+    {
+        // The menu cursor over the tile's centre, flagged as moving for a few frames so the menu picks it, and the
+        // focus set as the D-pad does (after pad input the menus follow the focus and ignore the cursor).
+        float fX = pTile->fX + pTile->fW * 0.5f, fY = pTile->fY + pTile->fH * 0.5f;
+        Tile* pHover = pTile->pTile;
+        auto Point = [fX, fY] {
+            if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+            {
+                pIM->SetCursorPos(fX / InterfaceManager::GetRealScreenWidth(),
+                                  fY / InterfaceManager::GetRealScreenHeight());
+                pIM->bMouseInMotion = true;
+            }
+        };
+        Point();
+        if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+            pIM->SetCurrentFocusTarget(pHover, 0xFDD, 0);
+        c.kResult.BeginObject().MemberBool("hover", true).Member("matches", iMatches).Key("tile");
+        WriteTile(c.kResult, *pTile);
+        c.kStatus = "ui hover " + (pTile->kText.empty() ? pTile->kName : pTile->kText);
+        uint64_t uiUntil = GetFrame() + 4;
+        c.kPoll = [Point, uiUntil](Command& c) {
+            if (GetFrame() < uiUntil)
+            {
+                Point();
+                return CMD_PENDING;
+            }
+            WriteMenus(c.kResult);
+            c.kResult.EndObject();
+            return CMD_DONE;
+        };
+        return CMD_PENDING;
     }
     bool bMouse = c.Has("mouse") && c.Arg("mouse") != "false";
     UiTile kTile = *pTile;

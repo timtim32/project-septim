@@ -369,7 +369,7 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl key Escape [--mod shift] [--hold 60]   # a key press as real input (the F10 panel sees it too); see "Input"
     vibctl pad B [--hold 100]           # a button of a virtual pad: A B X Y BACK START LS RS LB RB UP DOWN LEFT RIGHT LT RT
     vibctl click 1516 1082 [--right]    # a click at a pixel of a full-size shot; menus put their cursor there first
-    vibctl ui open video | list | find TEXT | click TEXT|#ID [--mouse] | close   # menus by tile; see "Input"
+    vibctl ui open video | list | find TEXT | click TEXT|#ID [--mouse] | hover TEXT | close   # menus by tile; "Input"
     vibctl reload-shaders               # see "Shader reload" below
     vibctl probe | region | line | temporal | pick | draws | coverage | view   # see "Render probes" below
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
@@ -432,8 +432,11 @@ name, text (a row gives its value and label, "85 | Field of View") and its centr
 takes `#ID`, a tile name, a text or one of its " | " parts, or a part of the text; of several matches the most
 specific (shortest text) wins, and `ui find` says which without clicking. It activates the tile as the pad's A does
 (sound, click traits, the menu's own click); `--mouse` clicks the tile's centre with the mouse instead, to test that
-path. A click waits until the menu has faded in: a press during the fade lands on the tile that had the focus. The
-reply names the menus after the click:
+path. `ui hover` puts the cursor and the focus on a tile without clicking (a settings row's description shows in the
+panel). A click waits until the menu has faded in: a press during the fade lands on the tile that had the focus. Each
+tile also gives its alpha and user0 traits, which menus use for state (a selected tab's highlight `sp_tabN_sel` has
+alpha 255, a greyed settings row user0 1), and `state` names the tile under the mouse (`over`) and whether the menus
+follow the pad (`pad_ui`). The reply names the menus after the click:
 
     $ vibctl ui open video
     opened video | now VideoMenu,QuickKeysMenu

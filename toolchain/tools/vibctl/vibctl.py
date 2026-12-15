@@ -218,7 +218,8 @@ def fmt_menus(r):
 
 def fmt_tile(t):
     label = f'"{t["text"]}"' if t['text'] else '-'
-    return f'#{t["id"]:<4} {t["name"] or "-":<28} {label:<30} at {t["cx"]},{t["cy"]} ({t["w"]}x{t["h"]})'
+    extra = (f' alpha {t["alpha"]:g}' if t.get('alpha') else '') + (f' user0 {t["user0"]:g}' if t.get('user0') else '')
+    return f'#{t["id"]:<4} {t["name"] or "-":<28} {label:<30} at {t["cx"]},{t["cy"]} ({t["w"]}x{t["h"]}){extra}'
 
 
 def fmt_ui(r):
@@ -230,6 +231,8 @@ def fmt_ui(r):
         return f'mouse click {r["x"]:.0f} {r["y"]:.0f}'
     if 'tile' in r and 'matches' in r and 'menus' not in r and 'menu' in r:
         return f'{r["menu"]}: ' + fmt_tile(r['tile']) + (f' ({r["matches"]} matches)' if r['matches'] > 1 else '')
+    if r.get('hover'):
+        return 'over ' + fmt_tile(r['tile'])
     if 'tile' in r:
         return 'clicked ' + fmt_tile(r['tile']) + menus
     if 'menu' in r:
@@ -642,8 +645,8 @@ def parse_command(words):
         return cmd, args, timeout
     # Menus as tiles (README "Input"): list, find and click by id, name or text; open a menu by the player's route.
     if cmd == 'ui':
-        if not rest or rest[0] not in ('list', 'find', 'click', 'open', 'close'):
-            raise Failed('vibctl ui list|find|click|open|close ...')
+        if not rest or rest[0] not in ('list', 'find', 'click', 'hover', 'open', 'close'):
+            raise Failed('vibctl ui list|find|click|hover|open|close ...')
         p.add_argument('verb')
         p.add_argument('arg', nargs='*')
         p.add_argument('--menu')
