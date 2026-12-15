@@ -190,6 +190,31 @@ def request(port, cmd, args=None, timeout=60.0):
     return json.loads(buf.split(b'\n', 1)[0].decode('utf-8', errors='replace'))
 
 
+def request_ref(port, cmd, args, timeout):
+    """request, after resolving `pick X Y` (args['_pick']) to the reference behind that pixel."""
+    if args and '_pick' in args:
+        args = dict(args)
+        x, y = args.pop('_pick')
+        r = request(port, 'pick', {'x': x, 'y': y}, 45.0)
+        if not r.get('ok'):
+            return r
+        d = r['result'].get('draw')
+        ref = d.get('reference', {}).get('ref') if isinstance(d, dict) else None
+        if (not ref or ref == '00000000') and cmd == 'casters' and isinstance(d, dict):
+            # No reference: the sky and the water are roots the passes hide; name the root from the draw.
+            text = (json.dumps(d.get('shader', {})) + ' ' + d.get('geometry', '') + ' ' + d.get('ps', '')).lower()
+            pick_root = 'water' if 'water' in text else 'sky' if any(
+                k in text for k in ('cloud', 'sky', 'star', 'moon', 'sun')) else None
+            if pick_root:
+                args['root'] = pick_root
+                return request(port, cmd, args, timeout)
+        if not ref or ref == '00000000':
+            what = d.get('geometry') if isinstance(d, dict) else r['result'].get('reason', 'nothing')
+            return {'ok': False, 'code': 'not-found', 'error': f'no reference at {x},{y} (the draw there: {what})'}
+        args['ref'] = ref
+    return request(port, cmd, args, timeout)
+
+
 def call(port, cmd, args=None, timeout=60.0):
     """The result of a command; raises Failed with the reply's error."""
     r = request(port, cmd, args, timeout)
@@ -283,8 +308,15 @@ def fmt_ref(r):
         state = ' | frozen' if r.get('frozen') else (' | processing off' if not r.get('processing') else '')
     if r.get('disabled'):
         state += ' | disabled'
+    scene = ''
+    if r.get('model'):
+        scene = f' | {r["model"]}'
+    if r.get('bound'):
+        scene += f' r {r["bound"]["radius"]:.0f}'
+    if r.get('root'):
+        scene += f' | under {r["root"]}' + (' | vwd' if r.get('vwd') else '') + (' | hidden' if r.get('hidden') else '')
     return (f'{r["ref"]} {name} (base {r["base"]["id"]}) {r["x"]:.1f} {r["y"]:.1f} {r["z"]:.1f} '
-            f'h {r["heading"]:.1f} | {where}{state}')
+            f'h {r["heading"]:.1f} | {where}{state}{scene}')
 
 
 def fmt_draw(d):
@@ -443,6 +475,20 @@ def fmt_result(cmd, reply):
         if cmd == 'freeze':
             line = 'frozen: ' + line + f' | {r["frozen_count"]} frozen'
         return line
+    if cmd == 'casters':
+        lines = [f'casters frame {r["frame"]:.0f}' + (f' {r["ref"]} {r["editor_id"]}' if 'editor_id' in r else '')
+                 + (f' root {r["root"]}' if 'root' in r and 'editor_id' not in r else '')]
+        for m in r.get('maps', []):
+            extra = f', light {m["light"]} range {m["range"]:.0f}' if m['kind'] == 'point' else ''
+            kept = '' if m['redrawn'] else f' (kept from frame {m["drawn_frame"]:.0f})'
+            parts = f' ({m["parts"]} of {m["parts_shown"]} shapes)' if m['drawn'] and 'parts' in m else ''
+            lines.append(f'  {m["map"]:<10} {m["reason"]}{parts}' + (f': {m["detail"]}' if m['detail'] and not m['drawn'] else '')
+                         + f'  [{m["casters"]} casters{extra}]{kept if m["drawn"] else ""}')
+        if not r['map_count']:
+            lines.append(f'  no shadow maps this frame (sun: {r["sun"]}; point lights: {r["point_lights"]})')
+        if r.get('dump'):
+            lines.append(f'  dump {r["dump"]}')
+        return '\n'.join(lines)
     if cmd == 'refs':
         lines = [f'{e["distance"]:7.0f}  ' + fmt_ref(e) for e in r['refs']]
         lines.append(f'{r["count"]} within {r["radius"]:.0f}' + (f' ({r["skipped"]} not shown)' if r['skipped'] else ''))
@@ -545,16 +591,48 @@ def parse_command(words):
         except ValueError:
             raise Failed(usage)
         return cmd, dict(ref=rest[0], **dict(zip(('x', 'y', 'z', 'heading'), nums))), timeout
+    # `ref pick X Y` and `casters pick X Y`: the reference behind a pixel, through the probe draw table (request_ref).
+    if cmd in ('ref', 'casters') and rest[:1] == ['pick']:
+        if len(rest) < 3:
+            raise Failed(f'vibctl {cmd} pick X Y')
+        try:
+            x, y = int(rest[1]), int(rest[2])
+        except ValueError:
+            raise Failed(f'vibctl {cmd} pick X Y')
+        rest = ['__pick__'] + rest[3:]
+        pick = {'_pick': [x, y]}
+    else:
+        pick = {}
+    if cmd == 'casters':
+        p.add_argument('ref', nargs='?')
+        p.add_argument('--dump')
+        p.add_argument('--root')
+        o = parse_args(p, rest)
+        if not o.ref and not o.dump and not o.root:
+            raise Failed('vibctl casters REF|crosshair|pick X Y|--root sky|water|... [--dump FILE] | casters --dump FILE')
+        args = dict(pick)
+        if o.ref and o.ref != '__pick__':
+            args['ref'] = o.ref
+        if o.root:
+            args['root'] = o.root
+        if o.dump:
+            args['dump'] = os.path.abspath(o.dump)
+        return cmd, args, 30.0
+    if cmd == 'ref' and pick:
+        return cmd, pick, 45.0
     if cmd in ('freeze', 'unfreeze', 'ref'):
         if len(rest) != 1:
             raise Failed({'freeze': 'vibctl freeze REF|world', 'unfreeze': 'vibctl unfreeze REF|all|world',
-                          'ref': 'vibctl ref REF'}[cmd])
+                          'ref': 'vibctl ref REF|crosshair|pick X Y'}[cmd])
         return cmd, {'ref': rest[0]}, timeout
     if cmd == 'refs':
         p.add_argument('--radius', type=float)
         p.add_argument('--all', action='store_true')
+        p.add_argument('--model')
         o = parse_args(p, rest)
         args = {'all': 1} if o.all else {}
+        if o.model:
+            args['model'] = o.model
         if o.radius is not None:
             args['radius'] = o.radius
         return cmd, args, timeout
@@ -1157,7 +1235,7 @@ def check_lines(a, path, started):
             print(f'ok   {line}')
             continue
         cmd, args, timeout = parse_command(words)
-        r = request(port, cmd, args, timeout)
+        r = request_ref(port, cmd, args, timeout)
         if cmd == 'ab':
             ab_composite(r)
         last_cmd, last = cmd, r
@@ -1217,7 +1295,7 @@ def main(argv):
             return EXIT_OK if not fails else EXIT_FAILED
         cmd, args, timeout = parse_command(a.words)
         port, _ = find_target(a)
-        r = request(port, cmd, args, timeout)
+        r = request_ref(port, cmd, args, timeout)
         if cmd == 'ab':
             ab_composite(r)
         if a.json:

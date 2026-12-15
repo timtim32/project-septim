@@ -1539,6 +1539,7 @@ const Entry kCommands[] = {
     {"ref", CmdRef},         {"refs", CmdRefs},
     {"key", CmdKey},         {"pad", CmdPad},
     {"click", CmdClick},     {"ui", CmdUi},
+    {"casters", CmdCasters},
 };
 }  // namespace
 

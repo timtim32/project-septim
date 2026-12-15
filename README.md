@@ -356,8 +356,9 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl cam 47448 82900 400 90 10    # free camera at x y z heading pitch (degrees, pitch positive looks down); cam off
     vibctl mark Hair-shadow             # a spot from Viblivion-marks.txt (F10 Cheats > Teleport > Mark spot), its hour too
     vibctl focus 14 --angle 45          # a reference fills the view: front, side, top or 45
-    vibctl refs [--radius 2000] [--all] # actors (--all: every reference) near the camera, nearest first, with form IDs
-    vibctl ref 0001C4BC                 # position, heading, place, processing/frozen, head bone (moves with animation)
+    vibctl refs [--radius 2000] [--all] [--model wall]   # actors (--all: every reference) near the camera, nearest first
+    vibctl ref 0001C4BC | crosshair | pick X Y   # position, place, frozen, head bone; model, bound, vwd, scene root
+    vibctl casters REF | crosshair | pick X Y | --root sky [--dump FILE]   # in each shadow map or why not; see below
     vibctl move 0001C4BC X Y Z [HEADING] | --to player | --to mark NAME | --to crosshair   # see "A still scene"
     vibctl freeze 0001C4BC              # one actor's AI, movement and animation stop in its pose; unfreeze REF|all
     vibctl freeze world                 # the whole world held while it keeps drawing; unfreeze world (see "Frozen frames and A/B")
@@ -443,6 +444,34 @@ follow the pad (`pad_ui`). The reply names the menus after the click:
     $ vibctl ui click Lighting                 # a tab
     $ vibctl ui click "#1062"                  # Field of View's right arrow (ids from ui list)
     $ vibctl ui click Revert && vibctl ui close
+
+### Shadow casters
+
+`casters` records one frame of the shadow passes and answers, per sun cascade and per shadowed point-light slot,
+whether the reference was drawn into that map and how many of its shapes (a large model can be collected in part). If
+not, it gives the first reason, in the passes' order:
+- `excluded root` (sky, weather, water, grass, first person, the body in first person view, distant land);
+- `not redrawn this frame` (a cached cascade or slot, with the frame it was drawn);
+- `outside the cascade`, `beyond fBack` or `past the cascade's far side` (from the cascade's box);
+- `light out of range` (with the distance and the range);
+- `hidden` (app-culled, and where);
+- `culled before collection` (inside the map but never collected: the engine's cull, a fade or an alpha test).
+
+`pick X Y` takes the reference behind a pixel; a pixel of the sky or the water answers for that root (`--root`
+names one directly). `--dump FILE` writes every map's references, and the geometry without one by its scene path.
+`ref` and `refs` give each reference's model, world bound, its "visible when distant" flag and where its 3D hangs
+(`shadow scene node / ObjectLODRoot`); `refs --model TEXT` keeps the models whose path contains TEXT. The F10 sun
+shadow section shows the answer for the crosshair reference. An unarmed frame pays one branch per call site.
+
+    $ vibctl refs --all --radius 6000 --model icouterwall
+       1886  00165F70 ... Architecture\ImperialCity\ICOuterWall01.NIF r 5313 | under shadow scene node / ObjectLODRoot
+    $ vibctl casters 00165F70            # at ICMarketDistrict-130024, 13:15
+    casters frame 311 00165F70 00165F70
+      cascade 0  drawn (19 of 21 shapes)  [190 casters]
+      cascade 1  drawn (19 of 21 shapes)  [484 casters]
+      cascade 2  drawn (21 of 21 shapes)  [659 casters]
+    $ vibctl casters 0006EED5            # in Vilverin with a torch
+      slot 0     light out of range: 1612 from the light, range 768, bound 45  [13 casters, light 00000014 Tim range 768]
 
 ### A still scene
 

@@ -1,4 +1,5 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/bsshaderaccumulator.cpp).
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkBlendController.h"
 #ifdef VIBLIVION
 #include "FpsUnlock.h"
@@ -1496,6 +1497,10 @@ SInt32 BSShaderAccumulator::iCurrentWaterHeight;
 // FUNCTION PC1.2.1 0x007AD270 XB1.2.1 0x826C51F0 PC1.2 0x007BBC10 PC1.1 0x0085CC50 PC1.0 0x0085CB20 XB1.0 ?.
 bool BSShaderAccumulator::RegisterObject(NiGeometry* apGeometry)
 {
+#ifdef VIBLIVION
+    if (devtools::g_bCasterArmed)   // vibctl casters: the geometry a shadow map collects
+        devtools::CasterGeometry(apGeometry);
+#endif
     if (BSShaderAccumulator::bFreezeGeometryBatch && BSShaderAccumulator::bRequestRenderPassesScenegraph)
     {
         if (!NiIsKindOf(NiLines, apGeometry))
