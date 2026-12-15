@@ -253,7 +253,8 @@ bool VulkanDevice::EnsureGtaoPass()
         VkPipeline* p;
         std::string body;
         const char* name;
-    } akCS[2] = {{&m_hGtaoMainPipe, kGtaoMain(), "gtao_main_cs"}, {&m_hGtaoDenoisePipe, kGtaoDenoise(), "gtao_denoise_cs"}};
+    } akCS[2] = {{&m_hGtaoMainPipe, kGtaoMain(), "gtao_main_cs"},
+                 {&m_hGtaoDenoisePipe, kGtaoDenoise(), "gtao_denoise_cs"}};
     for (auto& c : akCS)
     {
         if (*c.p)

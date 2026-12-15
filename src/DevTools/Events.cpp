@@ -30,29 +30,17 @@ std::atomic<uint64_t> s_uiFrame{0};
 std::atomic<uint64_t> s_auiLastFrame[EV_COUNT];
 const std::chrono::steady_clock::time_point s_kStart = std::chrono::steady_clock::now();
 
-const char* const kapNames[EV_COUNT] = {"load", "setting", "shader", "pipeline", "cell", "validation", "warning",
-                                        "command"};
-}
+const char* const kapNames[EV_COUNT] = {"load", "setting",    "shader",  "pipeline",
+                                        "cell", "validation", "warning", "command"};
+}  // namespace
 
-const char* EventTypeName(int aiType)
-{
-    return aiType >= 0 && aiType < EV_COUNT ? kapNames[aiType] : nullptr;
-}
+const char* EventTypeName(int aiType) { return aiType >= 0 && aiType < EV_COUNT ? kapNames[aiType] : nullptr; }
 
-double Now()
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - s_kStart).count();
-}
+double Now() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - s_kStart).count(); }
 
-void SetFrame(uint64_t auiFrame)
-{
-    s_uiFrame.store(auiFrame, std::memory_order_relaxed);
-}
+void SetFrame(uint64_t auiFrame) { s_uiFrame.store(auiFrame, std::memory_order_relaxed); }
 
-uint64_t GetFrame()
-{
-    return s_uiFrame.load(std::memory_order_relaxed);
-}
+uint64_t GetFrame() { return s_uiFrame.load(std::memory_order_relaxed); }
 
 void Event(EventType aeType, const char* apFormat, ...)
 {
@@ -115,4 +103,4 @@ int ReadEvents(uint64_t auiAfter, EventRecord* apOut, int aiMax, uint64_t* apDro
         *apDropped = uiDropped;
     return n;
 }
-}
+}  // namespace devtools

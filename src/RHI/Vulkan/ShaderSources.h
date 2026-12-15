@@ -29,6 +29,6 @@ bool Previous(const std::string& akName, std::string& arText);
 std::vector<std::pair<std::string, std::string>> Changed();
 // Puts a changed source back to its previous text (its new text did not compile).
 void Revert(const std::string& akName);
-}
+}  // namespace shaders
 
 #endif

@@ -23,6 +23,8 @@ import argparse, csv, glob, hashlib, json, os, platform, shutil, signal, subproc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.dirname(HERE))
+from runlock import RunLock  # noqa: E402
 SPIKE_MS = 200.0
 COLUMNS = ['gpu_ms', 'cpu_ms', 'gpu_water', 'gpu_offscreen', 'gpu_scene', 'gpu_post', 'gpu_other', 'gpu_fx_ao',
            'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth', 'gpu_fx_cs', 'gpu_fx_fog', 'gpu_fx_vol', 'gpu_fx_shafts', 'gpu_fx_ssr', 'draws', 'fence_ms', 'submit_ms']
@@ -384,6 +386,12 @@ def cmd_run(a):
     meta.update(scenes=[os.path.basename(s) for s in scenes], configs=[c[0] for c in configs], runs=a.runs, set=a.set,
                 exe=os.path.abspath(a.exe))
     results = {'meta': meta, 'scenes': {}}
+    # The run lock shared with vibctl (toolchain/tools/runlock.py): one run at a time on this game folder.
+    lock = RunLock(game_dir)
+    if not lock.take(wait=not a.no_wait, on_wait=lambda h: print(f'bench: waiting for the run lock ({h})', flush=True)):
+        shutil.rmtree(out, ignore_errors=True)
+        sys.exit(f'bench: another run holds the lock ({lock.holder()})')
+    lock.write(tool='bench', run=out)
     guard = IniGuard(a.ini)
     try:
         for scene in scenes:
@@ -406,6 +414,7 @@ def cmd_run(a):
             json.dump(results, open(os.path.join(out, 'results.json'), 'w'), indent=1)
     finally:
         guard.close()
+        lock.release()
     write_summary(out, results)
     print(f'results: {out}')
 
@@ -515,6 +524,7 @@ def main():
     r.add_argument('--shots', default='', help='extra screenshot times in s after the harness starts, kept as shot_<t>.png')
     r.add_argument('--warmup', action='store_true', help='one discarded run per scene first (fills the caches)')
     r.add_argument('--label', default='')
+    r.add_argument('--no-wait', action='store_true', help='fail at once if another run holds the run lock')
     r.add_argument('--out', default=os.path.join(REPO, 'build', 'macos', 'bench'))
     r.add_argument('--load-timeout', type=float, default=240.0, help='seconds allowed beyond the scene for loading')
     r.add_argument('--console', default='', help='"T:command;T:command" (s after the harness starts), added to the scene\'s')

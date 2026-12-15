@@ -1746,7 +1746,8 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
             sy1 = std::max(sy1, sy0 + 1);
             for (uint32_t ox = 0; ox < ow; ox++)
             {
-                uint32_t sx0 = x0 + (uint32_t)((uint64_t)ox * cw / ow), sx1 = x0 + (uint32_t)((uint64_t)(ox + 1) * cw / ow);
+                uint32_t sx0 = x0 + (uint32_t)((uint64_t)ox * cw / ow),
+                         sx1 = x0 + (uint32_t)((uint64_t)(ox + 1) * cw / ow);
                 sx1 = std::max(sx1, sx0 + 1);
                 uint32_t auiSum[3] = {0, 0, 0}, n = 0;
                 for (uint32_t sy = sy0; sy < sy1; sy++)
@@ -2208,7 +2209,11 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
         return false;
     }
     kOut.hash = HashBytes(glsl.data(), glsl.size());
-    static LARGE_INTEGER s_kQpcFreq = []() { LARGE_INTEGER k; QueryPerformanceFrequency(&k); return k; }();
+    static LARGE_INTEGER s_kQpcFreq = []() {
+        LARGE_INTEGER k;
+        QueryPerformanceFrequency(&k);
+        return k;
+    }();
     devtools::Event(devtools::EV_SHADER, "compiled %s %.1f ms", pName ? pName : "?",
                     (double)(Ticks() - tCompile) * 1000.0 / (double)s_kQpcFreq.QuadPart);
     return true;
@@ -2241,7 +2246,7 @@ static void FirstCompileError(const std::string& kLog, int& iLine, std::string& 
                 if (j < k.size() && k[j] == ':')
                 {
                     iLine = atoi(k.c_str() + i + 1);
-                    if (uiErr < i)   // glslang: the message follows the line number
+                    if (uiErr < i)  // glslang: the message follows the line number
                         uiErr = j - 5;
                     break;
                 }
@@ -2249,7 +2254,7 @@ static void FirstCompileError(const std::string& kLog, int& iLine, std::string& 
         kMessage = k.substr(uiErr + 6);
         while (!kMessage.empty() && kMessage[0] == ' ')
             kMessage.erase(0, 1);
-        if (!kMessage.compare(0, 4, "'' :"))   // glslang's empty token
+        if (!kMessage.compare(0, 4, "'' :"))  // glslang's empty token
             kMessage.erase(0, 4);
         while (!kMessage.empty() && kMessage[0] == ' ')
             kMessage.erase(0, 1);
@@ -2296,8 +2301,8 @@ bool VulkanDevice::CompileWithPreviousSources(const std::string& glsl, ShaderCom
     for (const std::string& k : kUsed)
         if (bOk)
             shaders::Revert(k);
-    devtools::Event(devtools::EV_SHADER, "failed %s: %s (%s)%s", kWhere.c_str(), kMessage.c_str(),
-                    pName ? pName : "?", bOk ? "; the previous version is kept" : "");
+    devtools::Event(devtools::EV_SHADER, "failed %s: %s (%s)%s", kWhere.c_str(), kMessage.c_str(), pName ? pName : "?",
+                    bOk ? "; the previous version is kept" : "");
     Log("RHI: shader reload: %s failed to compile: %s%s", kWhere.c_str(), kMessage.c_str(),
         bOk ? "; the previous version is kept" : "");
     return bOk;

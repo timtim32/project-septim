@@ -151,7 +151,7 @@ bool PollJob(ReloadJob& j, double afStarted)
         j.uiDoneFrame = GetFrame();
     }
     uint64_t uiLast = LastEventFrame(EV_SHADER) > LastEventFrame(EV_PIPELINE) ? LastEventFrame(EV_SHADER)
-                                                                                : LastEventFrame(EV_PIPELINE);
+                                                                              : LastEventFrame(EV_PIPELINE);
     if (uiLast < j.uiDoneFrame)
         uiLast = j.uiDoneFrame;
     if (GetFrame() < uiLast + 10 && Now() - afStarted < 10.0)
@@ -248,4 +248,4 @@ CommandStatus CmdReloadShaders(Command& c)
     };
     return CMD_PENDING;
 }
-}
+}  // namespace devtools

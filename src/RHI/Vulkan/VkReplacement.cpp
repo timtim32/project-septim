@@ -110,8 +110,8 @@ static std::string kPointShadowPS() { return shaders::Source("replacement/point_
 
 static std::string kSunShadowPS() { return shaders::Source("replacement/sun_shadow_ps"); }
 
-// ShadowLightShader's ADTS.p, pixel stage (package 010, ps_2_x): the first pass of a lit object (ambient, the sun or the
-// first light, one more point light, specular, the texture), for SLS2000-2022 and the parallax and skin classes
+// ShadowLightShader's ADTS.p, pixel stage (package 010, ps_2_x): the first pass of a lit object (ambient, the sun or
+// the first light, one more point light, specular, the texture), for SLS2000-2022 and the parallax and skin classes
 // (replace-lighting-shader-families). The original macros select the permutation:
 //   PROJ_SHADOW    the sun is scaled by mask * (shadow - 1) + 1 (the canopy and actor shadow maps, s6 at t7.xy and s7
 //                  at t7.zw)
@@ -151,11 +151,12 @@ static std::string kSunShadowPS() { return shaders::Source("replacement/sun_shad
 // kSkinPS: shaders/replacement/skin_ps.glsl (the entry tables hold the name; ReplacementSource reads it)
 
 // ShadowLightShader lighting pass with two point lights, AD.p LIGHTS=3 (SLS2031, package 010, ps_2_x; interiors): the
-// light only, the texture multiplies in a later pass. Inputs: t0.xy normal map coordinates, t1.xyz sun direction, t2.xyz
-// and t3.xyz the two point lights' directions, t4 and t5 their attenuation map coordinates (xy and zw). Constants: c1
-// AmbientColor, c2 the sun's colour, c3 and c4 the point lights' (light slots 1 and 2). Samplers: s0 BaseMap (alpha
-// only), s1 NormalMap, s4 AttenuationMap. The expression shape follows the translation (its c0_def stays).
-// kSlsAmbDiffPS: shaders/replacement/sls_amb_diff_ps.glsl (the entry tables hold the name; ReplacementSource reads it)
+// light only, the texture multiplies in a later pass. Inputs: t0.xy normal map coordinates, t1.xyz sun direction,
+// t2.xyz and t3.xyz the two point lights' directions, t4 and t5 their attenuation map coordinates (xy and zw).
+// Constants: c1 AmbientColor, c2 the sun's colour, c3 and c4 the point lights' (light slots 1 and 2). Samplers: s0
+// BaseMap (alpha only), s1 NormalMap, s4 AttenuationMap. The expression shape follows the translation (its c0_def
+// stays). kSlsAmbDiffPS: shaders/replacement/sls_amb_diff_ps.glsl (the entry tables hold the name; ReplacementSource
+// reads it)
 
 // The extra point lights' pass, DiffusePt.p LIGHTS=2/3 (SLS2035 DIFFUSEPT2, SLS2036 DIFFUSEPT3; additive, points
 // only, no texture). Inputs: t0.xy normal map coordinates (s0), t1-t3 the light directions of slots 0-2, t4-t6 their
@@ -184,7 +185,8 @@ static std::string kSunShadowPS() { return shaders::Source("replacement/sun_shad
 // c4 the lights' colours (for t2, t3 and t4); c1 and c6 pick the layer weight (LANDALPHA). Defines:
 //   LANDALPHA  alpha is dot(c1, v0) + dot(c6, v1)
 //   ALPHA      the constant alpha
-// kLandLightingPS: shaders/replacement/land_lighting_ps.glsl (the entry tables hold the name; ReplacementSource reads it)
+// kLandLightingPS: shaders/replacement/land_lighting_ps.glsl (the entry tables hold the name; ReplacementSource reads
+// it)
 
 // Water surface, water.p (package 010, ps_2_b; improve-water-shading design, "Water interfaces"). Inputs, from the
 // water vertex shaders: t0.xyz the surface point and t2-t5 the projection rows for the reflection, t1.xyz the surface
@@ -482,7 +484,8 @@ const ReplacementEntry kExtraRows[] = {
     // City Isle. LOD water (WATER012) has no normal map and interior water (WATER004) did not draw: translations.
     {0x9a8b3ecb02535001ull, true, kReplaceWater, "WATER000.pso", "DEPTH", 0x0F, 12, "replacement/water_ps", kHookWater},
     {0xd7bdd3b9bc457e42ull, true, kReplaceWater, "WATER001.pso", "", 0x07, 12, "replacement/water_ps", kHookWater},
-    {0xde23dfa951c9b4e4ull, true, kReplaceWater, "WATER007.pso", "DEPTH WADING", 0x1F, 13, "replacement/water_ps", kHookWater},
+    {0xde23dfa951c9b4e4ull, true, kReplaceWater, "WATER007.pso", "DEPTH WADING", 0x1F, 13, "replacement/water_ps",
+     kHookWater},
 };
 
 // A generated shader's row from its family source, or false when its family has no source yet (it keeps its
@@ -807,7 +810,8 @@ void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, b
         kCmpEntry.insert(uiCall + kCall.size(), "    repl_compare(oC0, repl_main());\n");
         std::string kIndex = "#define REPL_INDEX " + std::to_string(e - Entries().data()) +
                              "\n#define REPL_COUNT " + std::to_string(Entries().size()) + "\n";
-        std::string kCmp = kHead + kIndex + kCompareBlock() + pSource + kGlsl.substr(uiMain, uiEntry - uiMain) + kCmpEntry;
+        std::string kCmp =
+            kHead + kIndex + kCompareBlock() + pSource + kGlsl.substr(uiMain, uiEntry - uiMain) + kCmpEntry;
         snprintf(acName, sizeof(acName), "ps_%016llx_cmp", (unsigned long long)m.codeHash);
         c = NewModule();
         c->compare = true;
@@ -966,7 +970,6 @@ void VulkanDevice::DestroyReplacements()
             DestroyBuffer(b);
 }
 
-
 // Shader reload (VkReload.cpp), on the worker: every engine shader with a registry row builds its replacement again
 // from the current sources. A new module replaces the old one, whose pipelines are purged and whose handle is freed
 // once nothing holds it; a build that fails keeps the old one. Returns the replacements rebuilt.
@@ -983,16 +986,16 @@ int VulkanDevice::RebuildReplacements()
         for (auto& e : m_kModuleByHash)
             for (ShaderModule* p : e.second)
             {
-                if (!p->code || p->ff || p->compare || p->state.load(std::memory_order_acquire) != ShaderModule::kReady ||
-                    !Find(p->codeHash, p->pixel))
+                if (!p->code || p->ff || p->compare ||
+                    p->state.load(std::memory_order_acquire) != ShaderModule::kReady || !Find(p->codeHash, p->pixel))
                     continue;
                 bool bSeen = false;
                 for (const Pinned& k : kMods)
                     bSeen |= k.m == p;
                 if (bSeen || (p->owner && p->ownerTryAddRef && !p->ownerTryAddRef(p->owner)))
-                    continue;   // seen, or its shader object is being released
+                    continue;  // seen, or its shader object is being released
                 Pinned k = {p, CsRef<Unknown>(nullptr)};
-                k.owner.p = p->owner;   // the reference TryAddRef took
+                k.owner.p = p->owner;  // the reference TryAddRef took
                 kMods.push_back(std::move(k));
             }
     }
@@ -1023,12 +1026,12 @@ int VulkanDevice::RebuildReplacements()
         BuildReplacement(m, kGlsl, false);
         if (!m.repl)
         {
-            m.repl = std::move(kOldRepl);   // not built: the old one stays
+            m.repl = std::move(kOldRepl);  // not built: the old one stays
             m.cmp = std::move(kOldCmp);
             m.replClass = uiOldClass;
             continue;
         }
-        Drop(kOldRepl);   // unchanged text: the new one shares its module, which then stays
+        Drop(kOldRepl);  // unchanged text: the new one shares its module, which then stays
         Drop(kOldCmp);
         iRebuilt++;
     }

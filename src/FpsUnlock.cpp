@@ -118,7 +118,7 @@ static void HarnessSetHour()
 
 static int s_bHarnessInWorld;     // 0 = not in the world, else the tour stop (1 = where the save loads)
 
-static LONGLONG s_iProcessStart;   // FpsUnlock::Init, for fHarnessMaxRunTime
+static LONGLONG s_iProcessStart;  // FpsUnlock::Init, for fHarnessMaxRunTime
 
 void FpsUnlock::Init()
 {
@@ -279,7 +279,7 @@ void FpsUnlock::HarnessConsoleLine(const char* apFormat, va_list aArgs)
     {
         va_list kCopy;
         va_copy(kCopy, aArgs);
-        devtools::ConsoleLine(apFormat, kCopy);   // vibctl console: the lines its command printed
+        devtools::ConsoleLine(apFormat, kCopy);  // vibctl console: the lines its command printed
         va_end(kCopy);
     }
     if (!bHarnessConsoleLog.uValue.b)
@@ -410,10 +410,7 @@ static void HarnessQuit()
 #endif
 }
 
-void FpsUnlock::Quit()
-{
-    HarnessQuit();
-}
+void FpsUnlock::Quit() { HarnessQuit(); }
 
 static LONGLONG s_aiSub[FpsUnlock::SUB_COUNT], s_iSubLast;
 static UInt32 s_auiSubCount[FpsUnlock::SUBC_COUNTERS];
@@ -1162,7 +1159,7 @@ bool FpsUnlock::QHarnessAutoAnswer(const char* apText)
 void FpsUnlock::RunCommand(const char* acCmd)
 {
     InterfaceManager* pIM = InterfaceManager::Instance(false, true);
-    if (!_stricmp(acCmd, "OpenInventory"))   // no console command for it: the Tab key path
+    if (!_stricmp(acCmd, "OpenInventory"))  // no console command for it: the Tab key path
     {
         if (pIM && !Interface::GetMenuMode())
         {
@@ -1194,12 +1191,12 @@ void FpsUnlock::RunCommand(const char* acCmd)
         HarnessLogPos();
     }
 #ifdef __SWITCH__
-    else if (!_strnicmp(acCmd, "Profile ", 8))   // limits the sampling profiler to part of a run
+    else if (!_strnicmp(acCmd, "Profile ", 8))  // limits the sampling profiler to part of a run
         port::nx::ProfilerGate(atoi(acCmd + 8) != 0);
 #endif
-    else if (!_strnicmp(acCmd, "Mark ", 5))   // A/B tests: labels the stats that follow
+    else if (!_strnicmp(acCmd, "Mark ", 5))  // A/B tests: labels the stats that follow
         fprintf(stderr, "stats: mark %s\n", acCmd + 5);
-    else if (!_strnicmp(acCmd, "Bloom ", 6))   // A/B tests: the blur shader on or off, mid-run
+    else if (!_strnicmp(acCmd, "Bloom ", 6))  // A/B tests: the blur shader on or off, mid-run
     {
         BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
         fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
@@ -1236,7 +1233,7 @@ void FpsUnlock::RunCommand(const char* acCmd)
     {
         char acStats[160];
         _snprintf(acStats, sizeof(acStats) - 1, "player: run speed %.2f walk %.2f magic effectiveness %.3f",
-            pPlayer->GetRunSpeed(), pPlayer->GetWalkSpeed(), pPlayer->GetMagicEffectivenessModifier(false, 0.0f));
+                  pPlayer->GetRunSpeed(), pPlayer->GetWalkSpeed(), pPlayer->GetMagicEffectivenessModifier(false, 0.0f));
         acStats[sizeof(acStats) - 1] = 0;
         HarnessLog(acStats);
     }
@@ -1257,7 +1254,7 @@ void FpsUnlock::RunCommand(const char* acCmd)
             bool bDisposition = false;
             bool bTrue = kItem.IsTrue(pPlayer, pPlayer, bDisposition);
             _snprintf(acRes, sizeof(acRes) - 1, "condition %s: opcode %04X index %u eval %d value %g IsTrue(==0) %d",
-                acCmd + 14, pFunc->eOutput, kItem.GetConditionFunction(), bHas, fValue, bTrue);
+                      acCmd + 14, pFunc->eOutput, kItem.GetConditionFunction(), bHas, fValue, bTrue);
         }
         else
             _snprintf(acRes, sizeof(acRes) - 1, "condition %s: no such function", acCmd + 14);
@@ -1328,8 +1325,8 @@ void FpsUnlock::HarnessTick()
             HarnessLog("main menu up");
             return;
         }
-        if (fHarnessLoadDelay.uValue.f > 0.0f ? fsince < fHarnessLoadDelay.uValue.f   // let the menu and startup
-                                              : !HarnessLoaderIdle())                 // loader tasks finish
+        if (fHarnessLoadDelay.uValue.f > 0.0f ? fsince < fHarnessLoadDelay.uValue.f  // let the menu and startup
+                                              : !HarnessLoaderIdle())  // loader tasks finish
             return;
         if (bHasSave)
         {

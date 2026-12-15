@@ -66,6 +66,6 @@ void WatcherFrame();
 CommandStatus CmdReloadShaders(Command& arCommand);
 // Server.cpp: sets the status line (shown for 60 s; abError: an error from the file watcher, shown for 10 s).
 void SetStatus(const std::string& akText, bool abError = false);
-}
+}  // namespace devtools
 
 #endif

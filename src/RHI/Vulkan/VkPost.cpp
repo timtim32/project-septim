@@ -90,18 +90,18 @@ static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
     {
-    case POST_FXAA: return kFxaa();
-    case POST_CAS: return kCas();
-    case POST_GRADE: return kGrade();
-    case POST_LENS: return kLens();
-    case POST_TONEMAP: return kTonemap();
-    case POST_BLOOM_PREFILTER: return kBloomPrefilter();
-    case POST_BLOOM_DOWN: return kBloomDown();
-    case POST_BLOOM_UP: return kBloomUp();
-    case POST_SMAA_EDGES: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaEdges();
-    case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaWeights();
-    case POST_SMAA_BLEND: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaBlend();
-    default: return std::string();
+        case POST_FXAA: return kFxaa();
+        case POST_CAS: return kCas();
+        case POST_GRADE: return kGrade();
+        case POST_LENS: return kLens();
+        case POST_TONEMAP: return kTonemap();
+        case POST_BLOOM_PREFILTER: return kBloomPrefilter();
+        case POST_BLOOM_DOWN: return kBloomDown();
+        case POST_BLOOM_UP: return kBloomUp();
+        case POST_SMAA_EDGES: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaEdges();
+        case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaWeights();
+        case POST_SMAA_BLEND: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaBlend();
+        default: return std::string();
     }
 }
 

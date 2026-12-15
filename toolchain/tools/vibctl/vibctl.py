@@ -17,11 +17,12 @@ import argparse, datetime, fnmatch, glob, json, os, platform, shlex, shutil, sig
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(HERE, '..', 'bench'))
+sys.path.insert(0, os.path.join(HERE, '..'))
 from bench import ini_set, parse_set  # noqa: E402
+from runlock import RunLock  # noqa: E402
 
 EXIT_OK, EXIT_FAILED, EXIT_NO_GAME, EXIT_TIMEOUT = 0, 1, 2, 3
 RUN_LIMIT = 600            # seconds; the game quits itself (fHarnessMaxRunTime) and the watchdog kills it 30 s later
-LOCK_NAME = 'viblivion-run.lock'
 # Files the game writes in its working folder: never linked from the game folder, so a run writes its own.
 OUTPUT_PATTERNS = ('*.log', '*.csv', 'HarnessShot_*', '*.png', '*.bmp', 'VkShaderFail_*', 'VkTrace*', 'Shots',
                    'vibctl.port', 'My Games', 'Local')
@@ -371,7 +372,8 @@ def make_run(a, build, exe, gdir):
             ('General', 'sHarnessShots', ''),
             ('Audio', 'bSoundEnabled', '0'), ('Audio', 'bMusicEnabled', '0'), ('Display', 'iMaxFPS', '60'),
             ('General', 'bHarnessAlwaysActive', '1'), ('General', 'fHarnessMaxRunTime', str(RUN_LIMIT)),
-            ('General', 'SIntroSequence', ''), ('General', 'bDisplayMissingContentDialogue', '0'),
+            ('General', 'SIntroSequence', ''), ('General', 'sMainMenuMovieIntro', ''),
+            ('General', 'bDisplayMissingContentDialogue', '0'),
             ('General', 'fHarnessLoadDelay', '0'),
             ('General', 'sHarnessLoadSave', os.path.splitext(os.path.basename(save))[0]),
             ('General', 'bHarnessGodMode', '1'), ('General', 'bHarnessConsoleLog', '1')]
@@ -393,18 +395,9 @@ def watchdog(run):
     def say(**k):
         json.dump(k, open(status, 'w'))
 
-    lock_path = os.path.join(info['game_dir'], LOCK_NAME)
-    lock = open(lock_path, 'a+')
-    try:
-        holder = open(lock_path).read().strip()
-    except OSError:
-        holder = ''
-    say(state='waiting for the run lock', holder=holder)
-    take_lock(lock)
-    lock.seek(0)
-    lock.truncate()
-    lock.write(json.dumps({'pid': os.getpid(), 'run': run, 'started': time.time()}))
-    lock.flush()
+    lock = RunLock(info['game_dir'])
+    lock.take(wait=True, on_wait=lambda h: say(state='waiting for the run lock', holder=h))
+    lock.write(tool='vibctl', run=run)
     env = dict(os.environ, VIBLIVION_USER_DIR=run)
     with open(os.path.join(run, 'game.log'), 'w') as log:
         proc = subprocess.Popen([info['exe']], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -417,39 +410,21 @@ def watchdog(run):
             proc.kill()
             proc.wait()
             killed = True
+    lock.release()
     say(state='exited', pid=proc.pid, code=proc.returncode, killed=killed)
-    release_lock(lock)
-
-
-def take_lock(f):
-    if os.name == 'nt':
-        import msvcrt
-        while True:
-            try:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
-                return
-            except OSError:
-                time.sleep(1)
-    import fcntl
-    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-
-
-def release_lock(f):
-    if os.name == 'nt':
-        import msvcrt
-        f.seek(0)
-        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    f.close()
 
 
 def cmd_start(a):
     build = build_dir(a)
     exe = exe_path(build)
     gdir = game_dir(a, build)
+    probe = RunLock(gdir)
+    if probe.try_take():
+        probe.release()
+    elif a.no_wait:
+        raise Failed(f'another run holds the run lock: {probe.holder()}')
+    else:
+        print(f'waiting for the run lock: {probe.holder()}', flush=True)
     run, save = make_run(a, build, exe, gdir)
     kw = dict(start_new_session=True) if os.name != 'nt' else dict(creationflags=0x00000008 | 0x00000200)
     subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), '_watchdog', run], stdin=subprocess.DEVNULL,
@@ -470,15 +445,15 @@ def cmd_start(a):
             st = {}
         if st.get('state') == 'exited':
             raise Failed(f'the game exited (code {st.get("code")}) before listening; see {run}/game.log')
-        if st.get('state', '') != shown and st.get('state') == 'waiting for the run lock' and st.get('holder'):
-            print(f'waiting for the run lock: {st["holder"]}')
+        if st.get('state') == 'running' and shown != 'running':
+            t0 = time.time()   # the wait for the lock does not count
         shown = st.get('state', '')
         if shown == 'running' and time.time() - t0 > 120:
             raise Failed('the game did not open its channel in 120 s', EXIT_TIMEOUT)
         time.sleep(0.25)
     port = d['port']
     print(f'port {port} (pid {d["pid"]}), {time.time() - t0:.1f} s')
-    if a.no_wait:
+    if a.menu:
         return
     r = call(port, 'wait', {'what': 'in-world', 'timeout': 180}, timeout=200)
     print(f'in the world after {time.time() - t0:.1f} s')
@@ -489,22 +464,27 @@ def cmd_start(a):
     print('load: ' + '; '.join(e['text'] for e in ev))
 
 
-def cmd_stop(a):
+def cmd_quit(a):
+    """Quits the game; for the current run also waits for the process to end and the run lock to be free."""
     build = build_dir(a)
-    run = current_run(build)
+    run = None if a.port or a.attach == 'user' else current_run(build)
     try:
         port, _ = find_target(a)
         request(port, 'quit', timeout=10)
-    except Failed:
-        pass
+    except Failed as e:
+        if not run:
+            raise
+        print(f'vibctl: {e}', file=sys.stderr)
     if not run:
+        print('quit sent')
         return
     status = os.path.join(run['run'], 'watchdog.json')
     t0 = time.time()
     while time.time() - t0 < 30:
         try:
-            if json.load(open(status)).get('state') == 'exited':
-                print(f'stopped after {time.time() - t0:.1f} s')
+            st = json.load(open(status))
+            if st.get('state') == 'exited':
+                print(f'exited (code {st.get("code")}) after {time.time() - t0:.1f} s; run folder {run["run"]}')
                 return
         except (OSError, ValueError):
             pass
@@ -513,7 +493,7 @@ def cmd_stop(a):
         pid = json.load(open(status)).get('pid')
         if pid and pid_alive(pid):
             os.kill(pid, signal.SIGKILL)
-            print('killed after 30 s')
+            print(f'killed after 30 s; run folder {run["run"]}')
     except (OSError, ValueError):
         pass
 
@@ -563,6 +543,18 @@ def compare(actual, op, expected):
 
 
 def run_check(a, path):
+    started = [False]
+    try:
+        return check_lines(a, path, started)
+    finally:
+        if started[0]:   # the game the check started quits at the end, also after a failure
+            try:
+                cmd_quit(a)
+            except Failed as e:
+                print(f'vibctl: {e}', file=sys.stderr)
+
+
+def check_lines(a, path, started):
     print(f'== {path}')
     fails = 0
     last_cmd, last = None, None
@@ -578,7 +570,14 @@ def run_check(a, path):
             for k, v in vars(o).items():
                 setattr(sub, k, v)
             cmd_start(sub)
+            started[0] = True
             port = None
+            continue
+        if words[0] in ('quit', 'stop'):
+            cmd_quit(a)
+            started[0] = False
+            port = None
+            print(f'ok   {line}')
             continue
         if words[0] == 'expect':
             if len(words) < 4:
@@ -590,13 +589,16 @@ def run_check(a, path):
             try:
                 actual = get_path(last.get('result', {}), key)
                 ok = compare(actual, op, expected)
-            except (KeyError, IndexError, ValueError) as e:
-                actual, ok = f'<{e.__class__.__name__}: {e}>', False
+            except (KeyError, IndexError):
+                actual, ok = '<missing>', False
+            except ValueError as e:
+                actual, ok = f'<not comparable: {e}>', False
             if ok:
                 print(f'PASS {p} {op} {expected}')
             else:
                 fails += 1
-                print(f'FAIL {p}: {json.dumps(actual)} ({op} {expected})')
+                print(f'FAIL {p}: {actual if isinstance(actual, str) and actual.startswith("<") else json.dumps(actual)}'
+                      f' ({op} {expected})')
             continue
         if port is None:
             port, _ = find_target(a)
@@ -619,7 +621,8 @@ def start_parser():
     p.add_argument('--mark', default='')
     p.add_argument('--set', action='append', default=[])
     p.add_argument('--label', default='')
-    p.add_argument('--no-wait', action='store_true')
+    p.add_argument('--no-wait', action='store_true', help='fail at once if another run holds the run lock')
+    p.add_argument('--menu', action='store_true', help='return once the game listens, without waiting for the world')
     return p
 
 
@@ -645,8 +648,8 @@ def main(argv):
                 setattr(a, k, v)
             cmd_start(a)
             return EXIT_OK
-        if a.words[0] == 'stop':
-            cmd_stop(a)
+        if a.words[0] in ('quit', 'stop'):
+            cmd_quit(a)
             return EXIT_OK
         if a.words[0] == 'runs':
             cmd_runs(a)

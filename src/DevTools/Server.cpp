@@ -240,7 +240,7 @@ void Start(const char* apUserDir)
     int iPort = ntohs(kAddr.sin_port);
     s_kPortFile = std::string(apUserDir ? apUserDir : "") + "vibctl.port";
 #ifndef _WIN32
-    for (char& ch : s_kPortFile)   // the game keeps Windows separators; the port layer maps them, the event shows '/'
+    for (char& ch : s_kPortFile)  // the game keeps Windows separators; the port layer maps them, the event shows '/'
         if (ch == '\\')
             ch = '/';
 #endif
@@ -287,7 +287,7 @@ void Tick()
         if (e == CMD_PENDING && c.kPoll)
         {
             s_pCurrent = std::move(p);
-            return;   // first poll next frame
+            return;  // first poll next frame
         }
         Reply(*p, e == CMD_PENDING ? CMD_FAILED : e);
     }
@@ -310,4 +310,4 @@ const char* StatusText()
     s_kShown = "vibctl: " + s_kStatus;
     return s_kShown.c_str();
 }
-}
+}  // namespace devtools

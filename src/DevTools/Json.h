@@ -13,7 +13,15 @@ namespace devtools
 {
 struct JsonValue
 {
-    enum Kind { NUL, BOOL, NUMBER, STRING, ARRAY, OBJECT } eKind = NUL;
+    enum Kind
+    {
+        NUL,
+        BOOL,
+        NUMBER,
+        STRING,
+        ARRAY,
+        OBJECT
+    } eKind = NUL;
     bool bValue = false;
     double fValue = 0.0;
     std::string kString;
@@ -81,33 +89,33 @@ inline bool JsonParse(const std::string& akText, JsonValue& arOut, std::string& 
                 char e = s[i++];
                 switch (e)
                 {
-                case 'n': o += '\n'; break;
-                case 't': o += '\t'; break;
-                case 'r': o += '\r'; break;
-                case 'b': o += '\b'; break;
-                case 'f': o += '\f'; break;
-                case 'u':
-                {
-                    if (i + 4 > s.size())
-                        return Fail("bad \\u");
-                    unsigned v = (unsigned)strtoul(s.substr(i, 4).c_str(), nullptr, 16);
-                    i += 4;
-                    if (v < 0x80)
-                        o += (char)v;
-                    else if (v < 0x800)
+                    case 'n': o += '\n'; break;
+                    case 't': o += '\t'; break;
+                    case 'r': o += '\r'; break;
+                    case 'b': o += '\b'; break;
+                    case 'f': o += '\f'; break;
+                    case 'u':
                     {
-                        o += (char)(0xC0 | (v >> 6));
-                        o += (char)(0x80 | (v & 0x3F));
+                        if (i + 4 > s.size())
+                            return Fail("bad \\u");
+                        unsigned v = (unsigned)strtoul(s.substr(i, 4).c_str(), nullptr, 16);
+                        i += 4;
+                        if (v < 0x80)
+                            o += (char)v;
+                        else if (v < 0x800)
+                        {
+                            o += (char)(0xC0 | (v >> 6));
+                            o += (char)(0x80 | (v & 0x3F));
+                        }
+                        else
+                        {
+                            o += (char)(0xE0 | (v >> 12));
+                            o += (char)(0x80 | ((v >> 6) & 0x3F));
+                            o += (char)(0x80 | (v & 0x3F));
+                        }
+                        break;
                     }
-                    else
-                    {
-                        o += (char)(0xE0 | (v >> 12));
-                        o += (char)(0x80 | ((v >> 6) & 0x3F));
-                        o += (char)(0x80 | (v & 0x3F));
-                    }
-                    break;
-                }
-                default: o += e; break;
+                    default: o += e; break;
                 }
             }
             if (i >= s.size())
@@ -236,10 +244,32 @@ class JsonWriter
 public:
     std::string kOut;
 
-    JsonWriter& BeginObject() { Sep(); kOut += '{'; m_kFirst.push_back(true); return *this; }
-    JsonWriter& EndObject() { kOut += '}'; m_kFirst.pop_back(); return *this; }
-    JsonWriter& BeginArray() { Sep(); kOut += '['; m_kFirst.push_back(true); return *this; }
-    JsonWriter& EndArray() { kOut += ']'; m_kFirst.pop_back(); return *this; }
+    JsonWriter& BeginObject()
+    {
+        Sep();
+        kOut += '{';
+        m_kFirst.push_back(true);
+        return *this;
+    }
+    JsonWriter& EndObject()
+    {
+        kOut += '}';
+        m_kFirst.pop_back();
+        return *this;
+    }
+    JsonWriter& BeginArray()
+    {
+        Sep();
+        kOut += '[';
+        m_kFirst.push_back(true);
+        return *this;
+    }
+    JsonWriter& EndArray()
+    {
+        kOut += ']';
+        m_kFirst.pop_back();
+        return *this;
+    }
     JsonWriter& Key(const char* apKey)
     {
         Sep();
@@ -248,7 +278,12 @@ public:
         m_bAfterKey = true;
         return *this;
     }
-    JsonWriter& String(const std::string& akValue) { Sep(); Quote(akValue); return *this; }
+    JsonWriter& String(const std::string& akValue)
+    {
+        Sep();
+        Quote(akValue);
+        return *this;
+    }
     JsonWriter& Number(double afValue)
     {
         Sep();
@@ -262,10 +297,25 @@ public:
         kOut += ac;
         return *this;
     }
-    JsonWriter& Bool(bool abValue) { Sep(); kOut += abValue ? "true" : "false"; return *this; }
-    JsonWriter& Null() { Sep(); kOut += "null"; return *this; }
+    JsonWriter& Bool(bool abValue)
+    {
+        Sep();
+        kOut += abValue ? "true" : "false";
+        return *this;
+    }
+    JsonWriter& Null()
+    {
+        Sep();
+        kOut += "null";
+        return *this;
+    }
     // A JSON text written elsewhere, as one value.
-    JsonWriter& Raw(const std::string& akJson) { Sep(); kOut += akJson; return *this; }
+    JsonWriter& Raw(const std::string& akJson)
+    {
+        Sep();
+        kOut += akJson;
+        return *this;
+    }
 
     JsonWriter& Member(const char* k, const std::string& v) { return Key(k).String(v); }
     JsonWriter& Member(const char* k, const char* v) { return Key(k).String(v ? v : ""); }
@@ -320,6 +370,6 @@ private:
         kOut += '"';
     }
 };
-}
+}  // namespace devtools
 
 #endif

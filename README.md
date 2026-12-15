@@ -319,7 +319,7 @@ toolchain/tools/vibctl/vibctl is the client (Python 3, standard library). Withou
 run (below); `--attach user` talks to your own game, `--port N` to any. It prints one compact line per reply,
 `--json` the reply itself. Exit codes: 0 ok, 1 the command failed, 2 no game, 3 a time-out.
 
-    vibctl start --save "Save 9" [--mark NAME] [--set Display:iMaxFPS=30] [--label NAME]
+    vibctl start --save "Save 9" [--mark NAME] [--set Display:iMaxFPS=30] [--label NAME] [--no-wait] [--menu]
     vibctl state                        # place, player, camera (position, heading, pitch, fov, free), hour, weather, fps
     vibctl get Display:iSSAOStrength    # value and how it applies: live, apply (Video menu) or restart
     vibctl set Display:iSSAOStrength 0
@@ -332,14 +332,39 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
     vibctl reload-shaders               # see "Shader reload" below
-    vibctl quit | stop | runs | ping
+    vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
+    vibctl runs | ping
+    vibctl check toolchain/tools/checks/smoke.chk
 
 `vibctl start` makes a run of its own in build/<platform>/runs/<time>-<label>/: links to the game folder's entries,
 a copy of your Oblivion.ini with the run keys and a copy of the one save. The game runs there with that folder as
-working and user folder, so its logs, ini and saves stay in the run and your own are never written. Runs mute the
-sound, cap at 60 fps, skip the intro, load the save as soon as the menu is ready (fHarnessLoadDelay=0) and quit after
-600 s (fHarnessMaxRunTime); a watchdog kills a hung game 30 s later. The watchdog holds viblivion-run.lock in the game
-folder, so runs wait for each other. `vibctl stop` quits the current run.
+working and user folder, so its logs, ini and saves stay in the run and your own are never written, also when the
+game is killed. Without --save it loads your newest save (not the quick or auto save). Runs mute the sound, cap at
+60 fps, stay active in the background, skip the intro and logo movies, load the save as soon as the menu's loader
+tasks are done (fHarnessLoadDelay=0; about 1.5 s to the world) and quit after 600 s (fHarnessMaxRunTime, also a
+--set); a watchdog kills a hung game 30 s later. `start` returns once the game is in the world (--menu: once it
+listens) and lists the load phases.
+
+One run at a time per game folder: the watchdog holds viblivion-run.lock there, and bench.py takes the same lock, so a
+second start or benchmark waits and names the run it waits for (--no-wait: fails at once). The OS frees the lock when
+its holder dies. Your own game takes no lock.
+
+### Check files
+
+A check file is a list of vibctl commands with expectations, run by `vibctl check FILE...`
+(toolchain/tools/checks/smoke.chk is the example):
+
+    start --save "Save 9" --label smoke    # optional: a run of its own, quit at the end, also after a failure
+    wait shaders-idle
+    state
+    expect state.worldspace == Tamriel     # a path into the last reply's result; its command name may lead
+    expect camera.fov ~= 97 +- 5            # == != < <= > >= contains, and ~= value +- tolerance
+    focus 14 --angle front
+    expect focus.camera.free == true
+
+`#` starts a comment. Each command prints ok, each expectation PASS or FAIL with the value it found (`<missing>` for
+a path the reply does not have). A failed expectation does not stop the check; a failed command does. The exit code
+is 1 when anything failed. Without a start line the check talks to the game vibctl would pick (--attach user: yours).
 
 Events (`vibctl events`) are recorded in a ring of 4096: load phases (main menu, load started, in world, shaders
 idle), setting changes, shader compiles and failures, pipelines created, cells attached, renderer warnings, and with

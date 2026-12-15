@@ -57,24 +57,46 @@
 
 ## 5. Status line
 
-- [ ] 5.1 A one-line status at the bottom left via ImGui's foreground draw list, also with the panel closed. It shows the last command and result, shader errors for 10 s, and hides 60 s after the last command (D15). Verify: it shows after `focus` and after a compile error, is gone a minute later, and a shot taken while it shows does not contain it.
+- [x] 5.1 A one-line status at the bottom left via ImGui's foreground draw list, also with the panel closed. It shows the last command and result, shader errors for 10 s, and hides 60 s after the last command (D15). Verify: it shows after `focus` and after a compile error, is gone a minute later, and a shot taken while it shows does not contain it.
+
+  Verified (2026-12-15) through `state.status`, the line's text, added for this check: it showed after `focus`, still
+  at 58 s and was gone at 62 s; a compile error from the watcher showed at 2.5 s and was gone at 11.5 s. The shot
+  check is in group 3's notes.
 
 ## 6. Runs
 
-- [ ] 6.1 `vibctl start [--save NAME] [--mark NAME] [--set ...]`: a run folder under `build/<platform>/runs/` with symlinks into the game folder, a copy of the user's ini and of the one save, `VIBLIVION_USER_DIR` and working folder set to it, `current.json` (D5). Verify: after a run that sets settings and is killed with `kill -9`, the user's ini has the same checksum as before, and their Saves folder is unchanged.
-- [ ] 6.2 Run defaults (sound and music off, 60 fps cap, always active), `fHarnessMaxRunTime` in the game and the detached watchdog (D7). Verify: `get` returns the defaults, and a run with `--set General:fHarnessMaxRunTime=20` quits by itself after 20 s.
-- [ ] 6.3 The shared lock `viblivion-run.lock` in vibctl and bench.py, with stale detection, waiting and `--no-wait` (D6). Verify: a second `vibctl start` waits while a run is going and names it; with `--no-wait` it fails at once.
-- [ ] 6.4 Fast to the world: no intro, no missing-content dialog, `fHarnessLoadDelay=0` meaning "menu ready", and load-phase events (D8). Verify: `events --type load` lists the phases, and the time to in-world is lower than with the old 1.5 s delay in the same session.
-- [ ] 6.5 `quit`: a normal exit, waiting for the process, freeing the lock, and replying with the run folder. Verify: the lock is free after `quit`, and the run folder holds RHI.log and Harness.log.
+- [x] 6.1 `vibctl start [--save NAME] [--mark NAME] [--set ...]`: a run folder under `build/<platform>/runs/` with symlinks into the game folder, a copy of the user's ini and of the one save, `VIBLIVION_USER_DIR` and working folder set to it, `current.json` (D5). Verify: after a run that sets settings and is killed with `kill -9`, the user's ini has the same checksum as before, and their Saves folder is unchanged.
+- [x] 6.2 Run defaults (sound and music off, 60 fps cap, always active), `fHarnessMaxRunTime` in the game and the detached watchdog (D7). Verify: `get` returns the defaults, and a run with `--set General:fHarnessMaxRunTime=20` quits by itself after 20 s.
+- [x] 6.3 The shared lock `viblivion-run.lock` in vibctl and bench.py, with stale detection, waiting and `--no-wait` (D6). Verify: a second `vibctl start` waits while a run is going and names it; with `--no-wait` it fails at once.
+- [x] 6.4 Fast to the world: no intro, no missing-content dialog, `fHarnessLoadDelay=0` meaning "menu ready", and load-phase events (D8). Verify: `events --type load` lists the phases, and the time to in-world is lower than with the old 1.5 s delay in the same session.
+- [x] 6.5 `quit`: a normal exit, waiting for the process, freeing the lock, and replying with the run folder. Verify: the lock is free after `quit`, and the run folder holds RHI.log and Harness.log.
 - [ ] 6.6 Windows: the run folder works with `bUseMyGamesDirectory=0` and the working folder (D5), and sockets use Winsock. Verify: the Windows build compiles (CI or the cross-platform lint). A Windows run is checked when a Windows machine is at hand.
-- [ ] 6.7 README: running `vibctl start`/`quit`, the run folder, the lock shared with bench.py, and the time limit. Verify: the steps work as written.
+- [x] 6.7 README: running `vibctl start`/`quit`, the run folder, the lock shared with bench.py, and the time limit. Verify: the steps work as written.
+
+  Notes from building group 6 (2026-12-15):
+  - 6.1: after a run that changed settings was killed with `kill -9`, the user's Oblivion.ini had the same sha256 and
+    the Saves listing was the same. Without --save a run loads the newest save that is not a quick or auto save.
+  - 6.2: `get` returned the defaults; a run with `--set General:fHarnessMaxRunTime=20` logged "quitting after 20 s" and
+    exited with code 0.
+  - 6.3: the lock code is shared (toolchain/tools/runlock.py). `start --no-wait` failed at once naming the holder; a
+    plain `start` printed the same and went on as soon as the holder was killed. An OS lock (flock) cannot go stale,
+    so there is no stale detection to do. `--no-wait` now means the lock; `--menu` returns before the world.
+  - 6.4: the main menu's logo movie (sMainMenuMovieIntro) took 14 s of each start and is now skipped too. To the world:
+    1.47 s with fHarnessLoadDelay=0, 2.99 s with 1.5 in the same session.
+  - 6.5: `vibctl quit` waits for the game, prints the run folder (with RHI.log and Harness.log) and the lock is free.
+  - 6.6 stays open: the Windows paths (Winsock, FindFirstFile, msvcrt locking) are written but not compiled; this Mac
+    has no Windows SDK and CI builds Windows with build_x64.py, which has no DevTools. lint.py passes (clang-format 22).
 
 ## 7. vibctl CLI and checks
 
-- [ ] 7.1 `toolchain/tools/vibctl/vibctl.py` (standard library only) and its `vibctl` wrapper: game selection (current run, `--attach user`, `--port`), compact formatters per command, `--json`, exit codes 0/1/2/3 (D16). Verify: each command prints one compact line or table, and `--json` prints the raw reply.
-- [ ] 7.2 `vibctl check FILE [--attach]`: the parser (comments, `start`, commands, `expect` with `== != < <= > >= contains ~=`), PASS/FAIL with the actual values, stop after a failed command, and the game it started quit at the end (D17). Verify: a check file with a passing, a failing and a missing-field expectation prints all three correctly and exits non-zero.
-- [ ] 7.3 `toolchain/tools/checks/smoke.chk`: start at City Isle from the newest save; `state` (worldspace, not interior); a `set`/`get` round trip; `console`; `focus 14`; `quit`. Verify: it passes in one run of under a minute after load.
-- [ ] 7.4 README: check files, the `expect` syntax, and where checks live. Verify: the smoke check example runs as written.
+- [x] 7.1 `toolchain/tools/vibctl/vibctl.py` (standard library only) and its `vibctl` wrapper: game selection (current run, `--attach user`, `--port`), compact formatters per command, `--json`, exit codes 0/1/2/3 (D16). Verify: each command prints one compact line or table, and `--json` prints the raw reply.
+- [x] 7.2 `vibctl check FILE [--attach]`: the parser (comments, `start`, commands, `expect` with `== != < <= > >= contains ~=`), PASS/FAIL with the actual values, stop after a failed command, and the game it started quit at the end (D17). Verify: a check file with a passing, a failing and a missing-field expectation prints all three correctly and exits non-zero.
+- [x] 7.3 `toolchain/tools/checks/smoke.chk`: start at City Isle from the newest save; `state` (worldspace, not interior); a `set`/`get` round trip; `console`; `focus 14`; `quit`. Verify: it passes in one run of under a minute after load.
+- [x] 7.4 README: check files, the `expect` syntax, and where checks live. Verify: the smoke check example runs as written.
+
+  Verified (2026-12-15): smoke.chk passed in 3 s including the load; a check with a passing, a failing and a missing
+  expectation printed PASS, `FAIL state.hour: 11.191 (> 99)` and FAIL with `<missing>`, exited 1 and quit its game.
+  smoke.chk starts from Save 9 (City Isle), as the task asks for City Isle; the newest save is now at Anvil Castle.
 
 ## 8. Build and in-game check
 

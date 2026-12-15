@@ -81,6 +81,6 @@ inline const char* StatusText() { return nullptr; }
 // *apDropped gets how many matching events the ring had already overwritten.
 int ReadEvents(uint64_t auiAfter, EventRecord* apOut, int aiMax, uint64_t* apDropped);
 #endif
-}
+}  // namespace devtools
 
 #endif

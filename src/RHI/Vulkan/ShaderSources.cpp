@@ -54,7 +54,7 @@ bool ReadFile(const char* apName, std::string& arOut)
     return bOk;
 }
 #endif
-}
+}  // namespace
 
 namespace
 {
@@ -75,7 +75,7 @@ bool Load(const char* apName, std::string& arOut)
     }
     return false;
 }
-}
+}  // namespace
 
 std::string Source(const char* apName)
 {
@@ -153,4 +153,4 @@ const char* SourceDir()
     return "";
 #endif
 }
-}
+}  // namespace shaders

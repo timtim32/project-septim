@@ -42,17 +42,16 @@ namespace
 {
 const float kDeg = 57.29578f;
 
-// ---- frame timing (CommandsFrame) ----------------------------------------------------------------------------------
+// ---- frame timing (CommandsFrame): the mean of the last 30 frames, so a load's long frames leave it at once --------
 double s_fLastFrame = 0.0, s_fFrameMs = 0.0;
+double s_afRecent[30];
+int s_iRecent = 0, s_iRecentCount = 0;
 
 // ---- console capture ------------------------------------------------------------------------------------------------
 bool s_bCapturing = false;
 std::vector<std::string> s_kCaptured;
 
-bool InWorld()
-{
-    return pPlayer && pPlayer->GetParentCell() && pSaveLoadGame && !pSaveLoadGame->GetLoading();
-}
+bool InWorld() { return pPlayer && pPlayer->GetParentCell() && pSaveLoadGame && !pSaveLoadGame->GetLoading(); }
 
 std::string Hex(UInt32 auiId)
 {
@@ -79,8 +78,8 @@ float WrapDegrees(float afDeg)
 struct CameraInfo
 {
     NiPoint3 kPos;
-    float fHeading = 0.0f, fPitch = 0.0f;   // degrees; pitch positive looks down
-    float fFovX = 0.0f, fFovY = 0.0f;       // degrees
+    float fHeading = 0.0f, fPitch = 0.0f;  // degrees; pitch positive looks down
+    float fFovX = 0.0f, fFovY = 0.0f;  // degrees
     bool bFree = false;
 };
 
@@ -102,7 +101,7 @@ CameraInfo GetCameraInfo()
             k.fFovY = 2.0f * atanf((f.m_fTop - f.m_fBottom) * 0.5f) * kDeg;
         }
     }
-    if (pPlayer && pPlayer->IsFlyCam())   // what `cam` set, exactly, so a reply's camera can be replayed
+    if (pPlayer && pPlayer->IsFlyCam())  // what `cam` set, exactly, so a reply's camera can be replayed
     {
         k.bFree = true;
         k.kPos = pPlayer->GetFlyCamPos();
@@ -138,6 +137,8 @@ CommandStatus CmdState(Command& c)
     w.MemberBool("loading", pSaveLoadGame && pSaveLoadGame->GetLoading());
     w.MemberBool("menu", Interface::GetMenuMode());
     w.Member("fps", s_fFrameMs > 0.0 ? 1000.0 / s_fFrameMs : 0.0).Member("frame_ms", s_fFrameMs);
+    const char* pStatus = StatusText();  // what the status line shows now ("": hidden)
+    w.Member("status", pStatus ? pStatus : "");
     if (bWorld)
     {
         TESObjectCELL* pCell = pPlayer->GetParentCell();
@@ -172,7 +173,7 @@ CommandStatus CmdState(Command& c)
 // ---- settings ------------------------------------------------------------------------------------------------------
 // Settings the Video menu's Apply picks up (a new device or swapchain); the rest that no overlay row shows are read
 // at startup.
-const char* const kApplySettings[] = {"iSize W:Display", "iSize H:Display", "bFull Screen:Display",
+const char* const kApplySettings[] = {"iSize W:Display",      "iSize H:Display",  "bFull Screen:Display",
                                       "iMultiSample:Display", "iAdapter:Display", "iPresentInterval:Display",
                                       "bBorderless:Display"};
 
@@ -194,12 +195,12 @@ std::string ValueText(Setting* apSetting)
     char ac[64];
     switch (Setting::DataType(apSetting->Key()))
     {
-    case Setting::ST_BINARY: return apSetting->uValue.b ? "1" : "0";
-    case Setting::ST_INT: snprintf(ac, sizeof(ac), "%d", (int)apSetting->uValue.i); return ac;
-    case Setting::ST_UINT: snprintf(ac, sizeof(ac), "%u", (unsigned)apSetting->uValue.u); return ac;
-    case Setting::ST_FLOAT: snprintf(ac, sizeof(ac), "%g", apSetting->uValue.f); return ac;
-    case Setting::ST_STRING: return apSetting->uValue.str ? apSetting->uValue.str : "";
-    default: snprintf(ac, sizeof(ac), "0x%08X", (unsigned)apSetting->uValue.u); return ac;
+        case Setting::ST_BINARY: return apSetting->uValue.b ? "1" : "0";
+        case Setting::ST_INT: snprintf(ac, sizeof(ac), "%d", (int)apSetting->uValue.i); return ac;
+        case Setting::ST_UINT: snprintf(ac, sizeof(ac), "%u", (unsigned)apSetting->uValue.u); return ac;
+        case Setting::ST_FLOAT: snprintf(ac, sizeof(ac), "%g", apSetting->uValue.f); return ac;
+        case Setting::ST_STRING: return apSetting->uValue.str ? apSetting->uValue.str : "";
+        default: snprintf(ac, sizeof(ac), "0x%08X", (unsigned)apSetting->uValue.u); return ac;
     }
 }
 
@@ -253,49 +254,48 @@ CommandStatus CmdSet(Command& c)
     char* pEnd = nullptr;
     switch (Setting::DataType(p->Key()))
     {
-    case Setting::ST_BINARY:
-        p->uValue.b = kValue == "1" || !_stricmp(kValue.c_str(), "true") || !_stricmp(kValue.c_str(), "on");
-        if (kValue != "0" && kValue != "1" && _stricmp(kValue.c_str(), "true") && _stricmp(kValue.c_str(), "false") &&
-            _stricmp(kValue.c_str(), "on") && _stricmp(kValue.c_str(), "off"))
-            return c.Fail("not a boolean: " + kValue, "args");
-        break;
-    case Setting::ST_INT:
-    {
-        long v = strtol(kValue.c_str(), &pEnd, 0);
-        if (pEnd == kValue.c_str() || *pEnd)
-            return c.Fail("not an integer: " + kValue, "args");
-        p->uValue.i = (SInt32)v;
-        break;
-    }
-    case Setting::ST_UINT:
-    {
-        unsigned long v = strtoul(kValue.c_str(), &pEnd, 0);
-        if (pEnd == kValue.c_str() || *pEnd)
-            return c.Fail("not an integer: " + kValue, "args");
-        p->uValue.u = (UInt32)v;
-        break;
-    }
-    case Setting::ST_FLOAT:
-    {
-        double v = strtod(kValue.c_str(), &pEnd);
-        if (pEnd == kValue.c_str() || *pEnd)
-            return c.Fail("not a number: " + kValue, "args");
-        p->uValue.f = (float)v;
-        break;
-    }
-    case Setting::ST_STRING:
-        *p = kValue.c_str();
-        break;
-    default:
-        return c.Fail("setting type not supported: " + DisplayKey(p->Key()), "args");
+        case Setting::ST_BINARY:
+            p->uValue.b = kValue == "1" || !_stricmp(kValue.c_str(), "true") || !_stricmp(kValue.c_str(), "on");
+            if (kValue != "0" && kValue != "1" && _stricmp(kValue.c_str(), "true") &&
+                _stricmp(kValue.c_str(), "false") && _stricmp(kValue.c_str(), "on") && _stricmp(kValue.c_str(), "off"))
+                return c.Fail("not a boolean: " + kValue, "args");
+            break;
+        case Setting::ST_INT:
+        {
+            long v = strtol(kValue.c_str(), &pEnd, 0);
+            if (pEnd == kValue.c_str() || *pEnd)
+                return c.Fail("not an integer: " + kValue, "args");
+            p->uValue.i = (SInt32)v;
+            break;
+        }
+        case Setting::ST_UINT:
+        {
+            unsigned long v = strtoul(kValue.c_str(), &pEnd, 0);
+            if (pEnd == kValue.c_str() || *pEnd)
+                return c.Fail("not an integer: " + kValue, "args");
+            p->uValue.u = (UInt32)v;
+            break;
+        }
+        case Setting::ST_FLOAT:
+        {
+            double v = strtod(kValue.c_str(), &pEnd);
+            if (pEnd == kValue.c_str() || *pEnd)
+                return c.Fail("not a number: " + kValue, "args");
+            p->uValue.f = (float)v;
+            break;
+        }
+        case Setting::ST_STRING: *p = kValue.c_str(); break;
+        default: return c.Fail("setting type not supported: " + DisplayKey(p->Key()), "args");
     }
     std::string kName = DisplayKey(p->Key()), kNew = ValueText(p);
     const char* pApplies = Applies(p);
     Event(EV_SETTING, "%s %s -> %s (%s)", kName.c_str(), kOld.c_str(), kNew.c_str(), pApplies);
     c.kResult.BeginObject().Member("name", kName).Member("old", kOld).Member("value", kNew);
     c.kResult.Member("applies", pApplies).EndObject();
-    c.kStatus = "set " + kName + " " + kOld + " -> " + kNew + (strcmp(pApplies, "live") ? std::string(" (needs ") +
-                (strcmp(pApplies, "apply") ? "restart" : "Apply") + ")" : std::string());
+    c.kStatus =
+        "set " + kName + " " + kOld + " -> " + kNew +
+        (strcmp(pApplies, "live") ? std::string(" (needs ") + (strcmp(pApplies, "apply") ? "restart" : "Apply") + ")"
+                                  : std::string());
     return CMD_DONE;
 }
 
@@ -359,7 +359,7 @@ struct Mark
 {
     std::string kName, kKind, kPlace;
     float x, y, z, fHeading, fPitch, fHour;
-    int iMode;   // 0 the player, 1 the player with collision off, 2 the free camera
+    int iMode;  // 0 the player, 1 the player with collision off, 2 the free camera
 };
 
 std::string Trim(const std::string& s)
@@ -412,7 +412,7 @@ std::vector<Mark> ReadMarks()
 // Puts the player (and for a free-camera mark, the camera) at the mark, in the place the player is in now.
 void ApplyMark(const Mark& m)
 {
-    bool bWantCollisionOff = m.iMode != 0;   // bench: with the free camera too, so the player floats there
+    bool bWantCollisionOff = m.iMode != 0;  // bench: with the free camera too, so the player floats there
     if (bWantCollisionOff != TES::QCollisionDisableFlag())
         FpsUnlock::RunCommand("tcl");
     char ac[96];
@@ -459,7 +459,7 @@ CommandStatus CmdMark(Command& c)
         if (m.kName == kName)
             pMark = &m;
     if (!pMark)
-        for (const Mark& m : kMarks)   // as bench.py: an exact name, else the last one it starts
+        for (const Mark& m : kMarks)  // as bench.py: an exact name, else the last one it starts
             if (kName.size() && !_strnicmp(m.kName.c_str(), kName.c_str(), kName.size()))
                 pMark = &m;
     if (!pMark)
@@ -473,7 +473,8 @@ CommandStatus CmdMark(Command& c)
     Mark m = *pMark;
     TESObjectCELL* pCell = pPlayer->GetParentCell();
     TESWorldSpace* pWorld = pCell->GetWorldSpace();
-    bool bHere = m.kKind == "interior" ? !pWorld && FormName(pCell) == m.kPlace : pWorld && FormName(pWorld) == m.kPlace;
+    bool bHere =
+        m.kKind == "interior" ? !pWorld && FormName(pCell) == m.kPlace : pWorld && FormName(pWorld) == m.kPlace;
     if (bHere)
     {
         ApplyMark(m);
@@ -536,11 +537,11 @@ CommandStatus CmdFocus(Command& c)
     if (kAngle == "front")
         fHeading = fRefHeading + 180.0f, fPitch = 0.0f;
     else if (kAngle == "side")
-        fHeading = fRefHeading - 90.0f, fPitch = 0.0f;   // from its right, looking left
+        fHeading = fRefHeading - 90.0f, fPitch = 0.0f;  // from its right, looking left
     else if (kAngle == "top")
         fHeading = fRefHeading + 180.0f, fPitch = 89.0f;
     else if (kAngle == "45")
-        fHeading = fRefHeading + 225.0f, fPitch = 30.0f;   // front-right, 30 degrees above
+        fHeading = fRefHeading + 225.0f, fPitch = 30.0f;  // front-right, 30 degrees above
     else
         return c.Fail("angle must be front, side, top or 45", "args");
     fHeading = WrapDegrees(fHeading);
@@ -598,7 +599,9 @@ CommandStatus CmdWait(Command& c)
         }
         if (bDone)
         {
-            c.kResult.BeginObject().Member("what", kWhat).Member("frames", (unsigned long long)(GetFrame() - c.uiStartFrame));
+            c.kResult.BeginObject()
+                .Member("what", kWhat)
+                .Member("frames", (unsigned long long)(GetFrame() - c.uiStartFrame));
             c.kResult.Member("seconds", Now() - c.fStarted).EndObject();
             return CMD_DONE;
         }
@@ -610,7 +613,7 @@ CommandStatus CmdWait(Command& c)
         }
         return CMD_PENDING;
     };
-    return c.kPoll(c);   // may hold already (wait in-world in the world)
+    return c.kPoll(c);  // may hold already (wait in-world in the world)
 }
 
 // ---- events --------------------------------------------------------------------------------------------------------
@@ -625,7 +628,8 @@ CommandStatus CmdEvents(Command& c)
                 iType = i;
         if (iType < 0)
             return c.Fail("unknown event type " + kType +
-                          " (load setting shader pipeline cell validation warning command)", "args");
+                              " (load setting shader pipeline cell validation warning command)",
+                          "args");
     }
     uint64_t uiAfter = (uint64_t)c.Num("after", 0);
     double fFrom = c.Has("since") ? Now() - c.Num("since", 0.0) : -1.0;
@@ -637,7 +641,7 @@ CommandStatus CmdEvents(Command& c)
     for (int i = 0; i < n; i++)
         if ((iType < 0 || s_akEvents[i].iType == iType) && s_akEvents[i].fTime >= fFrom)
             kHits.push_back(&s_akEvents[i]);
-    size_t uiFirst = kHits.size() > (size_t)iMax ? kHits.size() - (size_t)iMax : 0;   // the newest iMax
+    size_t uiFirst = kHits.size() > (size_t)iMax ? kHits.size() - (size_t)iMax : 0;  // the newest iMax
     JsonWriter& w = c.kResult;
     w.BeginObject().Member("now", Now()).Member("last", (unsigned long long)(n ? s_akEvents[n - 1].uiSeq : uiAfter));
     w.Member("dropped", (unsigned long long)uiDropped).Member("skipped", (unsigned long long)uiFirst);
@@ -735,9 +739,12 @@ struct Entry
     CommandStatus (*pfn)(Command&);
 };
 const Entry kCommands[] = {
-    {"ping", CmdPing},     {"state", CmdState}, {"get", CmdGet},       {"set", CmdSet},
-    {"console", CmdConsole}, {"cam", CmdCam},   {"mark", CmdMark},     {"focus", CmdFocus},
-    {"wait", CmdWait},     {"events", CmdEvents}, {"shot", CmdShot},   {"quit", CmdQuit},
+    {"ping", CmdPing},       {"state", CmdState},
+    {"get", CmdGet},         {"set", CmdSet},
+    {"console", CmdConsole}, {"cam", CmdCam},
+    {"mark", CmdMark},       {"focus", CmdFocus},
+    {"wait", CmdWait},       {"events", CmdEvents},
+    {"shot", CmdShot},       {"quit", CmdQuit},
     {"overlay", CmdOverlay}, {"reload-shaders", CmdReloadShaders},
 };
 }  // namespace
@@ -747,8 +754,13 @@ void CommandsFrame()
     double fNow = Now();
     if (s_fLastFrame > 0.0)
     {
-        double fMs = (fNow - s_fLastFrame) * 1000.0;
-        s_fFrameMs = s_fFrameMs > 0.0 ? s_fFrameMs * 0.95 + fMs * 0.05 : fMs;
+        s_afRecent[s_iRecent] = (fNow - s_fLastFrame) * 1000.0;
+        s_iRecent = (s_iRecent + 1) % 30;
+        s_iRecentCount = s_iRecentCount < 30 ? s_iRecentCount + 1 : 30;
+        double fSum = 0.0;
+        for (int i = 0; i < s_iRecentCount; i++)
+            fSum += s_afRecent[i];
+        s_fFrameMs = fSum / s_iRecentCount;
     }
     s_fLastFrame = fNow;
 
@@ -764,7 +776,7 @@ void CommandsFrame()
         s_bMenuSeen = true;
         Event(EV_LOAD, "main menu at %.2f s", fNow);
     }
-    if (bLoading && !s_bWasLoading)   // a load that spans frames; the harness's save load posts its own
+    if (bLoading && !s_bWasLoading)  // a load that spans frames; the harness's save load posts its own
         Event(EV_LOAD, "load started at %.2f s", fNow);
     if (bInWorld && !s_bWasInWorld)
     {
@@ -775,7 +787,7 @@ void CommandsFrame()
     if (bInWorld && !s_bIdleSeen)
     {
         uint64_t uiLast = LastEventFrame(EV_SHADER) > LastEventFrame(EV_PIPELINE) ? LastEventFrame(EV_SHADER)
-                                                                                    : LastEventFrame(EV_PIPELINE);
+                                                                                  : LastEventFrame(EV_PIPELINE);
         if (uiLast < s_uiInWorldFrame)
             uiLast = s_uiInWorldFrame;
         if (GetFrame() >= uiLast + 30)
@@ -819,4 +831,4 @@ void ConsoleLine(const char* apFormat, va_list aArgs)
     vsnprintf(acLine, sizeof(acLine), apFormat, aArgs);
     s_kCaptured.push_back(acLine);
 }
-}
+}  // namespace devtools

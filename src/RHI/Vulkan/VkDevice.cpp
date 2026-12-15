@@ -1939,8 +1939,8 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
         // Before RenderOverlay below: the shot never holds the debug overlay or the vibctl status line.
         int iShotW = 0, iShotH = 0;
         HRESULT hr = W_SaveSurfaceToFile(pShot, m_pBackBuffer, &kShotRegion, &iShotW, &iShotH);
-        Log("RHI: screenshot %s: %s (0x%08X) %dx%d", pShot, SUCCEEDED(hr) ? "written" : "FAILED", (unsigned)hr,
-            iShotW, iShotH);
+        Log("RHI: screenshot %s: %s (0x%08X) %dx%d", pShot, SUCCEEDED(hr) ? "written" : "FAILED", (unsigned)hr, iShotW,
+            iShotH);
         ScreenshotWritten(SUCCEEDED(hr), iShotW, iShotH);
     }
     uint32_t w = 0, h = 0;

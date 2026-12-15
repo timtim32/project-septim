@@ -227,7 +227,8 @@ bool VulkanDevice::EnsureReflectionPass()
         VkShaderModule* ph;
         std::string pBody;
         const char* pName;
-    } akPS[3] = {{&m_hSsrMarchPS, kSsrMarch(), "ssr_march_ps"}, {&m_hSsrCompositePS, kSsrComposite(), "ssr_composite_ps"},
+    } akPS[3] = {{&m_hSsrMarchPS, kSsrMarch(), "ssr_march_ps"},
+                 {&m_hSsrCompositePS, kSsrComposite(), "ssr_composite_ps"},
                  {&m_hSsrOverlayPS, kSsrOverlay(), "ssr_overlay_ps"}};
     for (auto& e : akPS)
     {

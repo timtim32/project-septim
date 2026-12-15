@@ -1,0 +1,23 @@
+# Smoke check: a short run at City Isle from the newest save, the channel's basic commands, and quit.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/smoke.chk
+start --save "Save 9" --label smoke
+wait shaders-idle
+state
+expect state.in_world == true
+expect state.interior == false
+expect state.worldspace == Tamriel
+expect state.fps > 20
+set Display:iSSAOStrength 50
+expect set.value == 50
+get Display:iSSAOStrength
+expect get.value == 50
+expect get.applies == live
+console "player.GetPos z"
+expect console.lines.0 contains GetPos
+focus 14 --angle front
+expect focus.ref == 00000014
+expect focus.camera.free == true
+wait frames 10
+events --type setting
+expect events.events.0.text contains iSSAOStrength
+quit
