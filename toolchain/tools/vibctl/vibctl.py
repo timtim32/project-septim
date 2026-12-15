@@ -1087,7 +1087,9 @@ def check_lines(a, path, started):
             except ValueError as e:
                 actual, ok = f'<not comparable: {e}>', False
             if ok:
-                print(f'PASS {p} {op} {expected}')
+                shown = json.dumps(actual)
+                print(f'PASS {p} {op} {expected}' + (f' ({shown})' if shown != json.dumps(expected) and len(shown) < 80
+                                                     else ''))
             else:
                 fails += 1
                 print(f'FAIL {p}: {actual if isinstance(actual, str) and actual.startswith("<") else json.dumps(actual)}'

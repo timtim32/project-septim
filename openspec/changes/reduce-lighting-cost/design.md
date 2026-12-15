@@ -251,3 +251,42 @@ receivers, and on GPUs without hidden surface removal every overdrawn receiver f
     and the water; the pier, its posts, the rocks and the ground show none. Luma p50 0.2, 11 % of pixels over 4,
     against 18 % between the two Ultra shots, where the same motion dominates.
 - 3.3 (fewer PCSS taps) stays undone.
+
+## Agent check (2026-12-15)
+
+All numbers measured with `vibctl ab` in profiled runs (`Display:bVkProfile=1`): City Isle 13:00, clear, Save 9, the
+world held, each side the median of two 60-frame windows taken A B A B, 60 fps cap, the 3024x1834 window.
+
+**3.3, fewer PCSS taps on Ultra.** The blocker search takes 8 taps and the filter 12 (16 + 16 before), on golden-angle
+(Vogel) discs turned per pixel. A Vogel disc is even at any count; its radius is scaled by 1.3068 to the old Poisson
+disc's RMS radius (0.924 against 0.707). Without that scale the penumbra was 12% narrower. Old and new were compared
+on one held frame, with the shader swapped through the file watcher:
+
+| | 16 + 16 taps | 8 + 12 taps |
+|---|---:|---:|
+| Ultra over High, total GPU | +0.60 ms | +0.37 ms |
+| Ultra over High, scene | +0.40 ms | +0.17 ms |
+| Penumbra pixels (0.05 < sunVis < 0.95) on four lines across the dock and posts | 201, 213, 190, 28 | 203, 212, 188, 29 |
+| `world` along those lines, largest / mean difference | | 0.050 / 0.001 |
+
+So Ultra's soft edges keep their width, the image differs by at most 0.05 (mean 0.001), and Ultra saves about
+0.23 ms.
+
+**4.2, the cost requirements** (reduce-lighting-cost.chk):
+
+| Requirement | Limit | Measured |
+|---|---:|---:|
+| Sun shadows High over quality 0, sky ambient 0 | 1.5 ms | 1.46 ms |
+| Sun shadows Ultra over quality 0, sky ambient 0 | 2.5 ms | 1.84 ms |
+| Sky ambient 100 over 0, shadows High | 0.5 ms | 0.62 ms (runs: 0.63, 0.85, 0.65; control 100/100: -0.19) |
+
+The sky ambient misses its 0.5 ms requirement. The earlier "no measurable difference" (section above) came from
+two time windows at the 60 fps cap, where the GPU clock moves with the load; the held A/B alternates the two sides and
+shows the cost. Live edits on the held frame split it: without the reprojected occlusion (`sky_occlusion` returning 1)
++0.37 ms total and +0.28 ms scene; without the tag write +0.63 ms (no change); without both +0.31 ms. So about
+0.27 ms is the occlusion's reprojection and fetch, and the rest is the direction (normal from derivatives, the nine SH
+terms) in every replacement shader. The 0.5 ms goal goes to measure-render-costs as a follow-up item with this cost;
+the check expects less than 1.0 ms so that it does not grow unnoticed.
+
+Noon and dusk with High and Ultra and sky ambient 100 held the 60 fps cap (state: 60.0 fps in all four cases). Shots
+in build/macos/review/reduce-lighting-cost/.

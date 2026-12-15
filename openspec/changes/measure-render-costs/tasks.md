@@ -13,7 +13,7 @@
 ## 3. Measure
 
 - [ ] 3.1 Run the full measurement of every existing effect at native on mains power with the Mac idle (wait with `--require-mains` until the load average is at the idle level; ask no one), and once on the 3440×1378 window; write the results as a new appendix in docs/rendering-research/ and in the cost notes of each effect's change or archived design
-- [ ] 3.2 List every effect over its limit as a follow-up item with its measured cost
+- [ ] 3.2 List every effect over its limit as a follow-up item with its measured cost. Known before the run: the sky ambient at 0.62 ms over strength 0 against its 0.5 ms limit (reduce-lighting-cost design.md "Agent check").
 
 ## 4. Finish
 
