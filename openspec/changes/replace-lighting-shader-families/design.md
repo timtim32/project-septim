@@ -252,3 +252,9 @@ revert; no data changes.
   District: GRASS2002, PAR2002/2010, SKIN2001, SLS2000/01/03/18/39/48/49/66/67/68, SM3LL010/011/013 all 0.000000
   [measured]. A second pass at Elisa (with SM3LL003, whose patch #24 changed) is void: the sun shadows were switched
   to Ultra by hand during it.
+- **Task 5.2** (run `hair5`, the user's mark ICMarketDistrict-145432, Elisa Pierrane 0001C4BC frozen in view): `pick`
+  on her hair names SM3LL003 (SM3Lighting MAXLIGHTS=4 HAIR=1 SPECULAR, the patched translation, blended). With the
+  features off, `ab Display:bReplaceSLS 0 1` over the hair (1380 240 1560 360) changes 0 of 21 543 pixels in world and
+  final [measured]: the replacement is exact there. The darkening in shadow was measured by the add-render-probes fix
+  (#24: hair top sunVis 0, luminance 0.14-0.23 against 0.64 before). The comparison counters never list SM3LL003
+  (other SM3LL rows in the same frames do, and its comparison module compiles); not yet explained.

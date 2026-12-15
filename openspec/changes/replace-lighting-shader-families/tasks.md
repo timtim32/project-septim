@@ -23,7 +23,7 @@
 ## 5. Skin and hair
 
 - [x] 5.1 `FACEGENBLEND` in the ADTS, AD and DiffusePt sources (SKIN2000–2009), class skin and hair; verify the off state exact and an NPC's face in a building's shadow as dark as the ground
-- [ ] 5.2 Hair source: the primary light per pixel takes its visibility (the sun's cascades or the point's row); the per-vertex lights stay; verify the off state exact and hair darkened in shadow
+- [x] 5.2 Hair source: the primary light per pixel takes its visibility (the sun's cascades or the point's row); the per-vertex lights stay; verify the off state exact and hair darkened in shadow
 
 ## 6. AD and DiffusePt families
 
