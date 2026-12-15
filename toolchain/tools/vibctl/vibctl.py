@@ -32,7 +32,7 @@ EXIT_OK, EXIT_FAILED, EXIT_NO_GAME, EXIT_TIMEOUT = 0, 1, 2, 3
 RUN_LIMIT = 600            # seconds; the game quits itself (fHarnessMaxRunTime) and the watchdog kills it 30 s later
 # Files the game writes in its working folder: never linked from the game folder, so a run writes its own.
 OUTPUT_PATTERNS = ('*.log', '*.csv', 'HarnessShot_*', '*.png', '*.bmp', 'VkShaderFail_*', 'VkTrace*', 'Shots',
-                   'vibctl.port', 'My Games', 'Local')
+                   'vibctl.port', 'My Games', 'Local', 'Viblivion-reports')
 
 
 class Failed(Exception):
@@ -859,12 +859,15 @@ def make_run(a, build, exe, gdir):
             shutil.copy2(p, os.path.join(dst_personal, f))
     if os.path.isdir(os.path.join(user, 'Local')):
         link(os.path.join(user, 'Local'), os.path.join(run, 'Local'))   # Plugins.txt, read only
-    save = find_save(os.path.join(src_personal, 'Saves'), a.save)
+    report = getattr(a, 'report_dir', '')
+    save = glob.glob(os.path.join(report, '*.ess'))[0] if report else find_save(os.path.join(src_personal, 'Saves'), a.save)
     for ext in ('.ess', '.obse'):
         p = os.path.splitext(save)[0] + ext
         if os.path.exists(p):
             shutil.copy2(p, os.path.join(dst_personal, 'Saves'))
-    text = open(os.path.join(src_personal, 'Oblivion.ini'), 'rb').read().decode('latin-1')
+    # A report's own Oblivion.ini: its settings as they were.
+    ini = os.path.join(report, 'Oblivion.ini') if report else os.path.join(src_personal, 'Oblivion.ini')
+    text = open(ini, 'rb').read().decode('latin-1')
     # Harness keys other tools may have left, then the run defaults, the fast load, the harness, then --set.
     keys = [('General', 'sHarnessConsole', ''), ('General', 'sHarnessTour', ''), ('General', 'fHarnessTurnRate', '0'),
             ('General', 'fHarnessMoveSpeed', '0'), ('General', 'iHarnessCellTest', '0'),
@@ -915,10 +918,48 @@ def watchdog(run):
     say(state='exited', pid=proc.pid, code=proc.returncode, killed=killed)
 
 
+def report_dirs(build, gdir):
+    """Every report bundle: the user's game folder's Viblivion-reports, then each run's, oldest first."""
+    dirs = glob.glob(os.path.join(gdir, 'Viblivion-reports', '*-*'))
+    dirs += glob.glob(os.path.join(runs_dir(build), '*', 'Viblivion-reports', '*-*'))
+    return sorted((d for d in dirs if os.path.isfile(os.path.join(d, 'report.json'))), key=os.path.basename)
+
+
+def find_report(build, gdir, name):
+    if os.path.isfile(os.path.join(name, 'report.json')):
+        return os.path.abspath(name)
+    hits = [d for d in report_dirs(build, gdir) if os.path.basename(d).startswith(name) or name in os.path.basename(d)]
+    if not hits:
+        raise Failed(f'no report "{name}" (vibctl reports lists them)')
+    return hits[-1]
+
+
+def cmd_reports(a):
+    build = build_dir(a)
+    gdir = game_dir(a, build)
+    found = report_dirs(build, gdir)
+    for d in found[-20:]:
+        try:
+            r = json.load(open(os.path.join(d, 'report.json')))
+        except (OSError, ValueError):
+            continue
+        st = r.get('state', {})
+        cam = st.get('camera', {})
+        draw = r.get('pick', {}).get('draw', {})
+        ref = draw.get('reference', {}).get('ref', '') if isinstance(draw, dict) else ''
+        where = 'user' if os.path.dirname(os.path.dirname(d)) == gdir else 'run'
+        print(f'{os.path.basename(d):<44} {where:<4} {st.get("worldspace") or st.get("cell", "")} '
+              f'{st.get("hour", 0):.2f}h cam {cam.get("x", 0):.0f} {cam.get("y", 0):.0f} {cam.get("z", 0):.0f}'
+              f'{" free" if cam.get("free") else ""}' + (f' | crosshair {ref}' if ref else '') + f'\n    {d}')
+    if not found:
+        print('(no reports)')
+
+
 def cmd_start(a):
     build = build_dir(a)
     exe = exe_path(build)
     gdir = game_dir(a, build)
+    a.report_dir = find_report(build, gdir, a.report) if getattr(a, 'report', '') else ''
     probe = RunLock(gdir)
     if probe.try_take():
         probe.release()
@@ -961,6 +1002,16 @@ def cmd_start(a):
     if a.mark:
         r = call(port, 'mark', {'name': a.mark}, timeout=90)
         print(fmt_result('mark', r))
+    if a.report_dir:
+        # The save puts the player, weather and NPCs back; the free camera and the hour are put back from the state.
+        st = json.load(open(os.path.join(a.report_dir, 'report.json'))).get('state', {})
+        cam = st.get('camera', {})
+        call(port, 'console', {'command': f'set gamehour to {st.get("hour", 12):.3f}'})
+        if cam.get('free'):
+            call(port, 'cam', {k: cam[k] for k in ('x', 'y', 'z', 'heading', 'pitch')})
+        call(port, 'wait', {'what': 'frames', 'frames': 10, 'timeout': 30}, timeout=40)
+        print(f'report {os.path.basename(a.report_dir)}: {st.get("worldspace") or st.get("cell")} '
+              f'{st.get("hour", 0):.2f}h' + (' free camera' if cam.get('free') else ''))
     ev = call(port, 'events', {'type': 'load'})['result']['events']
     print('load: ' + '; '.join(e['text'] for e in ev))
 
@@ -1252,6 +1303,8 @@ def check_lines(a, path, started):
 def start_parser():
     p = argparse.ArgumentParser(prog='vibctl start', add_help=False)
     p.add_argument('--save', default='')
+    p.add_argument('--report', default='', help='start from an issue report bundle (vibctl reports): its save, '
+                   'settings, camera and hour')
     p.add_argument('--mark', default='')
     p.add_argument('--set', action='append', default=[])
     p.add_argument('--label', default='')
@@ -1287,6 +1340,9 @@ def main(argv):
             return EXIT_OK
         if a.words[0] == 'runs':
             cmd_runs(a)
+            return EXIT_OK
+        if a.words[0] == 'reports':
+            cmd_reports(a)
             return EXIT_OK
         if a.words[0] == 'sweep-settings':
             return EXIT_OK if not cmd_sweep(a, a.words[1:])['failures'] else EXIT_FAILED

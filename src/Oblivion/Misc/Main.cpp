@@ -2638,6 +2638,10 @@ static void DebugOverlayTick()
         for (const TeleportPreset& p : kaTeleports)
             overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
         overlay::AddButton("Cheats/Teleport", "Mark spot", CheatMarkSpot, nullptr, false);
+#ifdef VIBLIVION_DEV_TOOLS
+        overlay::AddButton("Debug/Issue report", "Report issue (Shift+F10)", [](void*) { devtools::RequestReport(); },
+                           nullptr, false);
+#endif
         AddCheatButtons("Cheats/Time", kaTimeCheats, sizeof(kaTimeCheats) / sizeof(kaTimeCheats[0]));
         AddCheatButtons("Cheats/Weather", kaWeatherCheats, sizeof(kaWeatherCheats) / sizeof(kaWeatherCheats[0]));
         AddCheatToggles("Cheats/Player and camera", kaPlayerCheats, sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));

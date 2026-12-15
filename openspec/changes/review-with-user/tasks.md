@@ -30,14 +30,22 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
 ## 3. By hand
 
 - [ ] 3.1 Video menu (modernize-video-menu): the proposal's "Verify in game" steps with the mouse, the keyboard and a
-  real gamepad; the 15-second confirmation strip; the menu at UI Scale 150 % in a 16:9 window.
+  real gamepad; the 15-second confirmation strip; the menu at UI Scale 150 % in a 16:9 window (the agent's check
+  found it fits with no overlaps, but the frame shows only 5 rows there: is that acceptable?).
+- [ ] 3.2 F10 sun shadow section (add-caster-inspector): the casters line for the crosshair reference reads right
+  (`shot` leaves the overlay out, so only the user sees it).
+- [ ] 3.3 F10 > Debug > Report issue (add-issue-report-bundle): a click saves a bundle as Shift+F10 does.
 
 ## 4. The user's own marks and reports
 
 - [ ] 4.1 Caster inspector (add-caster-inspector): the user names the mark of the outer wall without a shadow (or
-  makes a new one with F10 > Mark spot); the agent runs `casters` on the wall there and the answer is recorded.
+  makes a new one with F10 > Mark spot); the agent runs `casters` on the wall there and the answer is recorded. The
+  agent's check found the outer wall ICOuterWall01 (00165F70) drawn in all three cascades at ICMarketDistrict-130024
+  and -145432, so if those are the spots, the missing shadow is not a caster-set question (receiver side, bias or
+  cascade range next).
 - [ ] 4.2 Issue report (add-issue-report-bundle): the user presses Shift+F10 at a spot of their choice while playing;
   the agent reproduces it with `vibctl start --report` and `repro.chk`, and the user confirms it is the same view.
+  Also one report with the world held (`freeze world`): the save is taken without releasing frozen actors.
 
 ## 5. Hardware
 
@@ -45,6 +53,10 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
   representative, `--require-mains` refuses to start, and on mains power again a run is not marked.
 
 ## 6. Follow-ups
+
+- [ ] 6.0 Found by the agent, to decide with the user: in the free camera left on by a mark, the point-light slots in
+  Vilverin were drawn with no casters collected and the player's torch had no slot (normal with the camera on the
+  player). Is that the free camera's light set, or a bug?
 
 - [ ] 6.1 List each rejected item with what the user saw, and propose a fix or a new change for each. Then archive
   this change.

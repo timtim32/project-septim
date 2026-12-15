@@ -375,6 +375,8 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl probe | region | line | temporal | pick | draws | coverage | view   # see "Render probes" below
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
     vibctl runs | ping
+    vibctl reports                      # issue report bundles (Shift+F10), the user's and every run's
+    vibctl start --report NAME          # a run from a bundle: its save, settings, free camera and hour
     vibctl check toolchain/tools/checks/smoke.chk
 
 `set` replies once the value has been drawn: the frame it ran in has been presented, and, for a value that builds a
@@ -444,6 +446,27 @@ follow the pad (`pad_ui`). The reply names the menus after the click:
     $ vibctl ui click Lighting                 # a tab
     $ vibctl ui click "#1062"                  # Field of View's right arrow (ids from ui list)
     $ vibctl ui click Revert && vibctl ui close
+
+### Issue reports
+
+Shift+F10, or F10 > Debug > Report issue, saves what the agent needs to rebuild a problem seen while playing, in
+`Viblivion-reports/<yyyymmdd-hhmmss>-<place>/` in the game folder (a run's in its run folder). Only in a loaded world;
+the status line names the folder. The bundle holds:
+- `report.json`: `state` (place, player, camera, hour, weather), the crosshair's `pick` and the `casters` answer for
+  the reference there;
+- `shot.png` (half size, no overlay), `events.txt` (the last 200 events), `rhi-tail.log` (the last 200 RHI.log lines);
+- `Oblivion.ini` as it was, and `vibreport-<time>.ess`, a save moved out of the Saves folder (the save list stays);
+- `repro.chk`, a check that starts a run from the bundle, holds the world and expects the same draw at the crosshair,
+  with commented lines for the fix's own expectations.
+
+    $ vibctl key F10 --mod shift         # in a run: as the user's press
+    $ vibctl reports
+    20261216-003956-ICMarketDistrict             run  ICMarketDistrict 15.02h cam 29141 70819 3738 free | crosshair 0003846F
+        .../runs/20261216-003944-report/Viblivion-reports/20261216-003956-ICMarketDistrict
+    $ vibctl start --report 20261216-003956  # the save, its Oblivion.ini, then the free camera and the hour
+    $ vibctl check .../20261216-003956-ICMarketDistrict/repro.chk
+
+`--report` takes a bundle's folder or the start of its name.
 
 ### Shadow casters
 

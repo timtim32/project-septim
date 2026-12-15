@@ -47,8 +47,8 @@ its specs (`openspec archive`).
 | 7 | add-sun-shafts | agent check: forest morning facing and turning away from the sun, night, interior | after volumetric (the hand-over is checked from both sides) |
 | 7b | add-ui-control | `vibctl ui open/list/find/click/close`: menus by tile instead of pixels (added at the user's request after clicks missed) | step 1 |
 | 8 | modernize-video-menu | 3.3 tab switching (checked with `vibctl ui`, by text and by mouse); agent check of the menu, also at UI Scale 150 % in 16:9 | needs the input commands of step 1 |
-| 9 | add-caster-inspector | design, specs and tasks are written; implement them | uses `pick` and `refs`, which are in; issue reports use its answers |
-| 10 | add-issue-report-bundle | design, specs and tasks are written; implement them | after the caster inspector, so the bundle holds its answers |
+| 9 | add-caster-inspector | done, archived 2026-12-16 (caster-inspector.chk) | uses `pick` and `refs`, which are in; issue reports use its answers |
+| 10 | add-issue-report-bundle | done, archived 2026-12-16 (issue-report.chk) | after the caster inspector, so the bundle holds its answers |
 | 11 | measure-render-costs | everything (0/9) | measures every effect above, so it comes after them |
 | 12 | **review-with-user** | the user checks of all changes above, together | the only step that needs the user |
 

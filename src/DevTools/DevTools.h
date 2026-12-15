@@ -123,6 +123,10 @@ void CasterMapEnd();
 void CasterGeometry(const void* apGeometry);  // BSShaderAccumulator::RegisterObject while a map is open
 // After the frame's shadow passes (also when there were none), with each one's status line.
 void CasterFrameDone(const char* apSunStatus, const char* apPointStatus);
+// Report.cpp: Shift+F10 / F10 > Debug > Report issue asks for an issue report bundle (Viblivion-reports/); ReportFrame
+// builds it over the next frames at the safe point (called from Tick). Nothing outside a loaded world.
+void RequestReport();
+void ReportFrame();
 // The crosshair reference's answer as one line for the F10 overlay, refreshed twice a second while it is shown.
 const char* CasterCrosshairText();
 #else
@@ -133,6 +137,8 @@ inline void CasterMapBegin(const CasterMap&) {}
 inline void CasterMapEnd() {}
 inline void CasterGeometry(const void*) {}
 inline void CasterFrameDone(const char*, const char*) {}
+inline void RequestReport() {}
+inline void ReportFrame() {}
 inline const char* CasterCrosshairText() { return ""; }
 #endif
 
