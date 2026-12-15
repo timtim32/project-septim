@@ -154,8 +154,8 @@ void VulkanDevice::DestroyPostPass()
     if (m_hPostPoint)
         vkDestroySampler(m_hDevice, m_hPostPoint, 0);
     m_hPostLinear = m_hPostPoint = VK_NULL_HANDLE;
-    GpuImage* apImg[10] = {&m_kPostScratch, &m_kPostScratch2, &m_kSmaaEdges, &m_kSmaaWeights,   &m_kDofHalfA,
-                           &m_kDofHalfB,    &m_kDofMask,     &m_kDofNear,  &m_akDofFocus[0], &m_akDofFocus[1]};
+    GpuImage* apImg[10] = {&m_kPostScratch, &m_kPostScratch2, &m_kSmaaEdges, &m_kSmaaWeights,  &m_kDofHalfA,
+                           &m_kDofHalfB,    &m_kDofMask,      &m_kDofNear,   &m_akDofFocus[0], &m_akDofFocus[1]};
     for (GpuImage* p : apImg)
     {
         DestroyImage(*p);
@@ -376,7 +376,8 @@ void VulkanDevice::W_CaptureFirstPersonMask()
     EndRendering();
     VkCommandBuffer hCmd = MainCmd();
     VkPipeline hMask = VK_NULL_HANDLE;
-    if (!EnsurePostPass() || !EnsurePostImage(m_kDofMask, (uint32_t)iVW, (uint32_t)iVH, VK_FORMAT_R8_UNORM, "DofMask") ||
+    if (!EnsurePostPass() ||
+        !EnsurePostImage(m_kDofMask, (uint32_t)iVW, (uint32_t)iVH, VK_FORMAT_R8_UNORM, "DofMask") ||
         !(hMask = PostPipeline(POST_DOF_MASK, VK_FORMAT_R8_UNORM)))
     {
         m_bPostFailed = true;
@@ -439,11 +440,22 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
     // The largest radius scales with the image height: 8 half-size texels at 1440 lines and full strength.
     float fFar = std::max(m_fPyrFar, 1.0f);
     float fRadius = k.fDofStrength * (float)hh / 90.0f;
-    float afBase[16] = {1.0f / hw, 1.0f / hh, (float)hw, (float)hh,
-                        m_afPyrViewport[0], m_afPyrViewport[1], m_afPyrViewport[2], m_afPyrViewport[3],
-                        k.fDofFocus / fFar, std::max(k.fDofTransition, 1.0f) / fFar, fRadius,
+    float afBase[16] = {1.0f / hw,
+                        1.0f / hh,
+                        (float)hw,
+                        (float)hh,
+                        m_afPyrViewport[0],
+                        m_afPyrViewport[1],
+                        m_afPyrViewport[2],
+                        m_afPyrViewport[3],
+                        k.fDofFocus / fFar,
+                        std::max(k.fDofTransition, 1.0f) / fFar,
+                        fRadius,
                         (bMask ? 1.0f : 0.0f) + (bAuto ? 2.0f : 0.0f),
-                        (float)w, (float)h, std::max(k.fDofRatio, 0.01f), 0.0f};
+                        (float)w,
+                        (float)h,
+                        std::max(k.fDofRatio, 0.01f),
+                        0.0f};
     const VkImageLayout eRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, eGen = VK_IMAGE_LAYOUT_GENERAL;
     VkImageView hPyr = m_kPyrLinear.sampledView;
 
@@ -457,11 +469,22 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
         pFocus = &m_akDofFocus[uiNext];
         if (kPrev.layout != eRead)
             Transition(hCmd, kPrev, eRead);   // never written yet: the reset ignores its contents
-        float afFocus[16] = {1.0f, 1.0f, 1.0f, 1.0f,
-                             m_afPyrViewport[0], m_afPyrViewport[1], m_afPyrViewport[2], m_afPyrViewport[3],
-                             k.fDofFocus / fFar, k.fDofTarget > 0.0f ? k.fDofTarget / fFar : 0.0f,
-                             std::min(std::max(k.fDofDeltaTime, 0.0f), 0.25f), bReset ? 1.0f : 0.0f,
-                             (float)w, (float)h, 0.0f, 0.0f};
+        float afFocus[16] = {1.0f,
+                             1.0f,
+                             1.0f,
+                             1.0f,
+                             m_afPyrViewport[0],
+                             m_afPyrViewport[1],
+                             m_afPyrViewport[2],
+                             m_afPyrViewport[3],
+                             k.fDofFocus / fFar,
+                             k.fDofTarget > 0.0f ? k.fDofTarget / fFar : 0.0f,
+                             std::min(std::max(k.fDofDeltaTime, 0.0f), 0.25f),
+                             bReset ? 1.0f : 0.0f,
+                             (float)w,
+                             (float)h,
+                             0.0f,
+                             0.0f};
         VkImageView ahF[5] = {hPyr, hPyr, hPyr, hPyr, kPrev.sampledView};
         VkImageLayout aeF[5] = {eGen, eGen, eGen, eGen, eRead};
         PostDraw(hCmd, *pFocus, pFocus->sampledView, PostPipeline(POST_DOF_FOCUS, VK_FORMAT_R32_SFLOAT), ahF, 5,
@@ -473,8 +496,12 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
     }
 
     VkImageLayout aeLayouts[6] = {eRead, eRead, eGen, bMask ? eRead : eGen, bAuto ? eRead : eGen, eGen};
-    VkImageView ahIn[6] = {kIn.sampledView, kIn.sampledView, hPyr, bMask ? m_kDofMask.sampledView : hPyr,
-                           bAuto ? pFocus->sampledView : hPyr, hPyr};
+    VkImageView ahIn[6] = {kIn.sampledView,
+                           kIn.sampledView,
+                           hPyr,
+                           bMask ? m_kDofMask.sampledView : hPyr,
+                           bAuto ? pFocus->sampledView : hPyr,
+                           hPyr};
     PostDraw(hCmd, m_kDofHalfA, m_kDofHalfA.sampledView, hCoc, ahIn, 5, afBase, false, aeLayouts);
     Transition(hCmd, m_kDofHalfA, eRead);
     // Auto focus: the near layer from the CoC image before the far gather overwrites it.
@@ -709,9 +736,11 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         PassDone();
     }
     static char s_acStatus[96];
-    const char* apPart[5] = {bSmaa ? "SMAA" : bAA ? "FXAA" : nullptr, bDof ? "DoF" : nullptr,
-                             bGrade ? (pLut ? "grading (LUT)" : "grading") : nullptr, bCas ? "CAS" : nullptr,
-                             bLens ? "lens" : nullptr};
+    const char* apPart[5] = {bSmaa ? "SMAA"
+                             : bAA ? "FXAA"
+                                   : nullptr,
+                             bDof ? "DoF" : nullptr, bGrade ? (pLut ? "grading (LUT)" : "grading") : nullptr,
+                             bCas ? "CAS" : nullptr, bLens ? "lens" : nullptr};
     s_acStatus[0] = 0;
     for (const char* p : apPart)
         if (p)

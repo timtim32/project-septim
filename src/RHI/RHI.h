@@ -460,9 +460,9 @@ struct PostProcessParams
     // Lens effects, last in the stage; all 0 skips the pass. Each 0..1; the vignette radius 0..1 moves its start.
     float fVignette, fVignetteRadius, fGrain, fChromatic;
     // Depth of field (add-depth-of-field), right after AA; off when bDof is false. It reads the depth pyramid's linear
-    // depth (BuildDepthPyramid this frame) and, when CaptureFirstPersonMask ran this frame, the first person mask: those
-    // pixels stay sharp. The blur ramps from 0 at fDofFocus to full at fDofFocus + fDofTransition (view depth, world
-    // units); fDofStrength 0..1 scales the largest blur radius. iDofDebug: 0 off, 1 the linear depth as the stage
+    // depth (BuildDepthPyramid this frame) and, when CaptureFirstPersonMask ran this frame, the first person mask:
+    // those pixels stay sharp. The blur ramps from 0 at fDofFocus to full at fDofFocus + fDofTransition (view depth,
+    // world units); fDofStrength 0..1 scales the largest blur radius. iDofDebug: 0 off, 1 the linear depth as the stage
     // reads it, 2 the first person mask, 3 the blur amount (far blue, near orange).
     // With bDofAuto (mode 3) the backend sets the focus itself: fDofTarget (view depth, the dialogue speaker) when it
     // is above 0, else the depth at the screen centre, else (the sky) fDofFocus; eased over fDofDeltaTime seconds.
