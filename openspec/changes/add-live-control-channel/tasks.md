@@ -3,7 +3,9 @@
 ## 1. Build option and DevTools skeleton
 
 - [x] 1.1 `VIBLIVION_DEV_TOOLS` CMake option (default ON) with its define and the `src/DevTools/` sources (D18). The release workflow configures `-DVIBLIVION_DEV_TOOLS=OFF`, `package_release.py` refuses a Linux or macOS build that has the option on (macOS releases are built locally), and CMake forces it off for the Switch; the Windows release (build_x64.py) never compiles it. Verify: `ninja -C build/macos` builds with it ON, and a second build folder configured OFF builds too.
-- [ ] 1.2 Event ring (`devtools::Event`, 4096 entries, safe to write from the RHI worker thread; D9), with inline no-ops when the option is off. Verify: a debug log line counts the events of one City Isle run, and the OFF build still links.
+- [x] 1.2 Event ring (`devtools::Event`, 4096 entries, safe to write from the RHI worker thread; D9), with inline no-ops when the option is off. Verify: a debug log line counts the events of one City Isle run, and the OFF build still links.
+  Verified through `vibctl events` instead of a log line: a City Isle run held about 920 shader, 990 pipeline, cell,
+  load and setting events; the OFF build links and has no devtools symbols.
 
 ## 2. Shader sources as files (lands as its own commit)
 
@@ -100,6 +102,11 @@
 
 ## 8. Build and in-game check
 
-- [ ] 8.1 Build with the option ON (`ninja -C build/macos`) and OFF (a second build folder). Verify: both build, and the OFF game opens no port (`lsof -i -P -p <pid>` shows none).
-- [ ] 8.2 One short smoke run at City Isle: the newest save, sound off, 60 fps cap, settings switched through `vibctl` within the run. Verify: `smoke.chk` passes; `reload-shaders` after an edit, and a syntax error, behave as in 4.1–4.2.
+- [x] 8.1 Build with the option ON (`ninja -C build/macos`) and OFF (a second build folder). Verify: both build, and the OFF game opens no port (`lsof -i -P -p <pid>` shows none).
+  Verified (2026-12-15): both build; the OFF game, started in a run folder, had no listening socket (`lsof -i -P -a -p`
+  showed none), wrote no vibctl.port, and its binary has no devtools symbols. It ignores SIGTERM: vibctl's watchdog
+  and `quit` fall back to SIGKILL.
+- [x] 8.2 One short smoke run at City Isle: the newest save, sound off, 60 fps cap, settings switched through `vibctl` within the run. Verify: `smoke.chk` passes; `reload-shaders` after an edit, and a syntax error, behave as in 4.1–4.2.
+  Verified (2026-12-15) on the final build: smoke.chk passed (3 s with the load). The reload and syntax-error checks
+  ran on the group 4 build (see its notes); the later changes to that code are formatting only.
 - [ ] 8.3 In-game check on the ultrawide window, with the user watching: their own running game is reachable with `--attach user`; `focus` on an NPC in the Market District; a hair shader edit shows live through the file watcher; the status line names each step. Verify: the user confirms they could follow it.
