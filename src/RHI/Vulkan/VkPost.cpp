@@ -1,6 +1,14 @@
 // The final post stage (Device::ApplyPostProcess): full-screen passes over the back buffer after the game's
 // image-space effects and before the interface. The back buffer is copied to a scratch image, which the passes read.
-// Effects run in a fixed order here: anti-aliasing first (FXAA or SMAA).
+// Effects run in a fixed order here: anti-aliasing (FXAA or SMAA), depth of field, grading, sharpening, lens effects.
+//
+// Depth of field (add-depth-of-field) reads the depth pyramid's linear depth, built this frame before the first
+// person pass, and the first person mask: right after the first person pass (which clears the depth and draws the
+// weapon and hands into it) one pass turns the bound depth's pixels below 1 into an R8 image of the viewport, read
+// here so they stay sharp. The depth buffer itself is not read here: by the post stage the refraction normals and
+// image-space passes have moved depth between render target groups, and the first person depth is gone (measured).
+// Three passes at half size (the colour with its blur amount, then a horizontal and a vertical gather) and a
+// full-size composite that blends toward the blur by the pixel's own blur amount.
 #include "RHI/Vulkan/VkDevice.h"
 #include "RHI/Vulkan/ShaderSources.h"
 
@@ -13,6 +21,7 @@ namespace rhi
 const char* volatile g_pTonemapStatus = "original";
 const char* volatile g_pBloomStatus = "game bloom";
 const char* volatile g_pPostProcessStatus = "not run yet";
+const char* volatile g_pDofStatus = "off";
 
 namespace vk
 {
@@ -30,6 +39,10 @@ enum PostShader : uint32_t
     POST_BLOOM_PREFILTER,
     POST_BLOOM_DOWN,
     POST_BLOOM_UP,
+    POST_DOF_COC,
+    POST_DOF_BLUR,
+    POST_DOF_COMPOSITE,
+    POST_DOF_MASK,
 };
 
 static std::string kPostVs() { return shaders::Source("post/post_vs"); }
@@ -86,6 +99,9 @@ static std::string kBloomDown() { return shaders::Source("post/bloom_down"); }
 // Up: uTex0 = this level, uTex1 = the wider level below; pc.b = (wider level's texel w, h, scatter, intensity).
 static std::string kBloomUp() { return shaders::Source("post/bloom_up"); }
 
+// Depth of field: the shared depth helpers, then the half-size blur amount, the gather and the composite.
+static std::string kDof(const char* pName) { return shaders::Source("post/dof_common") + shaders::Source(pName); }
+
 static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
@@ -98,6 +114,10 @@ static std::string PostShaderSource(uint32_t uiShader)
         case POST_BLOOM_PREFILTER: return kBloomPrefilter();
         case POST_BLOOM_DOWN: return kBloomDown();
         case POST_BLOOM_UP: return kBloomUp();
+        case POST_DOF_COC: return kDof("post/dof_coc");
+        case POST_DOF_BLUR: return kDof("post/dof_blur");
+        case POST_DOF_COMPOSITE: return kDof("post/dof_composite");
+        case POST_DOF_MASK: return shaders::Source("post/dof_mask");
         case POST_SMAA_EDGES: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaEdges();
         case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaWeights();
         case POST_SMAA_BLEND: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaBlend();
@@ -127,7 +147,8 @@ void VulkanDevice::DestroyPostPass()
     if (m_hPostPoint)
         vkDestroySampler(m_hDevice, m_hPostPoint, 0);
     m_hPostLinear = m_hPostPoint = VK_NULL_HANDLE;
-    GpuImage* apImg[4] = {&m_kPostScratch, &m_kPostScratch2, &m_kSmaaEdges, &m_kSmaaWeights};
+    GpuImage* apImg[7] = {&m_kPostScratch, &m_kPostScratch2, &m_kSmaaEdges,
+                          &m_kSmaaWeights, &m_kDofHalfA,     &m_kDofHalfB, &m_kDofMask};
     for (GpuImage* p : apImg)
     {
         DestroyImage(*p);
@@ -285,10 +306,11 @@ bool VulkanDevice::EnsurePostImage(GpuImage& r, uint32_t uiWidth, uint32_t uiHei
     return r.sampledView != VK_NULL_HANDLE;
 }
 
-// One full-screen triangle into kTarget, sampling phInputs (all in SHADER_READ_ONLY layout) at bindings 0.., the
-// fourth binding through the point sampler.
+// One full-screen triangle into kTarget, sampling phInputs (in SHADER_READ_ONLY layout, or peLayouts' per input) at
+// bindings 0.., the fourth binding through the point sampler.
 void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
-                            const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear)
+                            const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear,
+                            const VkImageLayout* peLayouts)
 {
     Transition(hCmd, kTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     kTarget.lastUse = kTarget.lastMainUse = m_uiSerial;
@@ -313,7 +335,8 @@ void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView
     VkWriteDescriptorSet akWrites[4];
     for (uint32_t i = 0; i < uiInputs && i < 4; i++)
     {
-        akImg[i] = {i == 3 ? m_hPostPoint : m_hPostLinear, phInputs[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        akImg[i] = {i == 3 ? m_hPostPoint : m_hPostLinear, phInputs[i],
+                    peLayouts ? peLayouts[i] : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         akWrites[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         akWrites[i].dstBinding = i;
         akWrites[i].descriptorCount = 1;
@@ -325,6 +348,117 @@ void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView
     vkCmdPushConstants(hCmd, m_hPostPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16 * sizeof(float), pfPush);
     vkCmdDraw(hCmd, 3, 1, 0, 0);
     vkCmdEndRendering(hCmd);
+}
+
+// Depth of field's first person mask (RHI.h, CaptureFirstPersonMask): the bound depth buffer over the viewport into an
+// R8 image of the viewport's size, 1 where the depth is below 1. Valid for this frame's post stage.
+void VulkanDevice::W_CaptureFirstPersonMask()
+{
+    ProfEffectScope kProf(this, "fx_dof");
+    VkSurfaceObj* pDS = m_pDS;
+    if (m_bPostFailed || !pDS || !pDS->m_pStorage->hasImage)
+        return;
+    GpuImage& kDepth = pDS->m_pStorage->img;
+    if (kDepth.samples != 1 || !kDepth.sampledView)
+        return;   // MSAA: no depth effects (the pyramid is skipped as well)
+    int32_t iVX = std::max<int32_t>(0, (int32_t)m_kViewport.X), iVY = std::max<int32_t>(0, (int32_t)m_kViewport.Y);
+    int32_t iVW = std::min<int32_t>((int32_t)m_kViewport.Width, (int32_t)pDS->Width() - iVX);
+    int32_t iVH = std::min<int32_t>((int32_t)m_kViewport.Height, (int32_t)pDS->Height() - iVY);
+    if (iVW <= 0 || iVH <= 0)
+        return;
+    EndRendering();
+    VkCommandBuffer hCmd = MainCmd();
+    VkPipeline hMask = VK_NULL_HANDLE;
+    if (!EnsurePostPass() || !EnsurePostImage(m_kDofMask, (uint32_t)iVW, (uint32_t)iVH, VK_FORMAT_R8_UNORM, "DofMask") ||
+        !(hMask = PostPipeline(POST_DOF_MASK, VK_FORMAT_R8_UNORM)))
+    {
+        m_bPostFailed = true;
+        Log("Vulkan: depth of field mask unavailable (pipeline or image creation failed)");
+        g_pPostProcessStatus = "failed: pipeline or image creation (see log)";
+        return;
+    }
+    // The first person pass's depth writes readable by the fragment shader, in its sampled layout; the engine's next
+    // pass moves it back to an attachment.
+    VkImageMemoryBarrier2 kBar = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    kBar.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    kBar.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    kBar.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    kBar.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    kBar.oldLayout = kDepth.layout;
+    kBar.newLayout = SampledLayout(kDepth);
+    kBar.srcQueueFamilyIndex = kBar.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    kBar.image = kDepth.image;
+    kBar.subresourceRange = {kDepth.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+    VkDependencyInfo kDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    kDep.imageMemoryBarrierCount = 1;
+    kDep.pImageMemoryBarriers = &kBar;
+    vkCmdPipelineBarrier2(hCmd, &kDep);
+    kDepth.layout = SampledLayout(kDepth);
+    kDepth.lastUse = kDepth.lastMainUse = m_uiSerial;
+    float afPush[16] = {1.0f / iVW, 1.0f / iVH, (float)iVW, (float)iVH, (float)iVX, (float)iVY};
+    VkImageView ahIn[4] = {kDepth.sampledView, kDepth.sampledView, kDepth.sampledView, kDepth.sampledView};
+    VkImageLayout eLayout = SampledLayout(kDepth);
+    VkImageLayout aeLayouts[4] = {eLayout, eLayout, eLayout, eLayout};
+    PostDraw(hCmd, m_kDofMask, m_kDofMask.sampledView, hMask, ahIn, 4, afPush, false, aeLayouts);
+    Transition(hCmd, m_kDofMask, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    m_uiDofMaskPresent = m_uiPresents;
+    // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
+    m_hBoundPipeline = VK_NULL_HANDLE;
+    m_bDynValid = m_bPushValid = m_bVBValid = false;
+    m_hBoundUboBuffer = VK_NULL_HANDLE;
+    m_hBoundIB = VK_NULL_HANDLE;
+    m_bDynDirty = m_bKeyStateDirty = true;
+}
+
+// Depth of field: kIn (full size, shader-read) into hOutView (kOut). W_ApplyPostProcess made its images and
+// pipelines and checked the depth pyramid.
+void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, GpuImage& kIn, GpuImage& kOut,
+                           VkImageView hOutView)
+{
+    ProfEffectScope kProf(this, "fx_dof");
+    uint32_t w = kIn.width, h = kIn.height, hw = (w + 1) / 2, hh = (h + 1) / 2;
+    const VkFormat eHalf = VK_FORMAT_R16G16B16A16_SFLOAT;
+    VkPipeline hCoc = PostPipeline(POST_DOF_COC, eHalf), hBlur = PostPipeline(POST_DOF_BLUR, eHalf),
+               hComp = PostPipeline(POST_DOF_COMPOSITE, kOut.format);
+    m_kPyrLinear.lastUse = m_kPyrLinear.lastMainUse = m_uiSerial;
+    // The first person mask when this frame captured one; otherwise binding 3 holds the pyramid (flag off).
+    bool bMask = m_uiDofMaskPresent == m_uiPresents && m_kDofMask.image;
+    if (bMask)
+        m_kDofMask.lastUse = m_kDofMask.lastMainUse = m_uiSerial;
+
+    // The largest radius scales with the image height: 8 half-size texels at 1440 lines and full strength.
+    float fFar = std::max(m_fPyrFar, 1.0f);
+    float fRadius = k.fDofStrength * (float)hh / 90.0f;
+    float afBase[16] = {1.0f / hw, 1.0f / hh, (float)hw, (float)hh,
+                        m_afPyrViewport[0], m_afPyrViewport[1], m_afPyrViewport[2], m_afPyrViewport[3],
+                        k.fDofFocus / fFar, std::max(k.fDofTransition, 1.0f) / fFar, fRadius, bMask ? 1.0f : 0.0f,
+                        (float)w, (float)h, 0.0f, 0.0f};
+    const VkImageLayout eRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkImageLayout aeLayouts[4] = {eRead, eRead, VK_IMAGE_LAYOUT_GENERAL, bMask ? eRead : VK_IMAGE_LAYOUT_GENERAL};
+    VkImageView ahIn[4] = {kIn.sampledView, kIn.sampledView, m_kPyrLinear.sampledView,
+                           bMask ? m_kDofMask.sampledView : m_kPyrLinear.sampledView};
+    PostDraw(hCmd, m_kDofHalfA, m_kDofHalfA.sampledView, hCoc, ahIn, 4, afBase, false, aeLayouts);
+    Transition(hCmd, m_kDofHalfA, eRead);
+    float afBlur[16];
+    memcpy(afBlur, afBase, sizeof(afBlur));
+    afBlur[14] = 1.0f;
+    PostDraw(hCmd, m_kDofHalfB, m_kDofHalfB.sampledView, hBlur, &m_kDofHalfA.sampledView, 1, afBlur);
+    Transition(hCmd, m_kDofHalfB, eRead);
+    afBlur[14] = 0.0f;
+    afBlur[15] = 1.0f;
+    PostDraw(hCmd, m_kDofHalfA, m_kDofHalfA.sampledView, hBlur, &m_kDofHalfB.sampledView, 1, afBlur);
+    Transition(hCmd, m_kDofHalfA, eRead);
+    float afComp[16];
+    memcpy(afComp, afBase, sizeof(afComp));
+    afComp[0] = 1.0f / w;
+    afComp[1] = 1.0f / h;
+    afComp[2] = (float)w;
+    afComp[3] = (float)h;
+    afComp[12] = (float)k.iDofDebug;
+    afComp[13] = m_fPyrNearOverFar;
+    afComp[14] = afComp[15] = 0.0f;
+    ahIn[1] = m_kDofHalfA.sampledView;
+    PostDraw(hCmd, kOut, hOutView, hComp, ahIn, 4, afComp, false, aeLayouts);
 }
 
 void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
@@ -346,7 +480,20 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     bool bLens = k.fVignette > 0.0f || k.fGrain > 0.0f || k.fChromatic > 0.0f;
     if (pLut && (!pLut->hasImage || !pLut->img.sampledView))
         pLut = nullptr;
-    int iPasses = (bAA ? 1 : 0) + (bGrade ? 1 : 0) + (bCas ? 1 : 0) + (bLens ? 1 : 0);
+    // Depth of field needs this frame's depth pyramid.
+    bool bDof = false;
+    if (!k.bDof)
+        g_pDofStatus = "off";
+    else if (m_uiPyrBuiltPresent != m_uiPresents || !m_kPyrLinear.image)
+        g_pDofStatus = "skipped: no depth pyramid this frame (MSAA, or no world drawn)";
+    else
+        bDof = true;
+    int iPasses = (bAA ? 1 : 0) + (bDof ? 1 : 0) + (bGrade ? 1 : 0) + (bCas ? 1 : 0) + (bLens ? 1 : 0);
+    if (iPasses == 0)
+    {
+        g_pPostProcessStatus = "off";
+        return;
+    }
     if (bSmaa && (!pSmaaArea || !pSmaaArea->hasImage || !pSmaaArea->img.sampledView || !pSmaaSearch ||
                   !pSmaaSearch->hasImage || !pSmaaSearch->img.sampledView))
     {
@@ -373,6 +520,12 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         bOk = (hGrade = PostPipeline(POST_GRADE, kBack.format)) != VK_NULL_HANDLE;
     if (bOk && bLens)
         bOk = (hLens = PostPipeline(POST_LENS, kBack.format)) != VK_NULL_HANDLE;
+    if (bOk && bDof)
+        bOk = EnsurePostImage(m_kDofHalfA, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofHalfA") &&
+              EnsurePostImage(m_kDofHalfB, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofHalfB") &&
+              PostPipeline(POST_DOF_COC, VK_FORMAT_R16G16B16A16_SFLOAT) &&
+              PostPipeline(POST_DOF_BLUR, VK_FORMAT_R16G16B16A16_SFLOAT) &&
+              PostPipeline(POST_DOF_COMPOSITE, kBack.format);
     // With more than one pass the passes ping-pong between the second scratch image and the first (free once read).
     if (bOk && iPasses > 1)
         bOk = EnsurePostImage(m_kPostScratch2, w, h, kBack.format, "PostScratch2");
@@ -451,6 +604,13 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         PostDraw(hCmd, *pOut, hOutView, hBlend, ahBlendIn, 2, afPush);
         PassDone();
     }
+    if (bDof)
+    {
+        NextTarget();
+        DofPass(hCmd, k, *pIn, *pOut, hOutView);   // its images and pipelines exist (checked above)
+        g_pDofStatus = m_uiDofMaskPresent == m_uiPresents ? "running" : "running (no first person view this frame)";
+        PassDone();
+    }
     if (bGrade)
     {
         if (pLut)
@@ -493,7 +653,7 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
         PassDone();
     }
     static char s_acStatus[96];
-    const char* apPart[4] = {bSmaa ? "SMAA" : bAA ? "FXAA" : nullptr,
+    const char* apPart[5] = {bSmaa ? "SMAA" : bAA ? "FXAA" : nullptr, bDof ? "DoF" : nullptr,
                              bGrade ? (pLut ? "grading (LUT)" : "grading") : nullptr, bCas ? "CAS" : nullptr,
                              bLens ? "lens" : nullptr};
     s_acStatus[0] = 0;

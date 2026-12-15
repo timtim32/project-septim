@@ -276,6 +276,19 @@ the port:
   - iVignetteRadius=50: 0-100, how far from the centre the vignette starts
   - iFilmGrain=0: animated luma grain 0-100, strongest in the midtones
   - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
+- [Display] iDOF=0: depth of field in the post stage, right after anti-aliasing: 0 off, 1 distant blur (the world
+  softens beyond the focus distance, so the distant land loses its flat look), 2 also dialogue focus (while a dialogue
+  or barter menu is open the focus moves to the speaker's head over about half a second, and back when it closes).
+  The first person weapon and hands are never blurred. Reads the depth pyramid, which it turns on; does not work with
+  MSAA. Video menu: Effects > Depth of Field; the rest in the F10 overlay ("Image/Depth of field"). Off, or at
+  strength 0, it records nothing
+  - iDOFStrength=50: percent of the largest blur radius (at 100: 8 half-resolution pixels at 1440 lines, scaled with
+    the height)
+  - iDOFFocus=8000: view depth in world units where the blur starts; nearer stays sharp
+  - iDOFTransition=24000: world units from the focus to full blur. During dialogue focus it scales with the focus
+    (a speaker at 1/50 of iDOFFocus gets 1/50 of the transition), so the background behind them blurs
+  - iDOFDebug=0: 1 the linear depth as the post stage reads it, 2 the first person mask in red, 3 the blur amount
+    in blue
 - [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; Video menu:
   Graphics > Tonemapping, and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
   to clip to white roll off instead. Shadows and dark midtones keep the original values (the curves' toes would crush
@@ -623,7 +636,7 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
 - `--set Section:Key=Value` is applied after the scene, so it can also replace a scene's console commands or hour;
   `--shots 20,30` takes extra screenshots at those times (s after the harness starts), kept as `shot_<t>.png` beside
   the default `shot.png`. The depth pyramid has its own GPU column (`gpu_fx_depth`, "depth pyramid" in the summary), as have the contact
-  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog"), the volumetric lighting (`gpu_fx_vol`, "volumetric lighting"), the sun shafts (`gpu_fx_shafts`, "sun shafts") and the water reflections (`gpu_fx_ssr`, "reflections").
+  shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog"), the volumetric lighting (`gpu_fx_vol`, "volumetric lighting"), the sun shafts (`gpu_fx_shafts`, "sun shafts"), the water reflections (`gpu_fx_ssr`, "reflections") and the depth of field (`gpu_fx_dof`, "depth of field").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.
 

@@ -419,6 +419,7 @@ void VulkanDevice::W_BuildDepthPyramid()
     m_auiPyrDepthSize[0] = w;
     m_auiPyrDepthSize[1] = h;
     m_fPyrNearOverFar = f.fNear / f.fFar;
+    m_fPyrFar = f.fFar;
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.
     m_hBoundPipeline = VK_NULL_HANDLE;
     m_bDynValid = m_bPushValid = m_bVBValid = false;

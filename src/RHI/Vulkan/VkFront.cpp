@@ -936,6 +936,11 @@ void VulkanDevice::BuildDepthPyramid()
     Emit([this]() { W_BuildDepthPyramid(); });
 }
 
+void VulkanDevice::CaptureFirstPersonMask()
+{
+    Emit([this]() { W_CaptureFirstPersonMask(); });
+}
+
 void VulkanDevice::SetSkyAmbient(const SkyAmbientParams& kParams)
 {
     EmitData(&kParams, sizeof(kParams), [this](const void* d) {
@@ -965,7 +970,7 @@ void VulkanDevice::DrawDebugView(const DebugViewParams& kParams)
 void VulkanDevice::ApplyPostProcess(const PostProcessParams& kParams)
 {
     if (kParams.iAAMode <= 0 && kParams.fSharpen <= 0.0f && !kParams.bGrade && kParams.fVignette <= 0.0f &&
-        kParams.fGrain <= 0.0f && kParams.fChromatic <= 0.0f)
+        kParams.fGrain <= 0.0f && kParams.fChromatic <= 0.0f && !kParams.bDof)
     {
         g_pPostProcessStatus = "off";
         return;

@@ -171,6 +171,7 @@
 #include "Oblivion/Interface/Menus/AlchemyMenu.h"
 #include "Oblivion/Interface/Menus/ContainerMenu.h"
 #include "Oblivion/Interface/Menus/CreditsMenu.h"
+#include "Oblivion/Interface/Menus/DialogMenu.h"
 #include "Oblivion/Interface/Menus/EffectsSettingsMenu.h"
 #include "Oblivion/Interface/Menus/HUDMainMenu.h"
 #include "Oblivion/Interface/Menus/HudReticle.h"
@@ -3507,6 +3508,14 @@ SettingT<INISettingCollection> iVignette("iVignette:Display", 0);               
 SettingT<INISettingCollection> iVignetteRadius("iVignetteRadius:Display", 50);      // 0-100, where it starts
 SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 0);                 // strength 0-100
 SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Display", 0);  // strength 0-100
+// Depth of field (post stage, after AA; RHI/Vulkan/VkPost.cpp): blurs the world by view depth beyond a focus distance.
+// Reads the depth pyramid (requested while it is on); the first person weapon and hands stay sharp. In the debug
+// overlay, the Video menu (mode) and Oblivion.ini. Mode 0 (or strength 0) records nothing.
+SettingT<INISettingCollection> iDOF("iDOF:Display", 0);                     // 0 off, 1 distant blur, 2 + dialogue focus
+SettingT<INISettingCollection> iDOFStrength("iDOFStrength:Display", 50);    // percent of the largest blur radius
+SettingT<INISettingCollection> iDOFFocus("iDOFFocus:Display", 8000);        // view depth where the blur starts (units)
+SettingT<INISettingCollection> iDOFTransition("iDOFTransition:Display", 24000);  // units from focus to full blur
+SettingT<INISettingCollection> iDOFDebug("iDOFDebug:Display", 0);  // 1 linear depth, 2 first person mask, 3 blur amount
 // Filmic tonemapping of the HDR final combine (HDRShader); HDR only, Bloom and no-HDR modes are unchanged.
 SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                     // 0 original, 1 ACES, 2 AgX
 SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
@@ -3731,6 +3740,14 @@ static bool OverlayHdrOn()
 }
 
 // The post stage over the finished world image in the back buffer; registers its overlay rows on first use.
+// Depth of field (add-depth-of-field). The focus helpers follow the frame data (they use its camera).
+static bool DofOn()
+{
+    return iDOF.uValue.i > 0 && iDOFStrength.uValue.i > 0;
+}
+static void UpdateDofFocus(float& arFocus, float& arTransition);
+static const char* DofStatus();
+
 static void ApplyPostProcess()
 {
     static bool s_bRegistered;
@@ -3780,6 +3797,15 @@ static void ApplyPostProcess()
         overlay::AddInt(kLens, "Vignette radius", &iVignetteRadius.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Film grain", &iFilmGrain.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Chromatic aberration", &iChromaticAberration.uValue.i, 0, 100);
+        static const char kDof[] = "Image/Depth of field";
+        static const char* const kapDof[] = {"Off", "Distant blur", "Distant + dialogue"};
+        overlay::AddChoice(kDof, "Mode", &iDOF.uValue.i, kapDof, 3);
+        overlay::AddInt(kDof, "Strength", &iDOFStrength.uValue.i, 0, 100, "%d%%");
+        overlay::AddInt(kDof, "Focus distance", &iDOFFocus.uValue.i, 100, 50000);
+        overlay::AddInt(kDof, "Transition", &iDOFTransition.uValue.i, 100, 100000);
+        static const char* const kapDofDebug[] = {"Off", "Linear depth", "First person mask", "Blur amount"};
+        overlay::AddChoice(kDof, "Debug view", &iDOFDebug.uValue.i, kapDofDebug, 4);
+        overlay::AddText(kDof, DofStatus);
         overlay::AddText(kSection, PostProcessStatus);
     }
     if (!rhi::g_pActiveDevice)
@@ -3809,6 +3835,10 @@ static void ApplyPostProcess()
     kParams.fGrain = Clamp(iFilmGrain.uValue.i, 0, 100) / 100.0f;
     kParams.fChromatic = Clamp(iChromaticAberration.uValue.i, 0, 100) / 100.0f;
     kParams.bGrade = bColorGrading.uValue.b && (kParams.fLutAmount > 0.0f || memcmp(g, kafNeutral, sizeof(kafNeutral)));
+    kParams.bDof = DofOn();
+    kParams.fDofStrength = Clamp(iDOFStrength.uValue.i, 0, 100) / 100.0f;
+    kParams.iDofDebug = Clamp(iDOFDebug.uValue.i, 0, 3);
+    UpdateDofFocus(kParams.fDofFocus, kParams.fDofTransition);
     rhi::g_pActiveDevice->ApplyPostProcess(kParams);
 }
 
@@ -3912,6 +3942,92 @@ static void Normalize3(float* v)
 }
 
 static rhi::FrameParams s_kFrameParams;                 // the last block sent (engine thread; the overlay reads it)
+
+// Depth of field's dialogue focus (mode 2): the speaker of an open dialogue menu, else the merchant of an open barter
+// menu (null: none). The focus goes to the view depth of its head bone.
+static TESObjectREFR* DofDialogueTarget()
+{
+    if (!Interface::GetMenuMode())
+        return 0;
+    if (Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eDialogMenu))
+        if (DialogMenu* pMenu = dynamic_cast<DialogMenu*>(pTile->GetMenu()))
+            if (pMenu->GetSpeaker())
+                return (TESObjectREFR*)pMenu->GetSpeaker();
+    if (Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eContainerMenu))
+        if (ContainerMenu* pMenu = dynamic_cast<ContainerMenu*>(pTile->GetMenu()))
+            if (pMenu->bIsBarter && pMenu->GetContainer() && pMenu->GetContainer()->IsActor())
+                return pMenu->GetContainer();
+    return 0;
+}
+
+static float s_fDofFocus = 0.0f;           // the eased focus distance last sent (0: not running)
+static float s_fDofTargetFocus = 0.0f;     // what it eases toward
+static bool s_bDofDialogue = false;        // the target is a dialogue or barter partner
+
+// The focus distance and transition for this frame. Mode 2 moves the focus to the dialogue partner's head, eased in
+// log space with a 0.15 s time constant (about 95% in half a second); the transition scales with the focus (the
+// ratio of the settings), so the background behind a near speaker blurs as the distant land does behind the focus.
+static void UpdateDofFocus(float& arFocus, float& arTransition)
+{
+    float fSetting = (float)(iDOFFocus.uValue.i < 100 ? 100 : iDOFFocus.uValue.i);
+    float fTransition = (float)(iDOFTransition.uValue.i < 100 ? 100 : iDOFTransition.uValue.i);
+    float fTarget = fSetting;
+    s_bDofDialogue = false;
+    if (iDOF.uValue.i >= 2)
+        if (TESObjectREFR* pRef = DofDialogueTarget())
+            if (NiNode* p3D = (NiNode*)pRef->Get3D())
+            {
+                NiAVObject* pBone = 0;
+                for (const char* pName : {"Bip01 Head", "Bip01 Neck", "Bip01 Spine2", "Bip01 Spine"})
+                    if ((pBone = p3D->GetObjectByName(pName)) != 0)
+                        break;
+                NiPoint3 kPos = pBone ? pBone->GetWorldTranslate() : p3D->GetWorldTranslate();
+                const rhi::FrameParams& f = s_kFrameParams;
+                float d[3] = {kPos.x - f.afCameraPos[0], kPos.y - f.afCameraPos[1], kPos.z - f.afCameraPos[2]};
+                float z = d[0] * f.afView[2] + d[1] * f.afView[6] + d[2] * f.afView[10];   // view depth
+                if (z > f.fNear && z < fSetting)
+                {
+                    fTarget = z;
+                    s_bDofDialogue = true;
+                }
+            }
+    static auto s_kLast = std::chrono::steady_clock::now();
+    auto kNow = std::chrono::steady_clock::now();
+    float dt = std::chrono::duration<float>(kNow - s_kLast).count();
+    s_kLast = kNow;
+    if (s_fDofFocus <= 0.0f || dt > 1.0f)
+        s_fDofFocus = fTarget;   // just turned on, or after a pause: no easing from a stale value
+    else
+    {
+        float a = 1.0f - expf(-dt / 0.15f);
+        s_fDofFocus = expf(logf(s_fDofFocus) + (logf(fTarget) - logf(s_fDofFocus)) * a);
+    }
+    s_fDofTargetFocus = fTarget;
+    static bool s_bLoggedDialogue = false;   // one RHI.log line when the dialogue focus starts and ends
+    if (DofOn() && s_bDofDialogue != s_bLoggedDialogue)
+    {
+        s_bLoggedDialogue = s_bDofDialogue;
+        if (s_bDofDialogue)
+            rhi::Log("Depth of field: dialogue focus on %08X at view depth %.0f (setting %.0f)",
+                     (unsigned)DofDialogueTarget()->GetFormID(), fTarget, fSetting);
+        else
+            rhi::Log("Depth of field: dialogue focus ended, back to %.0f", fSetting);
+    }
+    arFocus = s_fDofFocus;
+    arTransition = fTransition * s_fDofFocus / fSetting;
+    if (!DofOn())
+        s_fDofFocus = 0.0f;
+}
+
+static const char* DofStatus()
+{
+    if (!DofOn())
+        return iDOF.uValue.i > 0 ? "off (strength 0)" : "off";
+    static char s_ac[160];
+    snprintf(s_ac, sizeof(s_ac), "%s; focus %.0f (target %.0f%s)", rhi::g_pDofStatus, s_fDofFocus, s_fDofTargetFocus,
+             s_bDofDialogue ? ", dialogue" : "");
+    return s_ac;
+}
 static float s_afPrevView[16], s_afPrevProj[16], s_afPrevCamera[3];
 static bool s_bHavePrevFrame = false;
 
@@ -3925,7 +4041,7 @@ static bool ReflectionsWanted()
 // build their own chain, before the water draws.)
 static bool DepthPyramidWanted()
 {
-    return iDepthPyramidDebug.uValue.i > 0 || iSSAOStrength.uValue.i > 0;
+    return iDepthPyramidDebug.uValue.i > 0 || iSSAOStrength.uValue.i > 0 || DofOn();
 }
 
 static const char* DepthPyramidStatus()
@@ -6588,6 +6704,12 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
                 pSun->CalculateSunGlare(2);
             pAccumulator->bDrawOnFinish = true;
             pAccumulator->FinishAccumulating();
+#ifdef VIBLIVION
+            // Depth of field: the weapon and hands are the depth below 1 now (the refraction normals and image-space
+            // passes move depth between render target groups before the post stage).
+            if (!apDestination && DofOn() && rhi::g_pActiveDevice)
+                rhi::g_pActiveDevice->CaptureFirstPersonMask();
+#endif
             pAccumulator->b1stPerson = false;
             pRenderer->SetAccumulator(spOld);
             if (bShadowPass)

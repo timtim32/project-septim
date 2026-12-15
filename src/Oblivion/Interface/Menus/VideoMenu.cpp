@@ -917,6 +917,7 @@ extern SettingT<INISettingCollection> iBloom;
 extern SettingT<INISettingCollection> iVignette;
 extern SettingT<INISettingCollection> iFilmGrain;
 extern SettingT<INISettingCollection> iChromaticAberration;
+extern SettingT<INISettingCollection> iDOF;
 extern SettingT<INISettingCollection> bReplaceSLS;
 extern SettingT<INISettingCollection> bReplaceLand;
 extern SettingT<INISettingCollection> iSunShadowQuality;
@@ -996,6 +997,7 @@ const char* const kapWater[] = {"Normal", "High"};
 const char* const kapWindow[] = {"Windowed", "Borderless"};
 const char* const kapLighting[] = {"Off", "Bloom", "HDR"};
 const char* const kapTonemap[] = {"Original", "ACES", "AgX"};
+const char* const kapDof[] = {"Off", "Distant", "Distant + Dialogue"};
 const char* const kapBloom[] = {"Original", "Soft"};
 #define N(a) ((SInt32)(sizeof(a) / sizeof(a[0])))
 
@@ -1510,6 +1512,9 @@ void BuildRows(SettingsPage& p)
     p.Add(R(TAB_EFFECTS, "Chromatic Aberration", "Colored fringes toward the edges of the screen.")
         .Int(&iChromaticAberration).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF)
         .Preset(0, 0, 0, 0));
+    p.Add(R(TAB_EFFECTS, "Depth of Field", "Softens the distant land; with Dialogue also the background behind the "
+        "person you talk or trade with. Strength and distances are in the F10 overlay.").Int(&iDOF)
+        .Steps(kaiThree, 3).Names(kapDof).Rule(NoMSAA).Preset(0, 0, 0, 0));
     p.Add(R(TAB_EFFECTS, "Blood", "Blood decals on the world and, at High, on bodies.").Section("Other")
         .Fn(GetBlood, SetBlood).Steps(kaiThree, 3).Names(kapOffLowHigh).Preset(2, 2, 2, 2).Default(2));
 

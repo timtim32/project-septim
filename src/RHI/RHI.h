@@ -369,6 +369,11 @@ public:
     // with the last FrameParams' projection. Called only when an effect uses it, after the world and before the first
     // person pass clears the depth. A no-op on backends without it.
     virtual void BuildDepthPyramid() {}
+    // Depth of field's first person mask: called right after the first person pass (which clears the depth and draws
+    // the weapon and hands into it), before anything else draws; the bound depth buffer's pixels below 1 over the
+    // viewport become the mask the post stage reads this frame. Called only while depth of field is on. A no-op on
+    // backends without it.
+    virtual void CaptureFirstPersonMask() {}
     // Debug views over the back buffer, after the post stage (see DebugViewParams). No-op elsewhere.
     virtual void DrawDebugView(const DebugViewParams& kParams) { (void)kParams; }
 
@@ -454,10 +459,20 @@ struct PostProcessParams
     float fLutAmount;   // 0..1
     // Lens effects, last in the stage; all 0 skips the pass. Each 0..1; the vignette radius 0..1 moves its start.
     float fVignette, fVignetteRadius, fGrain, fChromatic;
+    // Depth of field (add-depth-of-field), right after AA; off when bDof is false. It reads the depth pyramid's linear
+    // depth (BuildDepthPyramid this frame) and, when CaptureFirstPersonMask ran this frame, the first person mask: those
+    // pixels stay sharp. The blur ramps from 0 at fDofFocus to full at fDofFocus + fDofTransition (view depth, world
+    // units); fDofStrength 0..1 scales the largest blur radius. iDofDebug: 0 off, 1 the linear depth as the stage
+    // reads it, 2 the first person mask, 3 the blur amount.
+    bool bDof;
+    float fDofFocus, fDofTransition, fDofStrength;
+    int iDofDebug;
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pPostProcessStatus;
+// What the last depth of field pass did ("off", "running" or why it was skipped), set by the render thread.
+extern const char* volatile g_pDofStatus;
 
 struct TonemapParams
 {
