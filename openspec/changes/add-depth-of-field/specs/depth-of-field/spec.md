@@ -31,6 +31,17 @@ In mode 3, the focus SHALL follow the view depth at the screen centre at any dis
 - **WHEN** mode 3 is on and the screen centre shows the sky
 - **THEN** the focus is the focus distance setting
 
+### Requirement: Dialogue only by default
+Mode 4, the default, SHALL blur only while a dialogue or barter menu is open, as the dialogue focus of mode 2, fading in when it opens and out when it closes; in normal play it SHALL record no depth of field pass and no depth pyramid request for it.
+
+#### Scenario: Normal play
+- **WHEN** iDOF is 4 and no dialogue or barter menu is open
+- **THEN** no depth of field pass is recorded and the image is unchanged
+
+#### Scenario: Talking
+- **WHEN** iDOF is 4 and the player talks to someone
+- **THEN** the speaker is sharp and the background blurs, and the blur fades out when the dialogue closes
+
 ### Requirement: First person sharp
 Pixels of the first-person view (weapon, hands) SHALL never be blurred.
 

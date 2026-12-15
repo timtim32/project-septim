@@ -7,7 +7,7 @@ Oblivion's distant LOD looks flat and low detail; a soft distant blur hides it a
 ## What Changes
 
 - World depth from the depth pyramid of add-frame-params-and-depth-pyramid (taken before the first-person clear), so the post stage can read it.
-- Depth of field in the post stage with three modes in `iDOF:Display`: 1 distant blur (focus at a fixed distance, blur grows beyond it), 2 also dialogue focus (focus on the speaker while a dialogue or barter menu is open), 3 auto focus (the focus follows what is at the screen centre, at any distance, and blurs both behind and in front of it; dialogue focus still applies; on the sky the focus distance setting is used).
+- Depth of field in the post stage with four modes in `iDOF:Display`, default 4: 4 dialogue only (nothing in normal play; the dialogue focus of mode 2, fading in and out with the menu; the user's choice after testing, since the gameplay modes are not yet pleasant to play), 1 distant blur (focus at a fixed distance, blur grows beyond it), 2 also dialogue focus (focus on the speaker while a dialogue or barter menu is open), 3 auto focus (the focus follows what is at the screen centre, at any distance, and blurs both behind and in front of it; dialogue focus still applies; on the sky the focus distance setting is used).
 - The first-person weapon and hands are never blurred.
 - Strength, focus distance and transition in the overlay; mode row in the Video menu.
 

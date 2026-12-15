@@ -45,6 +45,12 @@ blur).
   average, and the coverage (reaching taps over the taps inside the largest reaching radius) is the alpha, faded out
   below a radius of two half-size texels so a barely blurred foreground keeps its full-resolution detail. The
   composite blends far blur by the pixel's own CoC, then the near layer over it; first-person pixels skip both.
+- **Dialogue only (mode 4, the default; user's choice 2026-12-15)**: auto focus works as designed but does not feel
+  playable yet (a follow-up explore session looks at more human focus behaviour), while the dialogue focus is right.
+  Mode 4 runs nothing in normal play (no pass, no depth pyramid request); when a dialogue or barter partner appears
+  the strength fades in with the 0.15 s time constant and out when the menu closes, holding the speaker's focus while
+  it fades. The value 4 keeps the earlier modes' numbers; the Video menu lists it second (Off, Dialogue, Distant,
+  Distant + Dialogue, Auto Focus) and every quality preset sets it.
 - **Cost bucket**: the mask and the passes are timed as `fx_dof` (VkProfile.csv `gpu_fx_dof`, bench.py and vibctl
   `ab`), added after `fx_ssr`.
 
@@ -94,3 +100,14 @@ iDOFTransition 5369 from the user's own test, 60 fps cap, mains power. Numbers: 
 - Cost: gpu_fx_dof 0.258 ms (off -> auto) and 0.104 -> 0.239 ms (mode 1 -> auto, +0.135 ms for the focus and near
   passes) at 1512x917.
 - The dialogue override in mode 3 uses mode 2's target lookup (verified there); not opened again in this run.
+
+### Dialogue only (mode 4, the default), 2026-12-15
+
+One vibctl run from Save 9 (City Isle, then the Market District mark), 3024x1834-class window from the user's ini,
+SSAO off, defaults 8000 / 24000 / 50, 60 fps cap, mains power. Numbers: measured.
+
+- Normal play: gpu_fx_dof and gpu_fx_depth 0.000 over 120 frames (no pass, no depth pyramid request).
+- Dialogue with Rochelle Bantien: "dialogue focus on 00022BB3 at view depth 129"; detail (mean luma gradient,
+  half-size shot) face 6.86 with DoF off and in mode 4, background 35.1 -> 8.9.
+- After the menu closed: "dialogue focus ended"; the last frame with DoF work was about 2 s before the end of the
+  run's 3 s wait, and the last 60 frames record 0.000.

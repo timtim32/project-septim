@@ -276,14 +276,16 @@ the port:
   - iVignetteRadius=50: 0-100, how far from the centre the vignette starts
   - iFilmGrain=0: animated luma grain 0-100, strongest in the midtones
   - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
-- [Display] iDOF=0: depth of field in the post stage, right after anti-aliasing: 0 off, 1 distant blur (the world
+- [Display] iDOF=4: depth of field in the post stage, right after anti-aliasing. 4 (the default) dialogue only: in
+  normal play it records nothing; while a dialogue or barter menu is open the background behind the speaker blurs,
+  fading in and out over about half a second. 0 off, 1 distant blur (the world
   softens beyond the focus distance, so the distant land loses its flat look), 2 also dialogue focus (while a dialogue
   or barter menu is open the focus moves to the speaker's head over about half a second, and back when it closes),
   3 auto focus (what is at the centre of the screen is sharp at any distance: the focus follows the depth there over
   about half a second, and both what is behind it and what is in front of it blur; on the sky the focus distance is
   used, and the dialogue focus of mode 2 still applies). The first person weapon and hands are never blurred. Reads the depth pyramid, which it turns on; does not work with
-  MSAA. Video menu: Effects > Depth of Field; the rest in the F10 overlay ("Image/Depth of field"). Off, or at
-  strength 0, it records nothing
+  MSAA. Video menu: Effects > Depth of Field (Off, Dialogue, Distant, Distant + Dialogue, Auto Focus); the rest in the
+  F10 overlay ("Image/Depth of field"). Off, at strength 0, or in mode 4 outside a dialogue it records nothing
   - iDOFStrength=50: percent of the largest blur radius (at 100: 8 half-resolution pixels at 1440 lines, scaled with
     the height)
   - iDOFFocus=8000: view depth in world units where the blur starts; nearer stays sharp (auto focus: the focus while

@@ -17,7 +17,11 @@
 - [x] 3.2 Add near-field blur for mode 3 (signed CoC, half-size near gather, composite); verify a near wall blurs while the hills are in focus and the weapon stays sharp
 - [x] 3.3 Add mode 3 to the overlay, Video menu row and README; one smoke run with its cost
 
-## 4. Finish
+## 4. Default
 
-- [x] 4.1 Document the settings in README.md and the settings comment block; verify every setting name matches the code
-- [x] 4.2 Final check on the ultrawide window: lake view, merchant dialogue, weapon drawn, 21:9 edges
+- [x] 4.1 Add mode 4 (dialogue only, fading in and out) as the default, second in the Video menu, set by every preset; verify normal play records nothing and a dialogue still blurs
+
+## 5. Finish
+
+- [x] 5.1 Document the settings in README.md and the settings comment block; verify every setting name matches the code
+- [x] 5.2 Final check on the ultrawide window: lake view, merchant dialogue, weapon drawn, 21:9 edges

@@ -997,7 +997,9 @@ const char* const kapWater[] = {"Normal", "High"};
 const char* const kapWindow[] = {"Windowed", "Borderless"};
 const char* const kapLighting[] = {"Off", "Bloom", "HDR"};
 const char* const kapTonemap[] = {"Original", "ACES", "AgX"};
-const char* const kapDof[] = {"Off", "Distant", "Distant + Dialogue", "Auto Focus"};
+// Depth of field: the menu's order (Off, Dialogue, Distant, Distant + Dialogue, Auto Focus) over iDOF's values.
+const SInt32 kaiDofSteps[] = {0, 4, 1, 2, 3};
+const char* const kapDof[] = {"Off", "Dialogue", "Distant", "Distant + Dialogue", "Auto Focus"};
 const char* const kapBloom[] = {"Original", "Soft"};
 #define N(a) ((SInt32)(sizeof(a) / sizeof(a[0])))
 
@@ -1512,10 +1514,11 @@ void BuildRows(SettingsPage& p)
     p.Add(R(TAB_EFFECTS, "Chromatic Aberration", "Colored fringes toward the edges of the screen.")
         .Int(&iChromaticAberration).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF)
         .Preset(0, 0, 0, 0));
-    p.Add(R(TAB_EFFECTS, "Depth of Field", "Softens the distant land; with Dialogue also the background behind the "
-        "person you talk or trade with. Auto Focus keeps sharp what is at the centre of the screen, near or far, and "
-        "blurs what is in front of and behind it. Strength and distances are in the F10 overlay.").Int(&iDOF)
-        .Steps(kaiFour, 4).Names(kapDof).Rule(NoMSAA).Preset(0, 0, 0, 0));
+    p.Add(R(TAB_EFFECTS, "Depth of Field", "Dialogue blurs the background behind the person you talk or trade with. "
+        "Distant also softens the distant land in normal play. Auto Focus keeps sharp what is at the centre of the "
+        "screen, near or far, and blurs what is in front of and behind it. Strength and distances are in the F10 "
+        "overlay.").Int(&iDOF).Steps(kaiDofSteps, N(kaiDofSteps)).Names(kapDof).Rule(NoMSAA).Preset(4, 4, 4, 4)
+        .Default(4));
     p.Add(R(TAB_EFFECTS, "Blood", "Blood decals on the world and, at High, on bodies.").Section("Other")
         .Fn(GetBlood, SetBlood).Steps(kaiThree, 3).Names(kapOffLowHigh).Preset(2, 2, 2, 2).Default(2));
 
