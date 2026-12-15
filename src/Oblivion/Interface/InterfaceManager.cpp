@@ -1383,6 +1383,12 @@ void InterfaceManager::UpdateScreenShape(SInt32 isizex, SInt32 isizey)
         if (isizey <= 0)
             iSafeZoneY.uValue.i = isizex;
     }
+#ifdef VIBLIVION
+    // A size change reaches menus that are already laid out (a window resize, the Video menu): their values follow it
+    // in dependency order (Tile::bOrderedReactions).
+    bool bWasOrdered = Tile::bOrderedReactions;
+    Tile::bOrderedReactions = true;
+#endif
     pMenusRoot->Set(Tile::eCropx, GetScreenSafeX());
     pMenusRoot->Set(Tile::eCropy, GetScreenSafeY());
 #ifdef VIBLIVION
@@ -1390,6 +1396,7 @@ void InterfaceManager::UpdateScreenShape(SInt32 isizex, SInt32 isizey)
     pMenusRoot->Set(Tile::eWidth, GetScreenWidth());
     pMenusRoot->Set(Tile::eHeight, GetScreenHeight());
     ApplyUIScale();
+    Tile::bOrderedReactions = bWasOrdered;
 #else
     float fWidth = (float)Renderer::GetScreenWidth();
     float fHeight = (float)Renderer::GetScreenHeight();

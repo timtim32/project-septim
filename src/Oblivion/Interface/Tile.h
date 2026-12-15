@@ -30,6 +30,11 @@ public:
     static bool bLoadHiddensAnyway;
     // GLOBAL PC1.2.1 0x00B3B0A1 XB1.2.1 0x82AF155C PC1.2 0x00B3B0A1 PC1.1 0x00AFB660 PC1.0 0x00AE2110 XB1.0 ?. Name src: OR PDB
     static bool bIsMenuLoading;
+#ifdef VIBLIVION
+    // Set while the menu canvas changes size (InterfaceManager::UpdateScreenShape): a changed value then updates the
+    // values that react to it in dependency order, so none clamps against a sibling that still holds the old size.
+    static bool bOrderedReactions;
+#endif
     // Enum src: OR PDB.
     // Type location src: OR PDB.
     enum enumbfUpdate
@@ -572,6 +577,12 @@ public:
         // Name src: OR PDB.
         // FUNCTION PC1.2.1 0x0058BDD0 XB1.2.1 0x822EED50 PC1.2 0x0058BD30 PC1.1 0x0057EEA0 PC1.0 0x0057F050 XB1.0 ?.
         void OnChange();
+#ifdef VIBLIVION
+        // Whether an action of this value reads apSource.
+        bool Reads(Value* apSource);
+        // OnChange's second half while bOrderedReactions is set: each value that reacts once, readers last.
+        void DoReactionsInOrder();
+#endif
     };
     // Type location src: OR PDB.
     // CLASS FadeControl. Name src: OR PDB
