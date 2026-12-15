@@ -244,8 +244,11 @@ revert; no data changes.
     sun-facing faces nearest, so their maps are the same.
   - Cost (bVkProfile, `ab` both ways, every cascade redrawn while held): GPU total −0.07 and +0.33 ms, the
     shadow bucket +0.03/+0.07: within the noise [measured].
-  - A cascade colour-write cut (the receivers read only the depth) was tried and dropped: on frames that redrew the
-    third cascade the whole frame darkened (street 0.32 → 0.19, every light term unchanged); not understood.
+  - A cascade colour-write cut (the receivers read only the depth; about 1.1 ms less GPU time with every cascade
+    redrawn) was tried and dropped: on frames that redrew the third cascade the whole frame darkened (street
+    0.32 → 0.19, every light term unchanged). It used the same kind of game-thread global, so it was most likely the
+    same race: the worker still had it set for the first draws of the main pass, which then wrote no colour. Through
+    the command stream it could come back.
   - `sweep-settings`: 90 rows, 268 steps, 0 failures [measured].
 - **Task 2.2** (vibctl, same run family): at the noon mark in front of the Merchants Inn `coverage` gives replacement
   98.54%, original lit 0% (the rest is the sky); the street's sunVis over the lower third: mean 0.63, p5 0, p50 1, the
