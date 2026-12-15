@@ -76,4 +76,4 @@ None. `iSunShadowDebug` stays. Its cascade view also becomes available as a buff
   (debug only).
 - `src/RHI/DebugOverlay.*`: the buffer-view dropdown and the crosshair readout.
 - `vibctl`: the probe, pick, draws, coverage and view commands, and `expect` on their values in check files.
-- Depends on add-live-control-channel. It is most useful after make-render-settings-live.
+- Depends on add-live-control-channel. It is most useful after check-render-settings-live.

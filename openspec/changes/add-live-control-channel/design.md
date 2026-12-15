@@ -39,7 +39,7 @@ See proposal.md for the motivation and specs/ for the behaviour. What exists and
 - An MCP server. `vibctl` is the interface; an MCP wrapper can call it later.
 - Probes, buffer views, the pixel inspector, freezing and A/B. Those are later changes that add commands to this
   channel.
-- Making every render setting apply live. That is make-render-settings-live; here `set` only reports which ones need
+- Making every render setting apply live. check-render-settings-live found them already live and guards that; here `set` only reports which ones need
   a restart.
 - Several games run by `vibctl` at once, and remote machines.
 - Hot reload of C++ code or of the generated shaders (DXSO translation, fixed function).
@@ -77,7 +77,7 @@ so it lands in the run's ini on exit.
 
 A setting counts as *live* when its value's address is bound to an overlay row: the overlay keeps a lookup from bound
 pointers to rows. Everything else is reported as `needs restart`. A short list in DevTools marks settings that go
-through the Video menu's Apply as `needs apply`. make-render-settings-live later makes the overlay rows truly live.
+through the Video menu's Apply as `needs apply`. check-render-settings-live later found every overlay row already live and adds a sweep.
 
 - *Alternative*: a hand-kept list of live settings. Rejected; it drifts from the overlay.
 

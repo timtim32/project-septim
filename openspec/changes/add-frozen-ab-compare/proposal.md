@@ -5,7 +5,7 @@
 Two frames of the running game are never the same. The sun moves with the game hour, weather transitions run, NPCs
 and animations move, and water, clouds, grass and leaves animate with shader time. A comparison of a setting off and on
 therefore measures that motion as well as the setting, and the agent has to guess which differences matter. Bench
-shots from different runs are worse still: they differ in camera too. With settings live (make-render-settings-live),
+shots from different runs are worse still: they differ in camera too. With settings live (all F10 rows are; check-render-settings-live guards it),
 the remaining step is a frozen frame and one command that compares the setting off and on as numbers.
 
 ## What Changes
@@ -55,4 +55,4 @@ None.
 - `src/RHI/Vulkan`: rendering the same frozen frame twice with a setting change between, and settle frames for
   temporal effects and rarely redrawn cascades.
 - `vibctl`: freeze, ab and seq. The composite and diff reuse `toolchain/tools/bench/imagediff.py`.
-- Depends on add-live-control-channel, make-render-settings-live and add-render-probes.
+- Depends on add-live-control-channel, check-render-settings-live and add-render-probes.

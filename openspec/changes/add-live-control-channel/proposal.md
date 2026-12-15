@@ -23,7 +23,7 @@ builds on: add-render-probes, add-caster-inspector, add-frozen-ab-compare and ad
   - `state`: cell or worldspace, player position, camera position/heading/pitch/FOV, game hour, weather, interior
     flag, fps and frame time.
   - `get` / `set Section:Key [value]`: any F10 overlay row by name. Rows that do not apply at run time yet report that
-    they need a restart (make-render-settings-live removes those).
+    they need a restart (check-render-settings-live found that no F10 row does).
   - `console "<command>"`: runs a console command and returns its output.
   - `cam x y z heading pitch` and `mark NAME`: the free camera at a spot or a saved mark. These reuse the harness
     `FlyCam` line and `Viblivion-marks.txt`.
