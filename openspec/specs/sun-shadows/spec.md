@@ -5,6 +5,7 @@
 Adds shadows cast by the sun from the world's geometry in exterior cells, while keeping the game's colours.
 
 ## Requirements
+
 ### Requirement: World geometry casts sun shadows
 In exteriors during the day with sun shadows on, terrain, buildings, statics, trees and actors SHALL cast shadows from the sun onto the surfaces lit by the replacement shaders, in the direction away from the sun.
 
@@ -43,3 +44,14 @@ Quality (0 = off), shadow distance, softness and a cascade debug view SHALL be l
 #### Scenario: Off
 - **WHEN** quality is 0
 - **THEN** the image matches a build without this change, including actor and canopy shadows
+
+### Requirement: Preset cost
+At City Isle 13:00 in clear weather on the user's window, with the sky ambient at strength 0, sun shadows on High SHALL add at most 1.5 ms of GPU time per frame over quality 0, and Ultra at most 2.5 ms, without a visible change to the shadows compared with the build before this requirement.
+
+#### Scenario: High on the pier
+- **WHEN** the harness switches quality between 0 and High at City Isle 13:00 within one run
+- **THEN** the GPU time per frame differs by at most 1.5 ms between the two windows
+
+#### Scenario: Same shadows
+- **WHEN** a shot on High is compared with the same shot from the build before this requirement
+- **THEN** shadow edges at the rock bases and the pier posts are in the same places and equally soft
