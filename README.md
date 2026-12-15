@@ -452,6 +452,17 @@ check can time a move into it; toolchain/tools/checks/loading-race.chk does, and
 the game timer, so `freeze world` sent while a loading menu or its fade is up waits for them (at most 30 s) and
 then holds.
 
+### Menus after a window resize
+
+A window resize or a Video menu change gives the open menus a new canvas size, which their XML values follow live.
+Values that react to a changed one used to update in XML order, so one that also reads a sibling saw that sibling's
+old value. DarNified UI's HUD offsets clamp a value that keeps its last result between two such bounds, and a window
+made taller left its status bars on the compass for good. During a canvas change (InterfaceManager::UpdateScreenShape)
+a reader now waits for the others it reads (Tile::bOrderedReactions); other changes keep the game's order.
+OBSE's `PrintTileInfo "path/to/tile" <menu type>` prints a tile's values to obse.log, before and after
+`vibctl set "Display:iSize H" N` and `vibctl console "WindowMode 0"` (which applies the size). The menu XML loop
+detector, which drops every reference to a value it finds in a loop, says so in RHI.log ("Tile loop: ...").
+
 `#` starts a comment. Each command prints ok, each expectation PASS or FAIL with the value it found (`<missing>` for
 a path the reply does not have). A failed expectation does not stop the check; a failed command does. The exit code
 is 1 when anything failed. Without a start line the check talks to the game vibctl would pick (--attach user: yours).

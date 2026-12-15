@@ -27,6 +27,10 @@
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
 #include "RHI/D3DXMath.h"
+#include "RHI/RHI.h"
+#include <string>
+#include <vector>
+#include <algorithm>
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -769,6 +773,17 @@ bool Tile::IncLoop(Value* apValue)
             kText.SPrintF("\n***** [ All references targeting %s have been nullified. ]\n", apValue->pParent->xName.String());
             SendProgramFlowMessage(kText.m_data);
             SendProgramFlowMessage("*****\n\n");
+#ifdef VIBLIVION
+            // Program flow messages go nowhere: say in RHI.log which value lost its references.
+            {
+                std::string kChain;
+                for (SInt32 j = 0; j < 100 && pLoopDetector[j]; j++)
+                    kChain = kChain + " " + pLoopDetector[j]->pParent->xName.String() + "."
+                        + TraitToText(pLoopDetector[j]->GetIndex());
+                rhi::Log("Tile loop: %s.%s nullified; chain%s", apValue->pParent->xName.String(),
+                    TraitToText(apValue->GetIndex()), kChain.c_str());
+            }
+#endif
             for (Action* pAction = (Action*)apValue->pActions; pAction; pAction = pAction->pNextAction)
                 pAction->eAction = Tile::eNullAction;
             return true;
@@ -1336,6 +1351,13 @@ void Tile::Value::OnChange()
         else
             pOp->uValue.fValue = fValue;
     }
+#ifdef VIBLIVION
+    if (Tile::bOrderedReactions)
+    {
+        DoReactionsInOrder();
+        return;
+    }
+#endif
     Value* plast_value = 0;
     for (pOp = pReactions->pNextReaction; pOp; pOp = pOp->pNextReaction)
     {
@@ -1352,6 +1374,81 @@ void Tile::Value::OnChange()
         plast_value = pTarget;
     }
 }
+
+#ifdef VIBLIVION
+bool Tile::bOrderedReactions;
+
+// The source of an action is the owner of the reaction list it is linked into (as DoAll finds it); an action that
+// reads no other value leads back to its own value.
+bool Tile::Value::Reads(Value* apSource)
+{
+    for (Action* pAct = pActions->pNextAction; pAct; pAct = pAct->pNextAction)
+    {
+        Action* pRoot = pAct;
+        while (pRoot->pPrevReaction)
+            pRoot = pRoot->pPrevReaction;
+        while (pRoot->pPrevAction)
+            pRoot = pRoot->pPrevAction;
+        if (pRoot->uValue.pValue == apSource)
+            return true;
+    }
+    return false;
+}
+
+// The plain order re-evaluates the readers of this value in the order their XML gave them, so one that also reads a
+// sibling reader sees that sibling's old value. DarNified UI's offset controls compute a lower bound from the screen
+// width and from an upper bound that also follows it; the bound evaluated first then clamps a value that keeps its
+// last result ("copy old value") to the width the screen had before. Here a reader waits for the others it reads.
+void Tile::Value::DoReactionsInOrder()
+{
+    std::vector<Value*> kTargets;
+    for (Action* pOp = pReactions->pNextReaction; pOp; pOp = pOp->pNextReaction)
+    {
+        if (!pOp->eAction)
+            continue;
+        Action* pRoot = pOp;
+        while (pRoot->pPrevAction)
+            pRoot = pRoot->pPrevAction;
+        Value* pTarget = pRoot->uValue.pValue;
+        if (pTarget && std::find(kTargets.begin(), kTargets.end(), pTarget) == kTargets.end())
+            kTargets.push_back(pTarget);
+    }
+    size_t uiCount = kTargets.size();
+    if (uiCount < 2)
+    {
+        if (uiCount)
+            kTargets[0]->DoAll(false);
+        return;
+    }
+    // kReads[i]: the indices of the other targets target i reads.
+    std::vector<std::vector<size_t>> kReads(uiCount);
+    for (size_t i = 0; i < uiCount; i++)
+        for (size_t j = 0; j < uiCount; j++)
+            if (i != j && kTargets[i]->Reads(kTargets[j]))
+                kReads[i].push_back(j);
+    std::vector<bool> kDone(uiCount, false);
+    for (size_t uiLeft = uiCount; uiLeft; uiLeft--)
+    {
+        size_t uiPick = uiCount, uiFirst = uiCount;
+        for (size_t i = 0; i < uiCount && uiPick == uiCount; i++)
+        {
+            if (kDone[i])
+                continue;
+            if (uiFirst == uiCount)
+                uiFirst = i;
+            bool bWaits = false;
+            for (size_t j : kReads[i])
+                bWaits = bWaits || !kDone[j];
+            if (!bWaits)
+                uiPick = i;
+        }
+        if (uiPick == uiCount)
+            uiPick = uiFirst;   // targets that read each other: XML order, as before
+        kDone[uiPick] = true;
+        kTargets[uiPick]->DoAll(false);
+    }
+}
+#endif
 
 // Trait names: the runtime-added list and the lookup lists by first letter.
 // INIT PC1.2.1 0x009FBCA0 XB1.2.1 ? PC1.2 0x009FB9C0 PC1.1 0x009C9AD0 PC1.0 0x009B9FE0 XB1.0 ?.
