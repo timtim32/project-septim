@@ -70,6 +70,8 @@ Instance* CreateInstance(Backend eBackend)
 Device* g_pActiveDevice;
 
 volatile bool g_bProbeMode;
+bool g_bTwoSidedCasters;
+bool g_bCasterNoColour;
 static ProbeDescribeFn s_pfnProbeDescribe;
 void SetProbeDescriber(ProbeDescribeFn pfn) { s_pfnProbeDescribe = pfn; }
 ProbeDescribeFn GetProbeDescriber() { return s_pfnProbeDescribe; }

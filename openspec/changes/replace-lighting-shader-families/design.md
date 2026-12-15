@@ -229,3 +229,26 @@ revert; no data changes.
     0.000000 with the features off, and with the sun shadows on every leaf draw looks the cascades up (max diff 0.48
     where the shadows fall) [measured]; the receiver audit has no STLEAF gap any more. The vertex outputs' identity
     with the original is by construction (the comparison compares pixel shaders on the same vertex outputs).
+- **Market District outer wall** (reported by the user): the wall is a single-sided mesh whose faces look into the
+  city. From the sun outside the city only its back shows, and the cascade pass culled back faces, so the sun shone
+  through it; only the crenellations (closed meshes) cast. The casters now draw both faces in the sun cascades and
+  the point-light faces (`bShadowTwoSided`, `rhi::g_bTwoSidedCasters` forces cull none in VkDraw), and the cascades
+  write no colour unless the debug view shows map 0 (`rhi::g_bCasterNoColour`: only their depth buffers are read).
+  Measured with vibctl in run `wallfinal` (quicksave, the user's mark ICMarketDistrict-145432, 15:00, world held):
+  - `ab Display:bShadowTwoSided 0 1` at the mark: sunVis changes on 77% of the receivers, the street goes into the
+    wall's shadow (composite checked) [measured].
+  - The same `ab` at the noon mark ICMarketDistrict-130024 (sunVis 0..1 over the street) and in Vilverin at night
+    (point visibility on 86% of the screen): 0 pixels change in world, sunVis and point [measured]: closed meshes
+    keep their sun-facing faces nearest, so their maps are the same.
+  - Cost (bVkProfile, median of 2 × 120 frames, all cascades redrawn every frame while held): two-sided with colour
+    +1.0 ms; no colour −1.15 ms with sunVis, depth, AO and contact unchanged; final two-sided +0.13 ms; GPU total
+    7.45 ms before both, 6.95 ms after [measured].
+  - `sweep-settings`: 90 rows, 268 steps, 0 failures (Save 9 no longer exists, so in the same run, not with
+    settings-live.chk) [measured].
+- **Task 2.2** (vibctl, same run family): at the noon mark in front of the Merchants Inn `coverage` gives replacement
+  98.54%, original lit 0% (the rest is the sky); the street's sunVis over the lower third: mean 0.63, p5 0, p50 1, the
+  buildings' shadows on the cobblestones (shot checked) [measured].
+- **Comparison with the features off** (sun 0, point 0, sky ambient 0) on the current main, at Mandil in the Market
+  District: GRASS2002, PAR2002/2010, SKIN2001, SLS2000/01/03/18/39/48/49/66/67/68, SM3LL010/011/013 all 0.000000
+  [measured]. A second pass at Elisa (with SM3LL003, whose patch #24 changed) is void: the sun shadows were switched
+  to Ultra by hand during it.

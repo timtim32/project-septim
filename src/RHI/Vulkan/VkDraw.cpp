@@ -1089,6 +1089,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         m_bKeyStateDirty = false;
     }
     k = m_kKeyState;
+    if (g_bCasterNoColour)
+        memset(k.writeMask, 0, sizeof(k.writeMask));
     k.vs = db.vs->module;
     k.ps = db.ps->module;
     if (RecvTagInPass())
@@ -1238,6 +1240,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     }
     DWORD dwCull = m_adwRS[D3DRS_CULLMODE];
     ds.cull = dwCull == D3DCULL_CW ? VK_CULL_MODE_FRONT_BIT : dwCull == D3DCULL_CCW ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+    if (g_bTwoSidedCasters)
+        ds.cull = VK_CULL_MODE_NONE;
     bool bDepth = m_adwRS[D3DRS_ZENABLE] != D3DZB_FALSE && k.dsFormat != VK_FORMAT_UNDEFINED;
     ds.depthTest = bDepth;
     ds.depthWrite = bDepth && m_adwRS[D3DRS_ZWRITEENABLE];

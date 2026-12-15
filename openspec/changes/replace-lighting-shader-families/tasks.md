@@ -9,7 +9,7 @@
 ## 2. ADTS family
 
 - [x] 2.1 ADTS source with the original macros (folds `kSlsExteriorPS` and `kSlsPointSpecPS`): one light, `LIGHTS=2`, `SPECULAR`, `SI`, `HAIR`, `PROJ_SHADOW`, `MODELSPACENORM`, `STBB`; verify comparison mode max diff 0 for every SLS20xx ADTS permutation that draws, with the features off
-- [ ] 2.2 Sun and point hooks per term (D3) for the ADTS permutations; verify the cobblestone street in front of the Merchant's Inn at noon takes the buildings' shadows (shot), and the receiver audit lists no ADTS permutation without the lookup
+- [x] 2.2 Sun and point hooks per term (D3) for the ADTS permutations; verify the cobblestone street in front of the Merchant's Inn at noon takes the buildings' shadows (shot), and the receiver audit lists no ADTS permutation without the lookup
 
 ## 3. Specular and EnvMap
 
