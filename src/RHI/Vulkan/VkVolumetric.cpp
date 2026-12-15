@@ -413,7 +413,14 @@ void VulkanDevice::W_ApplyVolumetric(const VolumetricParams& k)
         return r;
     };
     bool bTemporal = k.iTemporal != 0;
-    uint32_t uiJ = (f.uiFrame & 15) + 1;
+    uint32_t uiJFrame = f.uiFrame;
+    if (m_bWorldFrozen)  // the world hold: one jitter, so the history converges to it and every frame is the same
+    {
+        if (!m_bFrozenVolSet)
+            m_uiFrozenVolFrame = f.uiFrame, m_bFrozenVolSet = true;
+        uiJFrame = m_uiFrozenVolFrame;
+    }
+    uint32_t uiJ = (uiJFrame & 15) + 1;
     b.afTemporal[0] = bTemporal ? Halton(uiJ, 2) - 0.5f : 0.0f;
     b.afTemporal[1] = bTemporal ? Halton(uiJ, 3) - 0.5f : 0.0f;
     b.afTemporal[2] = bTemporal ? Halton(uiJ, 5) - 0.5f : 0.0f;

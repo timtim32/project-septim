@@ -21,8 +21,8 @@ report into a reproducible case, and into a check that guards the fix.
 
   The game shows a short note that the bundle was saved and where.
 - **`repro.chk`** is written in the bundle: a check file that starts from the bundle's save, puts the camera at the
-  mark, applies the settings, freezes the frame and probes the crosshair. With `vibctl check` it reproduces the case in
-  one run. Once the expectations are filled in, it becomes the regression check for the fix.
+  mark, applies the settings, holds the world (`freeze world`) and probes the crosshair; a fix that a setting turns on
+  can be pinned with `ab` (add-frozen-ab-compare). With `vibctl check` it reproduces the case in one run. Once the expectations are filled in, it becomes the regression check for the fix.
 - **`vibctl reports`** lists the bundles. **`vibctl start --report NAME`** starts a run from one.
 
 Goal and check in game:

@@ -159,6 +159,11 @@ void VulkanDevice::SetProbeMode(bool bOn)
     Emit([this, bOn]() { W_SetProbeMode(bOn); });
 }
 
+void VulkanDevice::SetWorldFrozen(bool bOn)
+{
+    Emit([this, bOn]() { W_SetWorldFrozen(bOn); });
+}
+
 uint32_t VulkanDevice::ProbeWorldBegin()
 {
     if (!m_bProbeModeFront)
@@ -252,6 +257,12 @@ void VulkanDevice::W_SetProbeMode(bool bOn)
         EvictProbePipelines();
         m_bProbeRequest = false;
     }
+}
+
+void VulkanDevice::W_SetWorldFrozen(bool bOn)
+{
+    m_bWorldFrozen = bOn;
+    m_bFrozenGrainSet = m_bFrozenVolSet = false;
 }
 
 // The pipelines drawn with the four-channel tag: only probe mode makes them. The probe modules stay (by GLSL hash, for

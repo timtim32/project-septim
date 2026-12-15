@@ -18,8 +18,9 @@ were before the command, also when it fails.
 
 ### Requirement: Settled frames
 Each side SHALL be captured only after two consecutive captures of the region are identical in every requested
-buffer, at least 16 frames after the value was drawn and at most 300. The reply SHALL give the frames each side took
-and SHALL say when a side did not settle.
+buffer, at least 16 frames after the value was drawn and at most 300. A pixel that returns to a value it had before
+(it flickers on its own) SHALL be unstable: left out of the settle test and of the statistics, and counted per buffer.
+The reply SHALL give the frames each side took and SHALL say when a side did not settle.
 
 #### Scenario: Settle reported
 - **WHEN** `ab` changes a setting that rebuilds pipelines
@@ -27,8 +28,8 @@ and SHALL say when a side did not settle.
 
 ### Requirement: Statistics per buffer
 For each requested buffer the reply SHALL give the mean and largest absolute difference, the percentage of pixels
-whose difference is above `--eps` (default 0), the bounding box of those pixels (or none), and how many pixels have a
-value on one side only, with the reason. Colour buffers SHALL compare by their largest channel difference.
+whose difference is above `--eps` (default 0), the bounding box of those pixels (or none), how many pixels have a
+value on one side only, with the reason, and how many pixels are unstable. Colour buffers SHALL compare by their largest channel difference.
 
 #### Scenario: Same value twice
 - **WHEN** `vibctl ab Display:iContactShadowStrength 100 100 --buffers world,final,depth,sunVis,contact` is run on a

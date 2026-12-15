@@ -1,7 +1,9 @@
 # Image comparison for benchmark screenshots: per-channel means, luminance difference percentiles and clipping.
 #   python3 -I imagediff.py A.png B.png [--step 2] [--rows 0.85]
+#   python3 -I imagediff.py A.png B.png --composite OUT.png [--amplify 8]
 # Reads PNG (or anything sips understands) by converting to BMP with macOS sips; BMP files are read directly.
 # --rows keeps the top fraction of the image (0.85 leaves out the HUD); --step samples every n-th pixel.
+# --composite writes A, B and their per-channel difference (times --amplify, clamped) side by side (vibctl ab).
 import argparse, os, struct, subprocess, sys, tempfile
 
 
@@ -85,6 +87,39 @@ def stats(a_path, b_path, step=2, rows=1.0):
         }
 
 
+def composite(a_path, b_path, out_path, amplify=8):
+    """Writes A | B | |B - A| * amplify as one image (PNG through sips, or BMP); returns its size."""
+    with tempfile.TemporaryDirectory() as tmp:
+        da, oa, w, h, ba, sa, ta = load(a_path, tmp)
+        db, ob, wb, hb, bb, sb, tb = load(b_path, tmp)
+        if (w, h) != (wb, hb):
+            raise ValueError(f'size differs: {w}x{h} vs {wb}x{hb}')
+        lut = bytes(min(255, d * amplify) for d in range(256))
+        stride = (w * 3 * 3 + 3) & ~3
+        rows = []
+        for y in range(h):   # top down
+            ra = oa + (y if ta else h - 1 - y) * sa
+            rb = ob + (y if tb else h - 1 - y) * sb
+            pa, pb = da[ra:ra + w * ba], db[rb:rb + w * bb]
+            if ba == 4:
+                pa = b''.join(pa[i:i + 3] for i in range(0, len(pa), 4))
+            if bb == 4:
+                pb = b''.join(pb[i:i + 3] for i in range(0, len(pb), 4))
+            diff = bytes(abs(x - y) for x, y in zip(pa, pb)).translate(lut)
+            row = pa + pb + diff
+            rows.append(row + b'\0' * (stride - len(row)))
+        body = b''.join(rows)
+        header = struct.pack('<2sIHHI', b'BM', 54 + len(body), 0, 0, 54)
+        header += struct.pack('<IiiHHIIiiII', 40, w * 3, -h, 1, 24, 0, len(body), 2835, 2835, 0, 0)
+        bmp = out_path if out_path.lower().endswith('.bmp') else os.path.join(tmp, 'composite.bmp')
+        with open(bmp, 'wb') as f:
+            f.write(header + body)
+        if bmp != out_path:
+            subprocess.run(['sips', '-s', 'format', 'png', bmp, '--out', out_path], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return w * 3, h
+
+
 def describe(s):
     r, g, b = s['mean_a']
     r2, g2, b2 = s['mean_b']
@@ -100,7 +135,16 @@ def main():
     ap.add_argument('b')
     ap.add_argument('--step', type=int, default=2, help='sample every n-th pixel and row (default 2)')
     ap.add_argument('--rows', type=float, default=1.0, help='fraction of rows from the top to compare (0.85 skips the HUD)')
+    ap.add_argument('--composite', metavar='OUT', help='write A | B | difference side by side to OUT (.png or .bmp)')
+    ap.add_argument('--amplify', type=int, default=8, help='the difference\'s gain in the composite (default 8)')
     a = ap.parse_args()
+    if a.composite:
+        try:
+            w, h = composite(a.a, a.b, a.composite, a.amplify)
+        except (ValueError, OSError, subprocess.CalledProcessError) as e:
+            sys.exit(f'imagediff: {e}')
+        print(f'{a.composite} {w}x{h}')
+        return
     try:
         s = stats(a.a, a.b, a.step, a.rows)
     except (ValueError, OSError, subprocess.CalledProcessError) as e:

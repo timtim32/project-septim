@@ -38,6 +38,7 @@ enum Backend
 
 class Device;
 struct ProbeRequest;
+struct ProfileRow;
 struct ProbeCapture;
 struct ProbeDrawSource;
 struct AmbientOcclusionParams;
@@ -378,6 +379,19 @@ public:
     // TakeProbeCapture hands the oldest finished one of request uiId to the game thread. All no-ops on backends without
     // probes.
     virtual void SetProbeMode(bool bOn) { (void)bOn; }
+    // The development tools' world hold (vibctl freeze world, add-frozen-ab-compare): while frozen the renderer's own
+    // per-frame inputs (the film-grain seed, the volumetric fog's jitter index) keep the value of the first frame drawn
+    // frozen, so a held world draws the same frame every frame. A no-op on backends without them.
+    virtual void SetWorldFrozen(bool bOn) { (void)bOn; }
+    // The last frames' GPU times (at most 512, oldest first), kept while the run profiles (bVkProfile=1); false, with
+    // nothing copied, when it does not. pppNames gets the bucket names (piBuckets of them, in afGpu's order).
+    virtual bool GetProfileRows(std::vector<ProfileRow>& kOut, const char* const** pppNames, int* piBuckets)
+    {
+        (void)kOut;
+        (void)pppNames;
+        (void)piBuckets;
+        return false;
+    }
     virtual uint32_t ProbeWorldBegin() { return 0; }
     virtual void ProbeTap(int iTap) { (void)iTap; }
     virtual void SetDrawSource(const void* pGeometry) { (void)pGeometry; }
@@ -799,6 +813,13 @@ enum : uint32_t
     kProbeTermSun = 1u << 29,  // the draw has a sun term (its visibility is in the tag's g)
     kProbeTermPoint = 1u << 30,  // the draw has a shadowed point-light term
     kProbeTermSky = 1u << 31,  // the draw has a sky-ambient term
+};
+// One presented frame's GPU time per pass category, as VkProfile.csv writes it (bVkProfile=1 runs only).
+struct ProfileRow
+{
+    uint64_t uiFrame = 0;  // the backend's present count
+    float fGpuTotal = 0.0f;
+    float afGpu[16] = {};  // ms per bucket, named by GetProfileRows' names
 };
 struct ProbeRequest
 {

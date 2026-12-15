@@ -7,6 +7,7 @@
 // query turns probe mode on; it stays on until `probe off`.
 #include "DevTools/DevTools.h"
 #include "DevTools/Channel.h"
+#include "DevTools/World.h"
 
 #include "TESShared/ModelLoader.h"
 #include "TESShared/Settings/Setting.h"
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Main.cpp: the last frame's camera and fog, and the height fog it applied.
@@ -91,9 +93,10 @@ struct Pending
 {
     rhi::ProbeRequest kRequest = {};
     bool bTurnedOn = false;
-    std::vector<rhi::ProbeCapture> kFrames;
-    uint32_t uiWanted = 1;
+    std::vector<rhi::ProbeCapture> kFrames;  // with kEach: the first frame only (for the header)
+    uint32_t uiWanted = 1, uiGot = 0;
     int iRetries = 0;
+    std::function<void(const rhi::ProbeCapture&)> kEach;  // streamed: called per frame, which is then dropped
 };
 uint32_t s_uiNextId = 1;
 
@@ -104,11 +107,15 @@ void Send(Pending& p)
     p.kRequest.uiId = s_uiNextId++;
     p.kRequest.uiFrames = p.uiWanted;
     p.kFrames.clear();
+    p.uiGot = 0;
     rhi::g_pActiveDevice->RequestProbe(p.kRequest);
 }
 
 // Turns probe mode on where needed, asks for the rectangle and calls kDone with the frames once they are complete.
-CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames, DoneFn kDone)
+// kEach (optional) streams the frames: each is handed to it as it arrives and only the first is kept, so many frames of
+// a large rectangle need not be held at once.
+CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames, const DoneFn& kDone,
+                      std::function<void(const rhi::ProbeCapture&)> kEach = nullptr)
 {
     if (!rhi::g_pActiveDevice)
         return c.Fail("no renderer", "state");
@@ -123,6 +130,7 @@ CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames,
     p->kRequest.x0 = r.x0, p->kRequest.y0 = r.y0, p->kRequest.x1 = r.x1, p->kRequest.y1 = r.y1;
     p->kRequest.bDraws = bDraws;
     p->uiWanted = std::max(1u, uiFrames);
+    p->kEach = std::move(kEach);
     Send(*p);
     c.kPoll = [p, kDone](Command& c) {
         rhi::ProbeCapture k;
@@ -139,8 +147,11 @@ CommandStatus Capture(Command& c, const Rect& r, bool bDraws, uint32_t uiFrames,
                 Send(*p);
                 return CMD_PENDING;
             }
-            p->kFrames.push_back(std::move(k));
-            if (p->kFrames.size() >= p->uiWanted)
+            if (p->kEach)
+                p->kEach(k);
+            if (!p->kEach || p->kFrames.empty())
+                p->kFrames.push_back(std::move(k));
+            if (++p->uiGot >= p->uiWanted)
                 return kDone(c, *p);
         }
         if (Now() - c.fStarted > kTimeout + p->uiWanted / 10.0)
@@ -686,67 +697,110 @@ CommandStatus TemporalIn(Command& c, int w, int h)
     Rect r;
     if (!RegionArg(c, w, h, r))
         return CMD_FAILED;
-    if ((int64_t)(r.x1 - r.x0) * (r.y1 - r.y0) > 512 * 512)
-        return c.Fail("temporal regions are at most 512x512 pixels", "args");
-    return Capture(c, r, false, (uint32_t)iFrames, [r, kBuf](Command& c, Pending& p) {
-        FrameData d = GetFrameData();
-        size_t n = (size_t)(r.x1 - r.x0) * (r.y1 - r.y0);
-        std::vector<double> kSum(n), kSum2(n), kFirst(n), kVar;
-        std::vector<int> kCount(n);
-        std::vector<char> kChanged(n);
-        for (const rhi::ProbeCapture& k : p.kFrames)
-            for (int y = r.y0; y < r.y1; y++)
-                for (int x = r.x0; x < r.x1; x++)
+    // The frames are streamed into per-pixel sums, so any region up to the full screen works.
+    struct Acc
+    {
+        std::vector<double> kSum, kSum2, kFirst;
+        std::vector<int> kCount;
+        std::vector<char> kChanged;
+        std::vector<double> kSeries;  // a one-pixel region: its value per frame (NAN: none)
+        FrameData d;
+    };
+    size_t n = (size_t)(r.x1 - r.x0) * (r.y1 - r.y0);
+    std::shared_ptr<Acc> a(new Acc);
+    a->kSum.resize(n), a->kSum2.resize(n), a->kFirst.resize(n), a->kCount.resize(n), a->kChanged.resize(n);
+    auto kEach = [a, r, kBuf, n](const rhi::ProbeCapture& k) {
+        a->d = GetFrameData();
+        for (int y = r.y0; y < r.y1; y++)
+            for (int x = r.x0; x < r.x1; x++)
+            {
+                size_t i = (size_t)(y - r.y0) * (r.x1 - r.x0) + (x - r.x0);
+                Pixel px;
+                double f;
+                const char* pWhy;
+                bool bValue = PixelAt(k, a->d, x, y, px) && Scalar(px, kBuf, f, pWhy);
+                if (n == 1)
+                    a->kSeries.push_back(bValue ? f : NAN);
+                if (!bValue)
+                    continue;
+                if (!a->kCount[i])
+                    a->kFirst[i] = f;
+                else if (fabs(f - a->kFirst[i]) > 1e-6)
+                    a->kChanged[i] = 1;
+                a->kCount[i]++;
+                a->kSum[i] += f;
+                a->kSum2[i] += f * f;
+            }
+    };
+    return Capture(
+        c, r, false, (uint32_t)iFrames,
+        [r, kBuf, a, n](Command& c, Pending& p) {
+            std::vector<double> kVar;
+            size_t uiChanged = 0, uiWith = 0;
+            Rect kBox = {r.x1, r.y1, r.x0, r.y0};
+            std::vector<size_t> kChangedAt;  // for a few sample pixels
+            for (size_t i = 0; i < n; i++)
+            {
+                if (a->kCount[i] < 2)
+                    continue;
+                uiWith++;
+                double m = a->kSum[i] / a->kCount[i];
+                kVar.push_back(std::max(0.0, a->kSum2[i] / a->kCount[i] - m * m));
+                if (!a->kChanged[i])
+                    continue;
+                uiChanged++;
+                int x = r.x0 + (int)(i % (r.x1 - r.x0)), y = r.y0 + (int)(i / (r.x1 - r.x0));
+                kBox = {std::min(kBox.x0, x), std::min(kBox.y0, y), std::max(kBox.x1, x + 1), std::max(kBox.y1, y + 1)};
+                kChangedAt.push_back(i);
+            }
+            JsonWriter& o = c.kResult;
+            o.BeginObject();
+            Header(o, p);
+            o.Member("buffer", kBuf).Member("frames", (int)p.uiGot);
+            o.Key("region").BeginArray().Number(r.x0).Number(r.y0).Number(r.x1).Number(r.y1).EndArray();
+            o.Member("pixels", (int)n).Member("with_value", (int)uiWith);
+            if (n == 1)
+            {
+                o.Key("series").BeginArray();
+                for (double v : a->kSeries)
+                    if (std::isnan(v))
+                        o.Null();
+                    else
+                        o.Number(Round(v, 1e6));
+                o.EndArray();
+            }
+            double fMean = 0.0;
+            if (!kVar.empty())
+            {
+                std::sort(kVar.begin(), kVar.end());
+                for (double v : kVar)
+                    fMean += v;
+                fMean /= kVar.size();
+                o.Key("variance").BeginObject().Member("mean", fMean);
+                o.Member("p95", kVar[std::min(kVar.size() - 1, (size_t)lround(0.95 * (kVar.size() - 1)))]);
+                o.Member("max", kVar.back()).EndObject();
+                o.Member("changed_pct", Round(100.0 * uiChanged / uiWith, 100.0));
+                o.Member("changed", (int)uiChanged);
+                if (uiChanged)
                 {
-                    size_t i = (size_t)(y - r.y0) * (r.x1 - r.x0) + (x - r.x0);
-                    Pixel px;
-                    double f;
-                    const char* pWhy;
-                    if (!PixelAt(k, d, x, y, px) || !Scalar(px, kBuf, f, pWhy))
-                        continue;
-                    if (!kCount[i])
-                        kFirst[i] = f;
-                    else if (fabs(f - kFirst[i]) > 1e-6)
-                        kChanged[i] = 1;
-                    kCount[i]++;
-                    kSum[i] += f;
-                    kSum2[i] += f * f;
+                    o.Key("changed_bbox").BeginArray().Number(kBox.x0).Number(kBox.y0).Number(kBox.x1).Number(kBox.y1);
+                    o.EndArray().Key("changed_samples").BeginArray();
+                    for (size_t s = 0; s < 8 && s < kChangedAt.size(); s++)
+                    {
+                        size_t i = kChangedAt[s * kChangedAt.size() / std::min<size_t>(8, kChangedAt.size())];
+                        o.BeginArray().Number(r.x0 + (int)(i % (r.x1 - r.x0))).Number(r.y0 + (int)(i / (r.x1 - r.x0)));
+                        o.EndArray();
+                    }
+                    o.EndArray();
                 }
-        size_t uiChanged = 0, uiWith = 0;
-        for (size_t i = 0; i < n; i++)
-        {
-            if (kCount[i] < 2)
-                continue;
-            uiWith++;
-            double m = kSum[i] / kCount[i];
-            kVar.push_back(std::max(0.0, kSum2[i] / kCount[i] - m * m));
-            uiChanged += kChanged[i];
-        }
-        JsonWriter& o = c.kResult;
-        o.BeginObject();
-        Header(o, p);
-        o.Member("buffer", kBuf).Member("frames", (int)p.kFrames.size());
-        o.Key("region").BeginArray().Number(r.x0).Number(r.y0).Number(r.x1).Number(r.y1).EndArray();
-        o.Member("pixels", (int)n).Member("with_value", (int)uiWith);
-        double fMean = 0.0;
-        if (!kVar.empty())
-        {
-            std::sort(kVar.begin(), kVar.end());
-            for (double v : kVar)
-                fMean += v;
-            fMean /= kVar.size();
-            o.Key("variance").BeginObject().Member("mean", fMean);
-            o.Member("p95", kVar[std::min(kVar.size() - 1, (size_t)(0.95 * (kVar.size() - 1) + 0.5))]);
-            o.Member("max", kVar.back()).EndObject();
-            o.Member("changed_pct", Round(100.0 * uiChanged / uiWith, 100.0));
-        }
-        o.EndObject();
-        char ac[160];
-        snprintf(ac, sizeof(ac), "temporal %s over %zu frames: mean variance %.2g", kBuf.c_str(), p.kFrames.size(),
-                 fMean);
-        c.kStatus = ac;
-        return CMD_DONE;
-    });
+            }
+            o.EndObject();
+            char ac[160];
+            snprintf(ac, sizeof(ac), "temporal %s over %u frames: mean variance %.2g", kBuf.c_str(), p.uiGot, fMean);
+            c.kStatus = ac;
+            return CMD_DONE;
+        },
+        kEach);
 }
 
 CommandStatus CmdTemporal(Command& c) { return WithScreen(c, TemporalIn); }
@@ -1028,6 +1082,493 @@ CommandStatus CmdView(Command& c)
     return CMD_PENDING;
 }
 
+// ---- ab -------------------------------------------------------------------------------------------------------------
+// `ab Section:Key A B` (add-frozen-ab-compare, design D4-D9): the held frame with the setting at A and at B, each once
+// it has settled, compared buffer by buffer over a region. Some pixels change on their own in a held frame (contact
+// shadows flip a few hundred pixels at random); a pixel that goes back to a value it had before is "unstable" and is
+// left out of the settle test and the statistics, and counted on its own.
+struct AbBuffer
+{
+    std::string kName;
+    int iComp = 1;  // 4 for the colour buffers
+    bool bExact = false;  // draw and cascade: changed or not
+    std::vector<uint32_t> kHash, kPrevHash, kOldHash;  // this capture, the last, and the one before the last change
+    std::vector<uint8_t> kOld;  // kOldHash is set
+    std::vector<uint8_t> kUnstable;
+    std::vector<float> kVal;  // this capture's values (n * iComp)
+    std::vector<uint8_t> kHave, kWhy;  // has a value; else the index of its reason
+    std::vector<float> kValA;  // side A's final values
+    std::vector<uint8_t> kHaveA, kWhyA;
+};
+
+struct AbState
+{
+    Setting* pSetting = nullptr;
+    std::string kName, kOld, akValue[2];
+    bool bWasHeld = false, bWasProbe = false, bChanged = false;
+    Rect r;
+    size_t n = 0;
+    float fEps = 0.0f;
+    std::vector<AbBuffer> kBuffers;
+    std::vector<std::string> kReasons;
+    enum Phase
+    {
+        P_SET,
+        P_WAIT,
+        P_SETTLE,
+        P_SHOT,
+        P_TIME_SET,
+        P_TIME_WAIT,
+        P_TIME_ROWS,
+        P_RESTORE,
+        P_RESTORE_WAIT
+    } ePhase = P_SET;
+    int iSide = 0;
+    uint64_t uiSetFrame = 0, uiDrawnFrame = 0;
+    double fSetTime = 0.0;
+    bool abStillBuilding[2] = {}, abSettled[2] = {};
+    int aiSettleFrames[2] = {}, aiCaptures[2] = {};
+    uint64_t auiFrame[2] = {};
+    bool bRequest = false, bHavePrev = false;
+    uint32_t uiRequest = 0;
+    int iRetries = 0;
+    std::string akShot[2];
+    uint32_t uiShotsBefore = 0;
+    // GPU windows (D6): A B A B, each 60 rows after the switch has settled.
+    bool bProfiled = false;
+    int iWindow = 0;
+    uint64_t uiRowMark = 0;
+    std::vector<rhi::ProfileRow> akRows[2];
+    const char* const* ppBucketNames = nullptr;
+    int iBuckets = 0;
+};
+
+uint32_t Fnv(const void* p, size_t n, uint32_t h = 2166136261u)
+{
+    const uint8_t* b = (const uint8_t*)p;
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+uint8_t ReasonIndex(AbState& s, const char* pWhy)
+{
+    std::string k = pWhy ? pWhy : "";
+    for (size_t i = 0; i < s.kReasons.size(); i++)
+        if (s.kReasons[i] == k)
+            return (uint8_t)i;
+    s.kReasons.push_back(k);
+    return (uint8_t)(s.kReasons.size() - 1);
+}
+
+// Reads a capture into every buffer's values and hashes; returns the pixels that differ from the last capture, not
+// counting unstable ones, and marks the pixels that went back to an earlier value as unstable.
+size_t AbTake(AbState& s, const rhi::ProbeCapture& k)
+{
+    FrameData d = GetFrameData();
+    size_t uiDiff = 0;
+    for (AbBuffer& b : s.kBuffers)
+        b.kPrevHash.swap(b.kHash);
+    for (int y = s.r.y0; y < s.r.y1; y++)
+        for (int x = s.r.x0; x < s.r.x1; x++)
+        {
+            size_t i = (size_t)(y - s.r.y0) * (s.r.x1 - s.r.x0) + (x - s.r.x0);
+            Pixel px;
+            bool bAny = PixelAt(k, d, x, y, px);
+            for (AbBuffer& b : s.kBuffers)
+            {
+                float* v = &b.kVal[i * b.iComp];
+                bool bHave;
+                const char* pWhy = "outside the capture";
+                if (b.iComp == 4)
+                {
+                    bHave = bAny && (b.kName == "world" ? px.bWorld : px.bFinal);
+                    if (bHave)
+                        memcpy(v, b.kName == "world" ? px.afWorld : px.afFinal, 16);
+                    else
+                        pWhy = b.kName == "world" ? "no world tap" : "no final tap";
+                }
+                else
+                {
+                    double f = 0.0;
+                    bHave = bAny && Scalar(px, b.kName, f, pWhy);
+                    v[0] = (float)f;
+                }
+                if (!bHave)
+                    memset(v, 0, sizeof(float) * b.iComp);
+                b.kHave[i] = bHave;
+                b.kWhy[i] = bHave ? 0 : ReasonIndex(s, pWhy);
+                uint32_t h = Fnv(v, sizeof(float) * b.iComp, bHave ? 2166136261u : 0x9E3779B9u);
+                b.kHash[i] = h;
+                if (!s.bHavePrev || h == b.kPrevHash[i])
+                    continue;
+                if (b.kOld[i] && h == b.kOldHash[i])
+                    b.kUnstable[i] = 1;  // back to a value it had before: it flickers
+                b.kOldHash[i] = b.kPrevHash[i];
+                b.kOld[i] = 1;
+                if (!b.kUnstable[i])
+                    uiDiff++;
+            }
+        }
+    s.bHavePrev = true;
+    return uiDiff;
+}
+
+void AbRestore(AbState& s)
+{
+    if (s.bChanged)
+    {
+        std::string kError;
+        SetSetting(s.pSetting, s.kOld, true, kError);
+        s.bChanged = false;
+    }
+    if (!s.bWasHeld)
+        SetWorldHold(false, "ab finished");
+    SetProbeMode(s.bWasProbe);
+}
+
+double Median(std::vector<float> v)
+{
+    if (v.empty())
+        return 0.0;
+    std::sort(v.begin(), v.end());
+    size_t m = v.size() / 2;
+    return v.size() % 2 ? v[m] : 0.5 * (v[m - 1] + v[m]);
+}
+
+void AbWriteResult(Command& c, AbState& s)
+{
+    JsonWriter& o = c.kResult;
+    o.BeginObject().Member("setting", s.kName).Member("a", s.akValue[0]).Member("b", s.akValue[1]);
+    o.Key("region").BeginArray().Number(s.r.x0).Number(s.r.y0).Number(s.r.x1).Number(s.r.y1).EndArray();
+    o.Member("frame_a", (unsigned long long)s.auiFrame[0]).Member("frame_b", (unsigned long long)s.auiFrame[1]);
+    o.Key("settle").BeginObject();
+    for (int i = 0; i < 2; i++)
+    {
+        o.Key(i ? "b" : "a").BeginObject().Member("settle_frames", s.aiSettleFrames[i]);
+        o.Member("captures", s.aiCaptures[i]).MemberBool("settled", s.abSettled[i]);
+        if (s.abStillBuilding[i])
+            o.MemberBool("still_building", true);
+        o.EndObject();
+    }
+    o.EndObject();
+    std::string kStatus;
+    o.Key("buffers").BeginObject();
+    for (AbBuffer& b : s.kBuffers)
+    {
+        size_t uiCompared = 0, uiChanged = 0, uiUnstable = 0, uiAbsentA = 0, uiAbsentB = 0;
+        std::map<uint8_t, size_t> kWhyA, kWhyB;
+        double fSum = 0.0, fMax = 0.0;
+        Rect kBox = {s.r.x1, s.r.y1, s.r.x0, s.r.y0};
+        for (size_t i = 0; i < s.n; i++)
+        {
+            if (b.kUnstable[i])
+            {
+                uiUnstable++;
+                continue;
+            }
+            if (!b.kHaveA[i])
+                uiAbsentA++, kWhyA[b.kWhyA[i]]++;
+            if (!b.kHave[i])
+                uiAbsentB++, kWhyB[b.kWhy[i]]++;
+            if (!b.kHaveA[i] || !b.kHave[i])
+                continue;
+            uiCompared++;
+            const float* a = &b.kValA[i * b.iComp];
+            const float* v = &b.kVal[i * b.iComp];
+            double fDiff = 0.0;
+            for (int ch = 0; ch < b.iComp; ch++)
+                fDiff = std::max(fDiff, (double)fabsf(a[ch] - v[ch]));
+            if (b.bExact)
+                fDiff = fDiff > 0.0 ? 1.0 : 0.0;
+            fSum += fDiff;
+            fMax = std::max(fMax, fDiff);
+            if (fDiff > s.fEps)
+            {
+                uiChanged++;
+                int x = s.r.x0 + (int)(i % (s.r.x1 - s.r.x0)), y = s.r.y0 + (int)(i / (s.r.x1 - s.r.x0));
+                kBox = {std::min(kBox.x0, x), std::min(kBox.y0, y), std::max(kBox.x1, x + 1), std::max(kBox.y1, y + 1)};
+            }
+        }
+        auto Top = [&](std::map<uint8_t, size_t>& m) {
+            size_t uiBest = 0;
+            std::string k;
+            for (auto& e : m)
+                if (e.second > uiBest)
+                    uiBest = e.second, k = s.kReasons[e.first];
+            return k;
+        };
+        double fPct = uiCompared ? 100.0 * uiChanged / uiCompared : 0.0;
+        o.Key(b.kName.c_str()).BeginObject().Member("pixels", (int)s.n).Member("compared", (int)uiCompared);
+        o.Member("mean_abs", uiCompared ? fSum / uiCompared : 0.0).Member("max_abs", fMax);
+        o.Member("changed_pct", Round(fPct, 10000.0)).Member("changed", (int)uiChanged);
+        o.Key("bbox");
+        if (uiChanged)
+            o.BeginArray().Number(kBox.x0).Number(kBox.y0).Number(kBox.x1).Number(kBox.y1).EndArray();
+        else
+            o.Null();
+        o.Member("unstable", (int)uiUnstable).Member("unstable_pct", Round(100.0 * uiUnstable / s.n, 10000.0));
+        o.Member("absent_a", (int)uiAbsentA);
+        if (uiAbsentA)
+            o.Member("absent_a_reason", Top(kWhyA));
+        o.Member("absent_b", (int)uiAbsentB);
+        if (uiAbsentB)
+            o.Member("absent_b_reason", Top(kWhyB));
+        o.EndObject();
+        char ac[96];
+        snprintf(ac, sizeof(ac), "%s%s %.2f%%", kStatus.empty() ? "" : ", ", b.kName.c_str(), fPct);
+        kStatus += ac;
+    }
+    o.EndObject();
+    o.Key("gpu");
+    if (!s.bProfiled)
+        o.String("not profiled");
+    else
+    {
+        o.BeginObject().Member("rows_a", (int)s.akRows[0].size()).Member("rows_b", (int)s.akRows[1].size());
+        o.Key("buckets").BeginObject();
+        for (int j = -1; j < s.iBuckets; j++)
+        {
+            std::vector<float> v[2];
+            for (int i = 0; i < 2; i++)
+                for (const rhi::ProfileRow& k : s.akRows[i])
+                    v[i].push_back(j < 0 ? k.fGpuTotal : k.afGpu[j]);
+            double fA = Median(v[0]), fB = Median(v[1]);
+            o.Key(j < 0 ? "gpu_total" : ("gpu_" + std::string(s.ppBucketNames[j])).c_str()).BeginObject();
+            o.Member("a", Round(fA)).Member("b", Round(fB)).Member("diff", Round(fB - fA)).EndObject();
+        }
+        o.EndObject().EndObject();
+    }
+    o.Member("shot_a", s.akShot[0]).Member("shot_b", s.akShot[1]);
+    o.Key("restored").BeginObject().Member("value", SettingValue(s.pSetting)).MemberBool("world_frozen", WorldHeld());
+    o.MemberBool("probe_mode", rhi::g_bProbeMode).EndObject();
+    o.EndObject();
+    c.kStatus = "ab " + s.kName + " " + s.akValue[0] + " " + s.akValue[1] + ": " + kStatus;
+}
+
+CommandStatus AbIn(Command& c, int w, int h)
+{
+    std::shared_ptr<AbState> p(new AbState);
+    AbState& s = *p;
+    if (!InWorld())
+        return c.Fail("not in the world", "state");
+    if (MsaaOn())
+        return c.Fail("probes need MSAA off (iMultiSample 0)", "state");
+    s.pSetting = LookupSetting(c.Arg("name"));
+    if (!s.pSetting)
+        return c.Fail("unknown setting " + c.Arg("name"), "unknown");
+    s.kName = SettingName(s.pSetting);
+    if (strcmp(SettingApplies(s.pSetting), "live"))
+        return c.Fail(s.kName + " is not live: it applies only after " +
+                          (strcmp(SettingApplies(s.pSetting), "apply") ? "a restart" : "Apply"),
+                      "args");
+    if (!c.Has("a") || !c.Has("b"))
+        return c.Fail("ab Section:Key A B", "args");
+    s.akValue[0] = c.Arg("a"), s.akValue[1] = c.Arg("b");
+    for (int i = 0; i < 2; i++)
+    {
+        std::string kError;
+        if (!SetSetting(s.pSetting, s.akValue[i], false, kError))
+            return c.Fail(kError, "args");
+    }
+    if (!c.Has("region") && !c.Has("x0"))
+        s.r = {0, 0, w, h};
+    else if (!RegionArg(c, w, h, s.r))
+        return CMD_FAILED;
+    s.fEps = (float)c.Num("eps", 0.0);
+    std::string kList = c.Arg("buffers", "world,final,depth");
+    for (size_t uiStart = 0; uiStart <= kList.size();)
+    {
+        size_t uiComma = kList.find(',', uiStart);
+        std::string k = kList.substr(uiStart, uiComma == std::string::npos ? std::string::npos : uiComma - uiStart);
+        uiStart = uiComma == std::string::npos ? kList.size() + 1 : uiComma + 1;
+        if (k.empty())
+            continue;
+        if (!KnownBuffer(k))
+            return c.Fail("unknown buffer " + k, "args");
+        AbBuffer b;
+        b.kName = k;
+        b.iComp = k == "world" || k == "final" ? 4 : 1;
+        b.bExact = k == "draw" || k == "cascade";
+        s.kBuffers.push_back(b);
+    }
+    if (s.kBuffers.empty())
+        return c.Fail("ab needs at least one buffer", "args");
+    s.n = (size_t)(s.r.x1 - s.r.x0) * (s.r.y1 - s.r.y0);
+    for (AbBuffer& b : s.kBuffers)
+    {
+        b.kHash.assign(s.n, 0), b.kPrevHash.assign(s.n, 0), b.kOldHash.assign(s.n, 0), b.kOld.assign(s.n, 0);
+        b.kUnstable.assign(s.n, 0), b.kVal.assign(s.n * b.iComp, 0.0f), b.kHave.assign(s.n, 0);
+        b.kWhy.assign(s.n, 0);
+    }
+    std::vector<rhi::ProfileRow> kRows;
+    s.bProfiled = rhi::g_pActiveDevice->GetProfileRows(kRows, &s.ppBucketNames, &s.iBuckets);
+    s.kOld = SettingValue(s.pSetting);
+    s.bWasHeld = WorldHeld();
+    s.bWasProbe = rhi::g_bProbeMode;
+    SetWorldHold(true, "ab");
+    SetProbeMode(true);
+    CreateDirectoryA("Shots", nullptr);
+
+    c.kPoll = [p](Command& c) {
+        AbState& s = *p;
+        auto Fail = [&](const std::string& k, const char* pCode) {
+            AbRestore(s);
+            return c.Fail(k, pCode);
+        };
+        if (!InWorld())
+            return Fail("ab: left the world", "state");
+        if (Now() - c.fStarted > 600.0)
+            return Fail("ab: did not finish in 600 s", "timeout");
+        switch (s.ePhase)
+        {
+            case AbState::P_SET:
+            case AbState::P_TIME_SET:
+            {
+                std::string kError;
+                int iSide = s.ePhase == AbState::P_SET ? s.iSide : s.iWindow % 2;
+                if (!SetSetting(s.pSetting, s.akValue[iSide], true, kError))
+                    return Fail(kError, "args");
+                s.bChanged = true;
+                s.uiSetFrame = GetFrame();
+                s.fSetTime = Now();
+                s.ePhase = s.ePhase == AbState::P_SET ? AbState::P_WAIT : AbState::P_TIME_WAIT;
+                return CMD_PENDING;
+            }
+            case AbState::P_WAIT:
+            case AbState::P_TIME_WAIT:
+            case AbState::P_RESTORE_WAIT:
+            {
+                // As `set`: drawn, and no shader or pipeline built for 2 frames (at most 1 s).
+                uint64_t uiApplied = std::max(LastSettingBuildFrame(), s.uiSetFrame);
+                bool bIdle = GetFrame() >= uiApplied + 2;
+                if (!bIdle && Now() - s.fSetTime < 1.0)
+                    return CMD_PENDING;
+                if (s.ePhase == AbState::P_RESTORE_WAIT)
+                {
+                    s.bChanged = false;
+                    AbRestore(s);
+                    AbWriteResult(c, s);
+                    return CMD_DONE;
+                }
+                if (s.ePhase == AbState::P_WAIT)
+                {
+                    s.abStillBuilding[s.iSide] = !bIdle;
+                    s.uiDrawnFrame = GetFrame();
+                    s.bHavePrev = false;
+                    s.bRequest = false;
+                    s.ePhase = AbState::P_SETTLE;
+                    return CMD_PENDING;
+                }
+                // Timing: 16 frames to settle (the cascades redraw every frame while held), then the rows.
+                if (GetFrame() < s.uiSetFrame + 16)
+                    return CMD_PENDING;
+                std::vector<rhi::ProfileRow> kRows;
+                rhi::g_pActiveDevice->GetProfileRows(kRows, &s.ppBucketNames, &s.iBuckets);
+                s.uiRowMark = kRows.empty() ? 0 : kRows.back().uiFrame;
+                s.ePhase = AbState::P_TIME_ROWS;
+                return CMD_PENDING;
+            }
+            case AbState::P_SETTLE:
+            {
+                if (!s.bRequest)
+                {
+                    rhi::ProbeRequest q = {};
+                    q.uiId = s.uiRequest = s_uiNextId++;
+                    q.x0 = s.r.x0, q.y0 = s.r.y0, q.x1 = s.r.x1, q.y1 = s.r.y1;
+                    q.uiFrames = 1;
+                    rhi::g_pActiveDevice->RequestProbe(q);
+                    s.bRequest = true;
+                }
+                rhi::ProbeCapture k;
+                if (!rhi::g_pActiveDevice->TakeProbeCapture(s.uiRequest, k))
+                    return CMD_PENDING;
+                s.bRequest = false;
+                if (k.uiVariantsBuilt > 0 || !k.bWorld)
+                {
+                    s.iRetries++;
+                    return CMD_PENDING;
+                }
+                bool bFirst = !s.bHavePrev;
+                size_t uiDiff = AbTake(s, k);
+                s.aiCaptures[s.iSide]++;
+                int iFrames = (int)(GetFrame() - s.uiDrawnFrame);
+                bool bSettled = !bFirst && uiDiff == 0 && iFrames >= 16;
+                if (!bSettled && iFrames < 300)
+                    return CMD_PENDING;
+                s.abSettled[s.iSide] = bSettled;
+                s.aiSettleFrames[s.iSide] = iFrames;
+                s.auiFrame[s.iSide] = GetFrame();
+                if (s.iSide == 0)
+                    for (AbBuffer& b : s.kBuffers)
+                        b.kValA = b.kVal, b.kHaveA = b.kHave, b.kWhyA = b.kWhy;
+                char ac[96];
+                snprintf(ac, sizeof(ac), "Shots/ab-%06llu-%c.png", (unsigned long long)GetFrame(), s.iSide ? 'b' : 'a');
+                char acCwd[1024] = {};
+                s.akShot[s.iSide] = GetCurrentDirectoryA(sizeof(acCwd), acCwd) ? std::string(acCwd) + "/" + ac : ac;
+                rhi::ShotRegion kRegion = {s.r.x0, s.r.y0, s.r.x1, s.r.y1, 1.0f};
+                s.uiShotsBefore = rhi::ScreenshotsDone(nullptr, nullptr, nullptr);
+                rhi::RequestScreenshot(ac, &kRegion);
+                s.fSetTime = Now();
+                s.ePhase = AbState::P_SHOT;
+                return CMD_PENDING;
+            }
+            case AbState::P_SHOT:
+            {
+                bool bOk = false;
+                if (rhi::ScreenshotsDone(&bOk, nullptr, nullptr) == s.uiShotsBefore)
+                    return Now() - s.fSetTime > 10.0 ? Fail("ab: no shot in 10 s", "timeout") : CMD_PENDING;
+                if (!bOk)
+                    return Fail("ab: writing " + s.akShot[s.iSide] + " failed", "");
+                if (s.iSide == 0)
+                {
+                    s.iSide = 1;
+                    s.ePhase = AbState::P_SET;
+                    return CMD_PENDING;
+                }
+                if (s.bProfiled)
+                {
+                    SetProbeMode(false);  // probe mode changes timings (render-probes)
+                    s.iWindow = 0;
+                    s.ePhase = AbState::P_TIME_SET;
+                    return CMD_PENDING;
+                }
+                s.ePhase = AbState::P_RESTORE;
+                return CMD_PENDING;
+            }
+            case AbState::P_TIME_ROWS:
+            {
+                std::vector<rhi::ProfileRow> kRows;
+                rhi::g_pActiveDevice->GetProfileRows(kRows, &s.ppBucketNames, &s.iBuckets);
+                std::vector<rhi::ProfileRow> kNew;
+                for (const rhi::ProfileRow& k : kRows)
+                    if (k.uiFrame > s.uiRowMark)
+                        kNew.push_back(k);
+                if (kNew.size() < 60)
+                    return CMD_PENDING;
+                kNew.resize(60);
+                std::vector<rhi::ProfileRow>& kSide = s.akRows[s.iWindow % 2];
+                kSide.insert(kSide.end(), kNew.begin(), kNew.end());
+                s.ePhase = ++s.iWindow < 4 ? AbState::P_TIME_SET : AbState::P_RESTORE;
+                return CMD_PENDING;
+            }
+            case AbState::P_RESTORE:
+            {
+                std::string kError;
+                SetSetting(s.pSetting, s.kOld, true, kError);
+                s.uiSetFrame = GetFrame();
+                s.fSetTime = Now();
+                s.ePhase = AbState::P_RESTORE_WAIT;
+                return CMD_PENDING;
+            }
+        }
+        return Fail("ab: bad phase", "");
+    };
+    return CMD_PENDING;
+}
+
+CommandStatus CmdAb(Command& c) { return WithScreen(c, AbIn); }
+
 // ---- the overlay's crosshair line -----------------------------------------------------------------------------------
 std::string s_kCrosshair = "probe mode off";
 double s_fCrosshairAsked = -10.0;
@@ -1125,9 +1666,11 @@ CommandStatus RunProbeCommand(Command& c, bool& arHandled)
         return CmdCoverage(c);
     if (c.kName == "view")
         return CmdView(c);
+    if (c.kName == "ab")
+        return CmdAb(c);
     arHandled = false;
     return CMD_FAILED;
 }
 
-const char* const kProbeCommandNames = "probe region line temporal pick draws coverage view";
+const char* const kProbeCommandNames = "probe region line temporal pick draws coverage view ab";
 }  // namespace devtools

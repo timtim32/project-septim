@@ -52,6 +52,12 @@ Console commands still run and act directly (`set gamehour to 13` changes the ca
 from it). Task 1.1 verifies this; if the sky does not follow, `freeze world` runs one frame with the hold off after a
 console command.
 
+Found while implementing (task 1.3): two more clocks and a redraw cadence. The water replacement's time
+(`WaterParams::fTime`, Main.cpp) counted real seconds; it now stands still while `appTimer` is held. The sun's cascades
+2 and 3 (every 4 and 8 frames) and the point-light shadow faces (every `kPshEvery` frames) are redrawn on a cadence; a
+frame with a redraw differs from one without (period-4 changes in `world`, 20 more draws), so while held every cascade
+and face is redrawn every frame. Cost: about 0.3 ms GPU in the "other" bucket while held, nothing otherwise.
+
 ### D2. Renderer inputs held through the RHI
 `rhi::Device::SetWorldFrozen(bool)` (no-op default, front-end Emit, `W_SetWorldFrozen`). While frozen the lens pass's
 seed stays at the value of the freeze frame, and the volumetric jitter index stays at its value; the history check
@@ -79,9 +85,16 @@ phases:
 Default region `full`, default buffers `world,final,depth`, any probe buffer by name. A failure in any phase restores
 step 1's state and fails with the phase's reason.
 
-### D5. Settle: two identical captures in a row
-After the set's reply the command captures the region every frame until two consecutive captures are bit-identical
-in every requested buffer, at least 16 frames (cascade 3 redraws every 8), at most 300 frames. The reply gives
+### D5. Settle: two identical captures in a row, flickering pixels left out
+After the set's reply the command captures the region one capture after another until two consecutive captures are
+identical in every requested buffer, at least 16 frames after the value was drawn, at most 300 frames.
+
+Measured while implementing: a held frame is not bit-identical everywhere. Contact shadows flip about 450 pixels of
+`contact` at random from frame to frame (not the dispatch order: a barrier between the dispatches and a cleared image
+changed nothing), which shows in about 1000 `world` and 900 `final` pixels by up to 5e-5; with them off, 3 pixels of an
+alpha-blended fern remain. User's choice: measure the noise rather than fix contact shadows here. A pixel that goes
+back to a value it had before (a flicker, not a convergence) is unstable: it is left out of the settle test and of the
+statistics and counted per buffer (`unstable`). The reply gives
 `settle_frames` per side and `settled: false` if the cap was hit (the numbers are still given). Alternative: a fixed
 frame count. Rejected: the volumetric history and sky occlusion converge at rates that depend on the scene.
 

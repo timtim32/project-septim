@@ -225,6 +225,17 @@ void VulkanDevice::ProfWriteRow(uint64_t uiFrame, FrameRow& r)
 {
     g_aStatGpuUs += (int64_t)(r.gpuTotal * 1000.0);
     g_aStatGpuFrames++;
+    {
+        ProfileRow k;
+        k.uiFrame = uiFrame;
+        k.fGpuTotal = (float)r.gpuTotal;
+        for (int i = 0; i < kProfCategories; i++)
+            k.afGpu[i] = (float)r.gpu[i];
+        std::lock_guard<std::mutex> kLock(m_kProfRingMutex);
+        m_kProfRing.push_back(k);
+        if (m_kProfRing.size() > 512)
+            m_kProfRing.pop_front();
+    }
     if (!m_pProfCsv)
         return;
     LARGE_INTEGER kFreq;
@@ -241,6 +252,17 @@ void VulkanDevice::ProfWriteRow(uint64_t uiFrame, FrameRow& r)
             c.submits, c.stagingFlushes, c.stagingWaitTicks * fMs, c.throttleTicks * fMs,
             (unsigned long long)(c.ringBytes >> 10), c.ringOverflows, c.constTicks * fMs, c.flushWaitTicks * fMs,
             r.gpu[5], r.gpu[6], r.gpu[7], r.gpu[8], r.gpu[9], r.gpu[10], r.gpu[11], r.gpu[12], r.gpu[13], r.gpu[14]);
+}
+
+bool VulkanDevice::GetProfileRows(std::vector<ProfileRow>& kOut, const char* const** pppNames, int* piBuckets)
+{
+    if (!m_bProfile)
+        return false;
+    std::lock_guard<std::mutex> kLock(m_kProfRingMutex);
+    kOut.assign(m_kProfRing.begin(), m_kProfRing.end());
+    *pppNames = kCategoryNames;
+    *piBuckets = kProfCategories;
+    return true;
 }
 
 }  // namespace vk

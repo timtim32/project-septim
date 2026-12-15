@@ -7,6 +7,8 @@
 #include <functional>
 #include <string>
 
+class Setting;
+
 namespace devtools
 {
 enum CommandStatus
@@ -62,6 +64,16 @@ CommandStatus RunChannelCommand(Command& arCommand);
 // any other name. kProbeCommandNames lists them for the unknown-command reply.
 CommandStatus RunProbeCommand(Command& arCommand, bool& arHandled);
 extern const char* const kProbeCommandNames;
+// Commands.cpp: settings as `get` and `set` see them. LookupSetting takes Section:Key or the game's key; SetSetting
+// parses the value for the setting's type and, with abStore, stores it and logs the setting event (false with
+// arError: a value it cannot take, nothing changed). LastSettingBuildFrame: the newest frame that compiled a shader or
+// created a pipeline, which `set` waits on.
+Setting* LookupSetting(const std::string& akName);
+std::string SettingName(Setting* apSetting);
+std::string SettingValue(Setting* apSetting);
+const char* SettingApplies(Setting* apSetting);  // "live", "apply" or "restart"
+bool SetSetting(Setting* apSetting, const std::string& akValue, bool abStore, std::string& arError);
+uint64_t LastSettingBuildFrame();
 // Commands.cpp: once per frame before the queue, for state the commands keep (frame time).
 void CommandsFrame();
 // Watcher.cpp: the shader file watcher (started with the channel), its per-frame step, and `reload-shaders`.

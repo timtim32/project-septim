@@ -334,6 +334,8 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl ref 0001C4BC                 # position, heading, place, processing/frozen, head bone (moves with animation)
     vibctl move 0001C4BC X Y Z [HEADING] | --to player | --to mark NAME | --to crosshair   # see "A still scene"
     vibctl freeze 0001C4BC              # one actor's AI, movement and animation stop in its pose; unfreeze REF|all
+    vibctl freeze world                 # the whole world held while it keeps drawing; unfreeze world (see "Frozen frames and A/B")
+    vibctl ab Display:iContactShadowStrength 0 100 [--region R] [--buffers world,final,depth] [--eps E]   # setting A against B
     vibctl wait in-world | frames 30 | seconds 2 | shaders-idle [--timeout 60]
     vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
@@ -462,7 +464,7 @@ centre (the crosshair).
     vibctl probe [X Y]                  # every buffer's value at a pixel; `probe off` ends probe mode
     vibctl region NAME|X0 Y0 X1 Y1 BUFFER   # mean min max p5 p50 p95, a 16-bin histogram, clipped % for colours
     vibctl line X0 Y0 X1 Y1 BUFFER      # the value at every pixel along the line
-    vibctl temporal NAME|X0 Y0 X1 Y1 BUFFER [--frames 30]   # per-pixel variance over consecutive frames
+    vibctl temporal NAME|X0 Y0 X1 Y1 BUFFER [--frames 30]   # per-pixel variance and changed pixels over consecutive frames
     vibctl pick [X Y]                   # the draw that last wrote colour there, its shader, row, object (with its name) and terms
     vibctl draws [--max N]              # one frame's draws as data
     vibctl coverage [NAME|X0 Y0 X1 Y1]  # share of pixels per replacement class and family, and per original shader
@@ -514,6 +516,68 @@ has the probe mode checkbox, the view (the `Display:iProbeView` setting) and the
 twice a second while probe mode is on. A view turns probe mode on and, when it did, off again with the view.
 toolchain/tools/checks/probes.chk checks probe mode, the sun visibility over the dock's shadow and over sunlit grass,
 coverage and a pick at City Isle.
+
+`temporal` takes any region up to the full screen (the frames are summed as they arrive): it gives the changed pixels'
+count, bounding box and a few of them as samples, and for a one-pixel region the value of every frame (`series`).
+
+### Frozen frames and A/B
+
+`vibctl freeze world` holds the world while the game keeps drawing: the frame delta is 0, so game time and the sun,
+weather transitions, AI and the player, physics, animation, particles, wind, SpeedTree and the shader time stand
+still, and so do the water's own clock, FaceGen (blinks, lips), the film-grain seed and the volumetric fog's jitter.
+Eye adaptation follows the frame delta, so the exposure holds too. While held, the sun's cascades and the point-light
+shadow faces are redrawn every frame (a frame with a cached cascade and one with a redrawn one differ a little), which
+costs about 0.3 ms more GPU time ("other" in VkProfile.csv). The camera stays free (`cam`, `focus`, `mark`) and
+console commands still act: `console "set gamehour to 15"` moves the sun while held. `unfreeze world` continues
+where it stood: no jump in game time (0.0004 h after a 60 s hold), and NPCs walk again. A load, or a move to another
+worldspace or interior, releases the hold with an event; nothing of it is saved. The world hold and the actor
+freezes are independent: `unfreeze all` releases the actors and leaves the world held. `state` gives
+`world_frozen`, and the status line shows `[world frozen]`.
+
+    $ vibctl freeze world
+    world frozen (frame 331)
+    $ vibctl temporal full world --frames 60
+    temporal 0 0 3024 1834 world over 60 frames: variance mean 2.77e-10 p95 0 max 4.69e-05 | changed 0.02% (1046) of 5546016 px ...
+
+A held frame is the same frame after frame in every buffer but one: contact shadows flip a few hundred pixels at
+random (about 450 of `contact`, which shows in about 1000 pixels of `world` and 900 of `final` by up to 5e-5). With
+contact shadows off, 3 pixels on an alpha-blended fern remain.
+
+`vibctl ab Section:Key A B` measures what a live setting changes, and only that: it holds the world, sets the setting
+to A, waits until the value is drawn (as `set`) and the frame has settled, captures the requested probe buffers over
+the region (default `full`, buffers `world,final,depth`) and takes a shot; then the same for B. Afterwards the setting,
+the hold and probe mode are as before, also when it fails. It refuses a setting that is not live, a value the setting
+cannot take, MSAA and a menu or load.
+
+- Settle: captures one after the other until two in a row are the same and at least 16 frames have been drawn since
+  the value, at most 300 (`settle.a.settle_frames`, `settled`). A pixel that goes back to a value it had before is
+  unstable (it flickers on its own): it is left out of the settle test and of every statistic, and counted.
+- Per buffer: `mean_abs` and `max_abs` (colours by their largest channel difference; `draw` and `cascade` changed or
+  not), `changed_pct` and `changed` (above `--eps`, default 0), `bbox` of the changed pixels (or null), `unstable`,
+  and `absent_a`/`absent_b` with their reasons (contact with the effect off: "contact shadows did not run").
+- GPU: in a run started with `--set Display:bVkProfile=1` the GPU ms per bucket, the median of two 60-frame windows of
+  each side taken A B A B with probe mode off; otherwise `gpu: "not profiled"`.
+- vibctl writes `Shots/ab-<frame>.png`: the final image of A, of B and their difference times 8, side by side, cropped
+  to the region (`composite`). The FPS counter differs between the shots; everything else of `ab X X` is black.
+
+The exposure is held, so a setting that brightens the image shows in `final` as brighter and is not adapted back;
+`world` (before the tonemap) shows the change either way.
+
+    $ vibctl ab Display:iContactShadowStrength 0 100
+    ab Display:iContactShadowStrength 0 -> 100 over 0 0 3024 1834: settled A 39 frames, B 30 frames
+      world      changed 8.3586% (462674 of 5535310 px) mean 0.00195 max 0.429 in 0 0 3024 1667 | 10706 unstable
+      final      changed 9.619% (532894 of 5540028 px) mean 0.00233 max 0.38 in 0 0 3024 1834 | 5988 unstable
+      depth      changed 0% (0 of 4489952 px) mean 0 max 0 | absent A 1056064 (sky) B 1056064 (sky)
+      gpu ms (median of 120 and 120 frames, A -> B):
+        gpu_total        7.507 -> 8.883 (+1.376)
+        gpu_scene        3.074 -> 3.079 (+0.005)
+        gpu_fx_cs        0.000 -> 1.365 (+1.365)
+        ...
+      composite .../Shots/ab-000470.png
+
+A check file pins a fix with `expect` on any field: `expect ab.buffers.contact.changed_pct < 10`.
+toolchain/tools/checks/ab.chk checks the hold, `ab` of a value against itself (every `max_abs` 0) and contact shadows
+off against on at City Isle.
 
 ## Render benchmarks (macOS)
 
