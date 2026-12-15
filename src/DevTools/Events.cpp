@@ -79,9 +79,12 @@ int ReadEvents(uint64_t auiAfter, EventRecord* apOut, int aiMax, uint64_t* apDro
     for (uint64_t q = auiAfter + 1; q <= uiLast && n < aiMax; q++)
     {
         const Slot& s = s_akRing[(q - 1) & (kRingSize - 1)];
-        if (s.seq.load(std::memory_order_acquire) != q)
+        uint64_t uiSeq = s.seq.load(std::memory_order_acquire);
+        if (uiSeq < q)
+            break;   // still being written: stop here, so the caller's next read (after the last returned) gets it
+        if (uiSeq != q)
         {
-            uiDropped++;   // overwritten meanwhile, or still being written
+            uiDropped++;   // overwritten meanwhile
             continue;
         }
         EventRecord& r = apOut[n];

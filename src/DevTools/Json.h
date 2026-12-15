@@ -293,7 +293,7 @@ public:
         else if (afValue == (double)(long long)afValue && afValue < 9e15 && afValue > -9e15)
             snprintf(ac, sizeof(ac), "%lld", (long long)afValue);
         else
-            snprintf(ac, sizeof(ac), "%.6g", afValue);
+            snprintf(ac, sizeof(ac), "%.9g", afValue);  // a float round-trips: coordinates replay exactly
         kOut += ac;
         return *this;
     }

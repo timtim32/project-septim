@@ -110,3 +110,11 @@
   Verified (2026-12-15) on the final build: smoke.chk passed (3 s with the load). The reload and syntax-error checks
   ran on the group 4 build (see its notes); the later changes to that code are formatting only.
 - [ ] 8.3 In-game check on the ultrawide window, with the user watching: their own running game is reachable with `--attach user`; `focus` on an NPC in the Market District; a hair shader edit shows live through the file watcher; the status line names each step. Verify: the user confirms they could follow it.
+  Dry run without the user (2026-12-15, run dry83, Save 9): `console "coc ICMarketDistrict01"` reaches the Market
+  District; an OBSE script through `console "RunScriptFile <file>"` (GetFirstRef 69 / printc) lists the actors near
+  the player with form IDs; `focus 22BB3 --angle front` frames Rochelle Bantien. The hair step does not work as
+  written: her hair is drawn by HairShader's hair.p (HAIR2000), a patched translation with no GLSL file, so no hair
+  edit can show. Editing `replacement/adts_ps` and `replacement/specular_ps` (their HAIR variants) changed nothing on
+  her (0 magenta pixels in a crop of the head). The skin shader does work: `replacement/skin_ps` made magenta turned
+  her face magenta 1.4 s after the save (0 -> 7.2% of the crop), and back after the revert; the status line read
+  "vibctl: reload replacement/skin_ps: ok".

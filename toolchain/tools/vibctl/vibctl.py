@@ -84,11 +84,42 @@ def runs_dir(build):
 
 
 def pid_alive(pid):
+    if os.name == 'nt':
+        # Not os.kill(pid, 0): on Windows that terminates the process.
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return bool(ok) and code.value == 259        # STILL_ACTIVE
     try:
         os.kill(pid, 0)
         return True
     except (OSError, ValueError):
         return False
+
+
+def kill_pid(pid):
+    if os.name == 'nt':
+        subprocess.call(['taskkill', '/F', '/PID', str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        os.kill(pid, signal.SIGKILL)
+
+
+def link(src, dst):
+    """A link to src at dst; on Windows without the symlink right, a junction for a folder or a copy for a file."""
+    try:
+        os.symlink(src, dst, target_is_directory=os.path.isdir(src))
+    except OSError:
+        if os.name != 'nt':
+            raise
+        if os.path.isdir(src):
+            subprocess.check_call(['cmd', '/c', 'mklink', '/J', dst, src], stdout=subprocess.DEVNULL)
+        else:
+            shutil.copy2(src, dst)
 
 
 def read_port_file(path):
@@ -148,7 +179,8 @@ def request(port, cmd, args=None, timeout=60.0):
                 buf += chunk
         except socket.timeout:
             raise Failed(f'{cmd}: no reply in {timeout:g} s', EXIT_TIMEOUT)
-    return json.loads(buf.split(b'\n', 1)[0])
+    # The game's own strings may be Windows-1252 rather than UTF-8 (names, console output): never fail on them.
+    return json.loads(buf.split(b'\n', 1)[0].decode('utf-8', errors='replace'))
 
 
 def call(port, cmd, args=None, timeout=60.0):
@@ -277,8 +309,9 @@ def parse_command(words):
             if o.n is None:
                 raise Failed(f'vibctl wait {o.what} N')
             args[o.what] = o.n
-            if o.what == 'seconds':
-                args['timeout'] = max(o.timeout, o.n + 5)
+            # The default timeout is for the wait itself; a long count gets room for it (frames: at 30 fps or more).
+            need = o.n if o.what == 'seconds' else o.n / 30.0
+            args['timeout'] = max(o.timeout, need + 5)
         return cmd, args, args['timeout'] + 15
     if cmd == 'events':
         p.add_argument('--since', type=float)
@@ -348,7 +381,7 @@ def make_run(a, build, exe, gdir):
     for name in os.listdir(gdir):
         if any(fnmatch.fnmatch(name, pat) for pat in OUTPUT_PATTERNS):
             continue
-        os.symlink(os.path.join(gdir, name), os.path.join(run, name))
+        link(os.path.join(gdir, name), os.path.join(run, name))
     user = user_base(build)
     src_personal = personal_dir(user)
     dst_personal = personal_dir(run)
@@ -358,7 +391,7 @@ def make_run(a, build, exe, gdir):
         if os.path.isfile(p) and f not in ('Oblivion.ini', 'vibctl.port') and not f.endswith('.bak'):
             shutil.copy2(p, os.path.join(dst_personal, f))
     if os.path.isdir(os.path.join(user, 'Local')):
-        os.symlink(os.path.join(user, 'Local'), os.path.join(run, 'Local'))   # Plugins.txt, read only
+        link(os.path.join(user, 'Local'), os.path.join(run, 'Local'))   # Plugins.txt, read only
     save = find_save(os.path.join(src_personal, 'Saves'), a.save)
     for ext in ('.ess', '.obse'):
         p = os.path.splitext(save)[0] + ext
@@ -492,7 +525,7 @@ def cmd_quit(a):
     try:
         pid = json.load(open(status)).get('pid')
         if pid and pid_alive(pid):
-            os.kill(pid, signal.SIGKILL)
+            kill_pid(pid)
             print(f'killed after 30 s; run folder {run["run"]}')
     except (OSError, ValueError):
         pass

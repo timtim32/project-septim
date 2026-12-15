@@ -5,6 +5,9 @@
 import json, os, time
 
 LOCK_NAME = 'viblivion-run.lock'
+# Windows locks a byte range, which no other process can then read: lock one byte far past the holder's JSON, so the
+# waiting side can still read who holds it.
+WIN_LOCK_OFFSET = 1 << 30
 
 
 class RunLock:
@@ -28,7 +31,7 @@ class RunLock:
         try:
             if os.name == 'nt':
                 import msvcrt
-                f.seek(0)
+                f.seek(WIN_LOCK_OFFSET)
                 msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
@@ -67,7 +70,7 @@ class RunLock:
             self.f.truncate()   # no holder to name
             if os.name == 'nt':
                 import msvcrt
-                self.f.seek(0)
+                self.f.seek(WIN_LOCK_OFFSET)
                 msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 import fcntl

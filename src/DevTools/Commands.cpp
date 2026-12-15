@@ -255,11 +255,14 @@ CommandStatus CmdSet(Command& c)
     switch (Setting::DataType(p->Key()))
     {
         case Setting::ST_BINARY:
-            p->uValue.b = kValue == "1" || !_stricmp(kValue.c_str(), "true") || !_stricmp(kValue.c_str(), "on");
-            if (kValue != "0" && kValue != "1" && _stricmp(kValue.c_str(), "true") &&
-                _stricmp(kValue.c_str(), "false") && _stricmp(kValue.c_str(), "on") && _stricmp(kValue.c_str(), "off"))
-                return c.Fail("not a boolean: " + kValue, "args");
+        {
+            bool bOn = kValue == "1" || !_stricmp(kValue.c_str(), "true") || !_stricmp(kValue.c_str(), "on");
+            bool bOff = kValue == "0" || !_stricmp(kValue.c_str(), "false") || !_stricmp(kValue.c_str(), "off");
+            if (!bOn && !bOff)
+                return c.Fail("not a boolean: " + kValue, "args");  // checked first: a bad value changes nothing
+            p->uValue.b = bOn;
             break;
+        }
         case Setting::ST_INT:
         {
             long v = strtol(kValue.c_str(), &pEnd, 0);

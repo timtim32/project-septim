@@ -34,6 +34,7 @@ static int ProcessId() { return (int)GetCurrentProcessId(); }
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 typedef int SocketHandle;
 static const SocketHandle kNoSocket = -1;
@@ -79,7 +80,16 @@ void SendLine(uint64_t auiClient, const std::string& akLine)
         int n = (int)send(s_hClient, kOut.data() + uiSent, (int)(kOut.size() - uiSent), 0);
 #endif
         if (n <= 0)
-            return;   // the reader sees the closed socket and drops the client
+        {
+            // An error, or a client that stopped reading (the 2 s send timeout): the frame must not wait on it.
+            // Shut it down; the reader then sees the closed socket and drops the client.
+#ifdef _WIN32
+            shutdown(s_hClient, SD_BOTH);
+#else
+            shutdown(s_hClient, SHUT_RDWR);
+#endif
+            return;
+        }
         uiSent += (size_t)n;
     }
 }
@@ -185,6 +195,14 @@ void ServerThread(SocketHandle hListen)
 #endif
         int iNoDelay = 1;
         setsockopt(h, IPPROTO_TCP, TCP_NODELAY, (const char*)&iNoDelay, sizeof(iNoDelay));
+        // Replies are sent from the main thread: a client that stops reading may hold a frame 2 s at most.
+#ifdef _WIN32
+        DWORD uiTimeout = 2000;
+        setsockopt(h, SOL_SOCKET, SO_SNDTIMEO, (const char*)&uiTimeout, sizeof(uiTimeout));
+#else
+        timeval kTimeout = {2, 0};
+        setsockopt(h, SOL_SOCKET, SO_SNDTIMEO, &kTimeout, sizeof(kTimeout));
+#endif
         ServeClient(h);
     }
 }
