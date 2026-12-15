@@ -688,6 +688,7 @@ public:
     // stage from kIn (full size, shader-read) into the target view.
     void W_CaptureFirstPersonMask();
     void DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, GpuImage& kIn, GpuImage& kOut, VkImageView hOutView);
+    void DofTrace(VkCommandBuffer hCmd, GpuImage& kFocus, float fFar);
 
     // ---- backend internals (VkDevice.cpp, VkResources.cpp, VkDraw.cpp)
     DeviceMutex m_kMutex;
@@ -1212,7 +1213,11 @@ public:
     GpuImage m_kDofHalfA, m_kDofHalfB;  // depth of field: half-size RGBA16F (colour, blur amount) ping-pong
     GpuImage m_kDofMask;  // R8 first person mask over the first person pass's viewport
     GpuImage m_kDofNear;  // auto focus: half-size near layer (colour, coverage)
-    GpuImage m_akDofFocus[2];  // auto focus: 1x1 R32F eased focus (view depth / far), ping-pong
+    // auto focus: 2x1 RGBA32F, the focus state (focus and candidate as view depth / far, candidate time, settling) and
+    // the trace's texel (dof_focus.glsl), ping-pong
+    GpuImage m_akDofFocus[2];
+    GpuBuffer m_akDofTraceBuf[kFrames];  // iDofDebug 4: per frame slot, the focus state copied back (host visible)
+    bool m_abDofTraceWritten[kFrames] = {};
     uint32_t m_uiDofFocusIndex = 0;  // the one written last
     uint64_t m_uiDofFocusPresent = ~0ull;  // m_uiPresents when it was last written
     uint64_t m_uiDofMaskPresent = ~0ull;  // m_uiPresents when it was last captured

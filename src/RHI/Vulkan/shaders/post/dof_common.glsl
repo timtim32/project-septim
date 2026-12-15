@@ -2,7 +2,8 @@
 // depth / far), uTex3 = the first person mask over the viewport (R8, point sampled), uTex4 = the auto focus (1x1, view
 // depth / far), uTex5 = the near layer (the composite).
 // pc.a = the world viewport in depth-buffer pixels (x, y, w, h) at the pyramid's build
-// pc.b = (focus / far, transition / far, largest blur radius in half-size texels, flags: 1 first person mask, 2 auto)
+// pc.b = (focus / far, transition / far, largest blur radius in half-size texels, flags: 1 first person mask, 2 auto);
+// auto: pc.b.x = the eye model's K, pc.b.y = the dialogue weight
 // pc.c.z = transition / focus (auto)
 layout(set = 0, binding = 4) uniform sampler2D uTex4;
 layout(set = 0, binding = 5) uniform sampler2D uTex5;
@@ -18,11 +19,16 @@ bool FirstPersonAt(vec2 uv) {
     return texelFetch(uTex3, clamp(ivec2(uv * vec2(sz)), ivec2(0), sz - 1), 0).r > 0.5;
 }
 bool Auto() { return (int(pc.b.w) & 2) != 0; }
-// Signed blur amount: far 0..1 (none up to the focus, full at focus + transition), near -1..0 (auto focus only: full
-// at focus (1 + r) / (1 + 2r), the same blur per unit of 1/z as behind the focus, r = transition / focus).
+// Signed blur amount: far 0..1 (none up to the focus, full at focus + transition). Auto focus: the eye model, K (1/f -
+// 1/z) like a real eye (far positive, near negative), mixed by the dialogue weight toward the transition model (far
+// full at focus + transition, near full at focus (1 + r) / (1 + 2r), r = transition / focus).
 float Coc(float z) {
     if (!Auto())
         return clamp((z - pc.b.x) / max(pc.b.y, 1e-6), 0.0, 1.0);
-    float f = texelFetch(uTex4, ivec2(0), 0).r, t = max(f * pc.c.z, 1e-6);
-    return clamp((z - f) / t, 0.0, 1.0) - clamp((f - z) * (1.0 + 2.0 * pc.c.z) / t, 0.0, 1.0);
+    float f = max(texelFetch(uTex4, ivec2(0), 0).r, 1e-6), t = max(f * pc.c.z, 1e-6);
+    float eye = clamp(pc.b.x * (1.0 / f - 1.0 / max(z, 1e-6)), -1.0, 1.0);
+    if (pc.b.y <= 0.0)
+        return eye;
+    float ratio = clamp((z - f) / t, 0.0, 1.0) - clamp((f - z) * (1.0 + 2.0 * pc.c.z) / t, 0.0, 1.0);
+    return mix(eye, ratio, pc.b.y);
 }

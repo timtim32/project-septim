@@ -467,17 +467,32 @@ struct PostProcessParams
     // With bDofAuto (mode 3) the backend sets the focus itself: fDofTarget (view depth, the dialogue speaker) when it
     // is above 0, else the depth at the screen centre, else (the sky) fDofFocus; eased over fDofDeltaTime seconds.
     // The transition is then the focus times fDofRatio, and pixels nearer than the focus blur too.
+    // Auto focus's eye model (refine-dof-auto-focus): the blur follows fDofAperture (1 = a 4 mm pupil) times
+    // |1/z - 1/focus| in diopters, scaled to pixels by fDofProjY (the world projection's vertical scale);
+    // fDofDialogueWeight 0..1 mixes it toward the transition model above (1 while a dialogue speaker holds the focus).
+    // fDofTarget is the dialogue speaker when bDofTargetDialogue (eased directly), else the crosshair's activation
+    // point (deadband and dwell, as the screen centre; used only where the centre area shows that depth). bDofHold
+    // freezes the focus (fast camera turn); fDofMotionFade 0..1 scales the largest radius (turning or running fades the
+    // blur). iDofDebug 4: the focus state is read back into g_afDofTrace (a few frames late).
     bool bDof;
     float fDofFocus, fDofTransition, fDofStrength;
     int iDofDebug;
     bool bDofAuto;
     float fDofTarget, fDofRatio, fDofDeltaTime;
+    float fDofAperture, fDofProjY, fDofDialogueWeight, fDofMotionFade;
+    bool bDofTargetDialogue, bDofHold;
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pPostProcessStatus;
 // What the last depth of field pass did ("off", "running" or why it was skipped), set by the render thread.
 extern const char* volatile g_pDofStatus;
+// Auto focus trace (iDofDebug 4), set by the render thread: the focus state (focus and candidate as view depth in
+// world units, candidate time in seconds, 1 while settling on a new focus), then the centre area's target, the
+// 9-sample median of add-depth-of-field, the frame's target (view depth) and the area's weight share on the world;
+// and a count that grows with each update.
+extern volatile float g_afDofTrace[8];
+extern volatile unsigned g_uiDofTraceCount;
 
 struct TonemapParams
 {
