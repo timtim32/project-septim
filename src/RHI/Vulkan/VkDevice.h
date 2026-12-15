@@ -684,6 +684,10 @@ public:
     void W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame);
     void W_ApplyPostProcess(const PostProcessParams& kParams, TexStorage* pSmaaArea, TexStorage* pSmaaSearch,
                             TexStorage* pLut);
+    // Depth of field (VkPost.cpp): the first person mask after the first person pass, and the passes inside the post
+    // stage from kIn (full size, shader-read) into the target view.
+    void W_CaptureFirstPersonMask();
+    void DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, GpuImage& kIn, GpuImage& kOut, VkImageView hOutView);
 
     // ---- backend internals (VkDevice.cpp, VkResources.cpp, VkDraw.cpp)
     DeviceMutex m_kMutex;
@@ -1052,6 +1056,7 @@ public:
     float m_afPyrViewport[4] = {};                 // the world viewport in depth-buffer pixels at that build
     uint32_t m_auiPyrDepthSize[2] = {};            // the depth buffer's size at that build
     float m_fPyrNearOverFar = 0.0f;
+    float m_fPyrFar = 0.0f;  // the far plane (view depth) at that build
     bool m_bPyrFailed = false;
     VkDescriptorSetLayout m_hDbgSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_hDbgPipeLayout = VK_NULL_HANDLE;
@@ -1202,7 +1207,15 @@ public:
     GpuImage m_akBloomDown[kBloomLevels + 1], m_akBloomUp[kBloomLevels];   // [0] = thresholded copy of the input
     bool EnsurePostImage(GpuImage& kImg, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName);
     void PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
-                  const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false);
+                  const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false,
+                  const VkImageLayout* peLayouts = nullptr);
+    GpuImage m_kDofHalfA, m_kDofHalfB;  // depth of field: half-size RGBA16F (colour, blur amount) ping-pong
+    GpuImage m_kDofMask;  // R8 first person mask over the first person pass's viewport
+    GpuImage m_kDofNear;  // auto focus: half-size near layer (colour, coverage)
+    GpuImage m_akDofFocus[2];  // auto focus: 1x1 R32F eased focus (view depth / far), ping-pong
+    uint32_t m_uiDofFocusIndex = 0;  // the one written last
+    uint64_t m_uiDofFocusPresent = ~0ull;  // m_uiPresents when it was last written
+    uint64_t m_uiDofMaskPresent = ~0ull;  // m_uiPresents when it was last captured
     void DestroyPostPass();
     bool CreateSwapchain();
     void DestroySwapchain();
@@ -1535,6 +1548,7 @@ public:
     void ApplyBloom(Texture* pBright, const BloomParams& kParams) override;
     void SetFrameParams(const FrameParams& kParams) override;
     void BuildDepthPyramid() override;
+    void CaptureFirstPersonMask() override;
     void DrawDebugView(const DebugViewParams& kParams) override;
     void SetProbeMode(bool bOn) override;
     void SetWorldFrozen(bool bOn) override;
@@ -1548,7 +1562,12 @@ public:
     bool GetProbeSources(uint32_t uiProbeFrame, std::vector<ProbeDrawSource>& kOut) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
-    enum { kProfCategories = 15, kProfOther = 4, kProfQueries = 256 };
+    enum
+    {
+        kProfCategories = 16,
+        kProfOther = 4,
+        kProfQueries = 256
+    };
     struct ProfEffectScope  // times one backend effect when the profiler is on (a nested event)
     {
         VulkanDevice* d;

@@ -20,6 +20,28 @@ In mode 2, while a dialogue or barter menu is open, focus SHALL move to the spea
 - **WHEN** the player talks to a merchant with mode 2
 - **THEN** the merchant is sharp and the shop behind blurs
 
+### Requirement: Auto focus
+In mode 3, the focus SHALL follow the view depth at the screen centre at any distance, eased over about half a second; pixels both behind and in front of the focus SHALL blur progressively with their distance from it; when the centre shows the sky the focus SHALL be the focus distance setting; an open dialogue or barter menu's speaker SHALL take the focus as in mode 2.
+
+#### Scenario: Look near, then far
+- **WHEN** mode 3 is on and the player looks at a nearby wall, then at the distant hills
+- **THEN** first the wall is sharp and the distance is blurred, then the hills are sharp and the wall in front is blurred
+
+#### Scenario: Sky
+- **WHEN** mode 3 is on and the screen centre shows the sky
+- **THEN** the focus is the focus distance setting
+
+### Requirement: Dialogue only by default
+Mode 4, the default, SHALL blur only while a dialogue or barter menu is open, as the dialogue focus of mode 2, fading in when it opens and out when it closes; in normal play it SHALL record no depth of field pass and no depth pyramid request for it.
+
+#### Scenario: Normal play
+- **WHEN** iDOF is 4 and no dialogue or barter menu is open
+- **THEN** no depth of field pass is recorded and the image is unchanged
+
+#### Scenario: Talking
+- **WHEN** iDOF is 4 and the player talks to someone
+- **THEN** the speaker is sharp and the background blurs, and the blur fades out when the dialogue closes
+
 ### Requirement: First person sharp
 Pixels of the first-person view (weapon, hands) SHALL never be blurred.
 
