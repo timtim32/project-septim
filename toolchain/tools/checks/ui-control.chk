@@ -1,0 +1,40 @@
+# Menus by tile (add-ui-control): open menus by the player's route, list and click tiles by text (the pad's activate
+# path) and with the mouse at a tile's centre, close back to the game. One run from Save 9.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/ui-control.chk
+start --save "Save 9" --label ui-control
+wait shaders-idle
+ui open pause
+expect ui.menus.0 == PauseMenu
+ui list
+expect ui.tiles contains pause_options_button
+# The mouse at the tile's centre picks that tile (the menu has faded in first).
+ui click Options --mouse
+wait frames 10
+state
+expect state.menus.0 == OptionsMenu
+ui click Video
+expect ui.menus.0 == VideoMenu
+# A tab by its text, then by the mouse: each shows its own rows.
+ui click Lighting
+ui find "Canopy Shadows"
+expect ui.tile.text contains Canopy Shadows
+ui click Detail --mouse
+wait frames 10
+ui find "View Distance"
+expect ui.tile.text contains View Distance
+ui click Display
+ui find "Field of View"
+keep fov
+ui click "#1062"
+ui find "Field of View"
+expect ui.tile.text != ${fov.tile.text}
+ui click Revert
+ui find "Field of View"
+expect ui.tile.text == ${fov.tile.text}
+ui close
+state
+expect state.menu == false
+ui open audio
+expect ui.menus.0 == AudioMenu
+ui close
+quit

@@ -369,6 +369,7 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl key Escape [--mod shift] [--hold 60]   # a key press as real input (the F10 panel sees it too); see "Input"
     vibctl pad B [--hold 100]           # a button of a virtual pad: A B X Y BACK START LS RS LB RB UP DOWN LEFT RIGHT LT RT
     vibctl click 1516 1082 [--right]    # a click at a pixel of a full-size shot; menus put their cursor there first
+    vibctl ui open video | list | find TEXT | click TEXT|#ID [--mouse] | close   # menus by tile; see "Input"
     vibctl reload-shaders               # see "Shader reload" below
     vibctl probe | region | line | temporal | pick | draws | coverage | view   # see "Render probes" below
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
@@ -422,6 +423,23 @@ Shift"); an unknown name fails (exit code 1) and lists them. Opening the Options
     $ vibctl state
     Tamriel 11,20 | ... | menus OptionsMenu,QuickKeysMenu focus options_audio_button "Audio"
     $ vibctl pad B                      # back to the pause menu; the first pad command attaches the pad (1 s)
+
+`ui` works with the menus as tiles, so no pixel has to be found in a shot. `ui open MENU` takes the player's route
+(pause, then Options, then Video ...: pause options save load gameplay video audio controls), waiting at each menu
+until it has faded in; `ui close` leaves every menu by its Return button (Escape where a menu has none). `ui list`
+names what can be clicked in the top menu (`--menu NAME` for another, `--all` for every visible tile): its id, tile
+name, text (a row gives its value and label, "85 | Field of View") and its centre in back buffer pixels. `ui click`
+takes `#ID`, a tile name, a text or one of its " | " parts, or a part of the text; of several matches the most
+specific (shortest text) wins, and `ui find` says which without clicking. It activates the tile as the pad's A does
+(sound, click traits, the menu's own click); `--mouse` clicks the tile's centre with the mouse instead, to test that
+path. A click waits until the menu has faded in: a press during the fade lands on the tile that had the focus. The
+reply names the menus after the click:
+
+    $ vibctl ui open video
+    opened video | now VideoMenu,QuickKeysMenu
+    $ vibctl ui click Lighting                 # a tab
+    $ vibctl ui click "#1062"                  # Field of View's right arrow (ids from ui list)
+    $ vibctl ui click Revert && vibctl ui close
 
 ### A still scene
 

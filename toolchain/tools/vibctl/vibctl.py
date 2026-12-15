@@ -216,6 +216,27 @@ def fmt_menus(r):
     return f' | menus {",".join(r["menus"])}{focus}'
 
 
+def fmt_tile(t):
+    label = f'"{t["text"]}"' if t['text'] else '-'
+    return f'#{t["id"]:<4} {t["name"] or "-":<28} {label:<30} at {t["cx"]},{t["cy"]} ({t["w"]}x{t["h"]})'
+
+
+def fmt_ui(r):
+    if 'tiles' in r:
+        lines = [f'{r["menu"]}: {len(r["tiles"])} tiles'] + ['  ' + fmt_tile(t) for t in r['tiles']]
+        return '\n'.join(lines)
+    menus = f' | now {",".join(r["menus"]) or "no menu"}' if 'menus' in r else ''
+    if 'x' in r and 'tile' not in r:
+        return f'mouse click {r["x"]:.0f} {r["y"]:.0f}'
+    if 'tile' in r and 'matches' in r and 'menus' not in r and 'menu' in r:
+        return f'{r["menu"]}: ' + fmt_tile(r['tile']) + (f' ({r["matches"]} matches)' if r['matches'] > 1 else '')
+    if 'tile' in r:
+        return 'clicked ' + fmt_tile(r['tile']) + menus
+    if 'menu' in r:
+        return f'opened {r["menu"]}' + menus
+    return 'closed' + menus
+
+
 def fmt_state(r):
     if not r.get('in_world'):
         return f'not in the world ({"loading" if r.get("loading") else "menu" if r.get("menu") else "starting"})' \
@@ -458,6 +479,8 @@ def fmt_result(cmd, reply):
         return f'pad {r["button"]}'
     if cmd == 'click':
         return f'click {r["x"]:.0f} {r["y"]:.0f} {r["button"]}'
+    if cmd == 'ui':
+        return fmt_ui(r)
     if cmd in ('probe', 'region', 'line', 'temporal', 'pick', 'draws', 'coverage'):
         return fmt_probe(cmd, r)
     if cmd == 'ab':
@@ -617,6 +640,26 @@ def parse_command(words):
         if o.hold is not None:
             args['hold'] = o.hold
         return cmd, args, timeout
+    # Menus as tiles (README "Input"): list, find and click by id, name or text; open a menu by the player's route.
+    if cmd == 'ui':
+        if not rest or rest[0] not in ('list', 'find', 'click', 'open', 'close'):
+            raise Failed('vibctl ui list|find|click|open|close ...')
+        p.add_argument('verb')
+        p.add_argument('arg', nargs='*')
+        p.add_argument('--menu')
+        p.add_argument('--all', action='store_true')
+        p.add_argument('--mouse', action='store_true')
+        o = parse_args(p, rest)
+        args = {'verb': o.verb}
+        if o.arg:
+            args['arg'] = ' '.join(o.arg)
+        if o.menu:
+            args['menu'] = o.menu
+        if o.all:
+            args['all'] = 1
+        if o.mouse:
+            args['mouse'] = 1
+        return cmd, args, max(timeout, 15.0)
     # Render probes (README "Render probes"): the first query turns probe mode on and may wait for its shaders.
     probe_timeout = 45.0
     if cmd in ('probe', 'pick'):
