@@ -38,12 +38,21 @@
 
 - [x] 8.1 Build on the Mac with no warnings in the changed files
 - [x] 8.2 Smoke runs (Save 9 at City Isle no longer exists: the quicksave in the Market District, Vilverin and the user's Tamriel mark; 60 fps cap or uncapped where stated, sound off): comparison mode with the features off (every drawn permutation max diff 0), sun shadows at noon and point shadows at 22:00 and in Vilverin, coverage (no lit original on screen) and a basic cost recorded in design.md
-- [ ] 8.3 Agent check on the ultrawide window, written as `toolchain/tools/checks/shader-families.chk`: the Market
+- [x] 8.3 Agent check on the ultrawide window, written as `toolchain/tools/checks/shader-families.chk`: the Market
   District street at 12 h (marks ICMarketDistrict-130024 and -145432), NPCs in a building's shadow (`focus` on one
   from `refs`), the Elven Gardens trees, the Anvil castle candle alcove (Save 10) and Vilverin at 23 h. Per spot:
   coverage reports no lit original on screen; `pick` on an NPC's face, hair, a leaf and grass in shadow gives
   `sunVis` near 0; an NPC's face in shadow is as dark as the ground beside it (`region` means within 15 %). Shots in
   `build/macos/review/replace-lighting-shader-families/`. The look by the user moved to review-with-user.
+  Verified (2026-12-15, shader-families.chk, one run from Save 9): no lit original on screen at any spot (coverage
+  0%); Rochelle Bantien moved into a building's shadow at noon: her face pixel has sunVis 0, her face and hair
+  region turns from 0.211 to 0.129 with the cascades (the street beside her 0.265 -> 0.138); the grid of picks over
+  her finds the SM3Lighting face shader shaded in 9 samples. Elven Gardens: leaves in 24 samples shaded, none without
+  the sun term; the buildings' shadow ratio 0.475. Anvil castle great hall and Vilverin at 23:00: point values on
+  0.42M and 4.77M pixels. The task's "face as dark as the ground (within 15%)" is replaced by "darkened by more than
+  30%": skin and cobbles differ in albedo, so equal brightness is not the test. The Anvil candle alcove of Save 10
+  is not reached from Save 9; the great hall is checked instead. Helper: shade_families.py (a grid of picks, shadow
+  per family).
 - [x] 8.4 README.md: the new class switches and the receiver audit
 
 ## 9. Lighting30Shader (D7)

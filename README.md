@@ -459,7 +459,7 @@ A check file is a list of vibctl commands with expectations, run by `vibctl chec
 Two more lines compare and act outside the game:
 
     keep before                            # the last reply's result, kept as "before"
-    expect region.mean < ${before.mean}    # ${NAME.path} is replaced by a kept value, in any line
+    expect region.mean < ${before.mean*0.7}   # ${NAME.path} is replaced by a kept value (*F: times F), in any line
     sh python3 toolchain/tools/checks/live_tint.py replacement/skin_ps 1440 360 1560 470
     expect sh.drop > 0.1                   # sh: a shell command; a JSON object it prints is its result
 

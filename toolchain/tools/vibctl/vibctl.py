@@ -1020,14 +1020,20 @@ def check_lines(a, path, started):
     port = None
 
     def substitute(text):
-        def value(m):
-            name, _, key = m.group(1).partition('.')
+        def value(m):   # ${NAME.path} or ${NAME.path*FACTOR}
+            ref, _, factor = m.group(1).partition('*')
+            name, _, key = ref.partition('.')
             if name not in kept:
                 raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: nothing kept as {name}')
             try:
                 v = get_path(kept[name], key) if key else kept[name]
             except (KeyError, IndexError):
                 raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: no such field')
+            if factor:
+                try:
+                    v = round(float(v) * float(factor), 6)
+                except (TypeError, ValueError):
+                    raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: not a number')
             return v if isinstance(v, str) else json.dumps(v)
         return re.sub(r'\$\{([^}]+)\}', value, text)
 
@@ -1084,7 +1090,7 @@ def check_lines(a, path, started):
                 ok = compare(actual, op, expected)
             except (KeyError, IndexError):
                 actual, ok = '<missing>', False
-            except ValueError as e:
+            except (ValueError, TypeError) as e:
                 actual, ok = f'<not comparable: {e}>', False
             if ok:
                 shown = json.dumps(actual)
