@@ -3510,16 +3510,20 @@ SettingT<INISettingCollection> iVignette("iVignette:Display", 0);               
 SettingT<INISettingCollection> iVignetteRadius("iVignetteRadius:Display", 50);      // 0-100, where it starts
 SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 0);                 // strength 0-100
 SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Display", 0);  // strength 0-100
-// Depth of field (post stage, after AA; RHI/Vulkan/VkPost.cpp): blurs the world by view depth beyond a focus distance.
-// Reads the depth pyramid (requested while it is on); the first person weapon and hands stay sharp. In the debug
-// overlay, the Video menu (mode) and Oblivion.ini. Mode 0 (or strength 0) records nothing.
-// Mode: 0 off, 1 distant blur, 2 distant blur + dialogue focus, 3 auto focus, 4 dialogue focus only (the default: in
-// normal play it records nothing; it fades in when a dialogue or barter menu opens and out when it closes).
-SettingT<INISettingCollection> iDOF("iDOF:Display", 4);
+// Depth of field (post stage, after AA; RHI/Vulkan/VkPost.cpp): auto focus like an eye. What the player looks at is
+// sharp at any distance (a dialogue speaker, the thing under the crosshair, else a centre-weighted area; the sky is far
+// away) and the rest blurs by the aperture (percent of a 4 mm pupil) times the difference in 1/distance; during a
+// dialogue only the background behind the speaker blurs. Reads the depth pyramid (requested while it is on); the first
+// person weapon and hands stay sharp. In the debug overlay, the Video menu (Off / Subtle / Strong) and Oblivion.ini.
+// iDOF: 0 off, anything else on (the modes of add-depth-of-field, 1-4, all read as on). Off (or strength 0) records
+// nothing.
+SettingT<INISettingCollection> iDOF("iDOF:Display", 1);
 SettingT<INISettingCollection> iDOFStrength("iDOFStrength:Display", 50);    // percent of the largest blur radius
-SettingT<INISettingCollection> iDOFFocus("iDOFFocus:Display", 8000);  // view depth where the blur starts (auto: sky)
-SettingT<INISettingCollection> iDOFTransition("iDOFTransition:Display", 24000);  // units from focus to full blur
-SettingT<INISettingCollection> iDOFDebug("iDOFDebug:Display", 0);  // 1 linear depth, 2 first person mask, 3 blur amount
+SettingT<INISettingCollection> iDOFAperture("iDOFAperture:Display", 300);   // percent of a 4 mm pupil
+// During a dialogue: the background is fully blurred at the speaker's distance x (1 + this / 100).
+SettingT<INISettingCollection> iDOFDialogueRange("iDOFDialogueRange:Display", 300);
+// Debug: 1 linear depth, 2 first person mask, 3 blur amount, 4 auto focus trace (RHI.log, 10 per second)
+SettingT<INISettingCollection> iDOFDebug("iDOFDebug:Display", 0);
 // Filmic tonemapping of the HDR final combine (HDRShader); HDR only, Bloom and no-HDR modes are unchanged.
 SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                     // 0 original, 1 ACES, 2 AgX
 SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
@@ -3746,14 +3750,10 @@ static bool OverlayHdrOn()
 // The post stage over the finished world image in the back buffer; registers its overlay rows on first use.
 // Depth of field (add-depth-of-field). The focus helpers follow the frame data (they use its camera).
 static TESObjectREFR* DofDialogueTarget();
-static float s_fDofFade = 0.0f;   // mode 4: how far the dialogue blur has faded in (0 off .. 1)
-// Whether depth of field runs this frame: modes 1-3 always, mode 4 while a dialogue partner is there or the blur is
-// still fading out.
+// Whether depth of field runs this frame (any iDOF but 0, at a strength above 0).
 static bool DofOn()
 {
-    if (iDOF.uValue.i <= 0 || iDOFStrength.uValue.i <= 0)
-        return false;
-    return iDOF.uValue.i != 4 || s_fDofFade > 0.0f || DofDialogueTarget();
+    return iDOF.uValue.i != 0 && iDOFStrength.uValue.i > 0;
 }
 static void UpdateDofFocus(rhi::PostProcessParams& arParams);
 static const char* DofStatus();
@@ -3808,13 +3808,14 @@ static void ApplyPostProcess()
         overlay::AddInt(kLens, "Film grain", &iFilmGrain.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Chromatic aberration", &iChromaticAberration.uValue.i, 0, 100);
         static const char kDof[] = "Image/Depth of field";
-        static const char* const kapDof[] = {"Off", "Distant blur", "Distant + dialogue", "Auto focus", "Dialogue only"};
-        overlay::AddChoice(kDof, "Mode", &iDOF.uValue.i, kapDof, 5);
+        static const char* const kapDof[] = {"Off", "Auto focus"};
+        overlay::AddChoice(kDof, "Depth of field", &iDOF.uValue.i, kapDof, 2);
         overlay::AddInt(kDof, "Strength", &iDOFStrength.uValue.i, 0, 100, "%d%%");
-        overlay::AddInt(kDof, "Focus distance", &iDOFFocus.uValue.i, 100, 50000);
-        overlay::AddInt(kDof, "Transition", &iDOFTransition.uValue.i, 100, 100000);
-        static const char* const kapDofDebug[] = {"Off", "Linear depth", "First person mask", "Blur amount"};
-        overlay::AddChoice(kDof, "Debug view", &iDOFDebug.uValue.i, kapDofDebug, 4);
+        overlay::AddInt(kDof, "Eye aperture", &iDOFAperture.uValue.i, 25, 1000, "%d%%");
+        overlay::AddInt(kDof, "Dialogue blur range", &iDOFDialogueRange.uValue.i, 10, 1000, "%d%%");
+        static const char* const kapDofDebug[] = {"Off", "Linear depth", "First person mask", "Blur amount",
+                                                  "Focus trace"};
+        overlay::AddChoice(kDof, "Debug view", &iDOFDebug.uValue.i, kapDofDebug, 5);
         overlay::AddText(kDof, DofStatus);
         overlay::AddText(kSection, PostProcessStatus);
     }
@@ -3845,12 +3846,12 @@ static void ApplyPostProcess()
     kParams.fGrain = Clamp(iFilmGrain.uValue.i, 0, 100) / 100.0f;
     kParams.fChromatic = Clamp(iChromaticAberration.uValue.i, 0, 100) / 100.0f;
     kParams.bGrade = bColorGrading.uValue.b && (kParams.fLutAmount > 0.0f || memcmp(g, kafNeutral, sizeof(kafNeutral)));
+    if (iDOF.uValue.i != 0 && iDOF.uValue.i != 1)
+        iDOF.uValue.i = 1;   // an older ini's mode (1-4): on
     kParams.bDof = DofOn();
     kParams.fDofStrength = Clamp(iDOFStrength.uValue.i, 0, 100) / 100.0f;
-    kParams.iDofDebug = Clamp(iDOFDebug.uValue.i, 0, 3);
+    kParams.iDofDebug = Clamp(iDOFDebug.uValue.i, 0, 4);
     UpdateDofFocus(kParams);
-    if (kParams.fDofStrength <= 0.0f)
-        kParams.bDof = false;   // mode 4 faded out this frame
     rhi::g_pActiveDevice->ApplyPostProcess(kParams);
 }
 
@@ -3972,100 +3973,166 @@ static TESObjectREFR* DofDialogueTarget()
     return 0;
 }
 
-static float s_fDofFocus = 0.0f;           // the eased focus distance last sent (0: not running)
-static float s_fDofTargetFocus = 0.0f;     // what it eases toward
 static bool s_bDofDialogue = false;        // the target is a dialogue or barter partner
+static bool s_bDofRunning = false;         // depth of field ran last frame
+static const char* s_pDofSource = "screen centre";
+static float s_fDofDialogueWeight = 0.0f;
+static float s_fDofTurn = 0.0f, s_fDofMove = 0.0f;
+static bool s_bDofHold = false;
+static float s_fDofCalm = 0.0f;            // seconds the turn speed has been below the release speed
+static float s_fDofMotionFade = 1.0f;
 
-// The focus distance and transition for this frame. Mode 2 moves the focus to the dialogue partner's head, eased in
-// log space with a 0.15 s time constant (about 95% in half a second); the transition scales with the focus (the
-// ratio of the settings), so the background behind a near speaker blurs as the distant land does behind the focus.
-// Mode 3 (auto focus) leaves the focus to the backend (the screen centre's depth, eased the same way on the GPU) and
-// sends it the dialogue partner's depth, the fallback for the sky, the ratio and the frame time. Mode 4 (dialogue only)
-// fades the strength in and out with the same time constant and holds the last dialogue focus while fading out.
+// The view depth of a world point with the frame data's camera.
+static float DofViewDepth(const NiPoint3& arPos)
+{
+    const rhi::FrameParams& f = s_kFrameParams;
+    float d[3] = {arPos.x - f.afCameraPos[0], arPos.y - f.afCameraPos[1], arPos.z - f.afCameraPos[2]};
+    return d[0] * f.afView[2] + d[1] * f.afView[6] + d[2] * f.afView[10];
+}
+
+static float DofSmoothstep(float e0, float e1, float x)
+{
+    float t = (x - e0) / (e1 - e0);
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Auto focus's camera motion: the turn speed from the angle between this and the last frame's view direction, the
+// move speed from the camera's position (a jump over 1000 units, a door or a load, counts as standing still). The
+// focus is held above 60 deg/s until the turn has stayed below 30 deg/s for 0.15 s; the blur fades toward none from
+// 45 to 150 deg/s and from 150 to 300 units/s (walking is 90-130, running 3-4 times that: GetActorRunSpeed), eased
+// down with 0.1 s and up with 0.4 s. A dialogue focus has neither.
+static void UpdateDofMotion(float dt, bool abReset)
+{
+    static float s_afFwd[3], s_afPos[3];
+    static bool s_bHave = false;
+    const rhi::FrameParams& f = s_kFrameParams;
+    float afFwd[3] = {f.afView[2], f.afView[6], f.afView[10]};
+    float fLen = sqrtf(afFwd[0] * afFwd[0] + afFwd[1] * afFwd[1] + afFwd[2] * afFwd[2]);
+    if (fLen > 0.0f)
+        for (float& v : afFwd)
+            v /= fLen;
+    if (!abReset && s_bHave && dt > 0.0f)
+    {
+        float c = afFwd[0] * s_afFwd[0] + afFwd[1] * s_afFwd[1] + afFwd[2] * s_afFwd[2];
+        c = c > 1.0f ? 1.0f : c < -1.0f ? -1.0f : c;
+        float d[3] = {f.afCameraPos[0] - s_afPos[0], f.afCameraPos[1] - s_afPos[1], f.afCameraPos[2] - s_afPos[2]};
+        float fDist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        s_fDofTurn = acosf(c) * 57.29578f / dt;
+        s_fDofMove = fDist > 1000.0f ? 0.0f : fDist / dt;
+    }
+    else
+        s_fDofTurn = s_fDofMove = 0.0f;
+    memcpy(s_afFwd, afFwd, sizeof(s_afFwd));
+    memcpy(s_afPos, f.afCameraPos, sizeof(s_afPos));
+    s_bHave = true;
+    if (abReset || s_bDofDialogue)
+    {
+        s_bDofHold = false;
+        s_fDofCalm = 0.0f;
+        s_fDofMotionFade = 1.0f;
+        return;
+    }
+    if (s_fDofTurn > 60.0f)
+    {
+        s_bDofHold = true;
+        s_fDofCalm = 0.0f;
+    }
+    else if (s_bDofHold && s_fDofTurn < 30.0f && (s_fDofCalm += dt) >= 0.15f)
+        s_bDofHold = false;
+    float fWant = 1.0f - std::max(DofSmoothstep(45.0f, 150.0f, s_fDofTurn), DofSmoothstep(150.0f, 300.0f, s_fDofMove));
+    float fTau = fWant < s_fDofMotionFade ? 0.1f : 0.4f;
+    s_fDofMotionFade += (fWant - s_fDofMotionFade) * (1.0f - expf(-dt / fTau));
+}
+
+// The inputs of this frame's focus (the backend keeps the focus itself: a centre-weighted area of the depth with a
+// deadband and dwell, eased on the GPU): the dialogue partner's head depth (followed directly; the dialogue weight
+// eases the blur toward the dialogue look over 0.15 s), else the crosshair's activation point, plus the eye aperture,
+// the dialogue blur range, the motion hold and fade and the frame time.
 static void UpdateDofFocus(rhi::PostProcessParams& arParams)
 {
-    float fSetting = (float)(iDOFFocus.uValue.i < 100 ? 100 : iDOFFocus.uValue.i);
-    float fTransition = (float)(iDOFTransition.uValue.i < 100 ? 100 : iDOFTransition.uValue.i);
-    float fTarget = fSetting;
+    const rhi::FrameParams& kFrame = s_kFrameParams;
+    float fTarget = 0.0f;
     s_bDofDialogue = false;
-    if (iDOF.uValue.i >= 2)
-        if (TESObjectREFR* pRef = DofDialogueTarget())
-            if (NiNode* p3D = (NiNode*)pRef->Get3D())
+    if (TESObjectREFR* pRef = DofDialogueTarget())
+        if (NiNode* p3D = (NiNode*)pRef->Get3D())
+        {
+            NiAVObject* pBone = 0;
+            for (const char* pName : {"Bip01 Head", "Bip01 Neck", "Bip01 Spine2", "Bip01 Spine"})
+                if ((pBone = p3D->GetObjectByName(pName)) != 0)
+                    break;
+            float z = DofViewDepth(pBone ? pBone->GetWorldTranslate() : p3D->GetWorldTranslate());
+            if (z > kFrame.fNear)
             {
-                NiAVObject* pBone = 0;
-                for (const char* pName : {"Bip01 Head", "Bip01 Neck", "Bip01 Spine2", "Bip01 Spine"})
-                    if ((pBone = p3D->GetObjectByName(pName)) != 0)
-                        break;
-                NiPoint3 kPos = pBone ? pBone->GetWorldTranslate() : p3D->GetWorldTranslate();
-                const rhi::FrameParams& f = s_kFrameParams;
-                float d[3] = {kPos.x - f.afCameraPos[0], kPos.y - f.afCameraPos[1], kPos.z - f.afCameraPos[2]};
-                float z = d[0] * f.afView[2] + d[1] * f.afView[6] + d[2] * f.afView[10];   // view depth
-                if (z > f.fNear && (iDOF.uValue.i >= 3 || z < fSetting))
+                fTarget = z;
+                s_bDofDialogue = true;
+            }
+        }
+    // Outside a dialogue: the point the crosshair can activate (a door, an item, an actor within reach).
+    s_pDofSource = s_bDofDialogue ? "dialogue partner" : "screen centre";
+    if (!s_bDofDialogue && !Interface::GetMenuMode())
+        if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+            if (pIM->GetActivateREFR())
+            {
+                float z = DofViewDepth(pIM->GetActivatePickLocation());
+                if (z > kFrame.fNear)
                 {
                     fTarget = z;
-                    s_bDofDialogue = true;
+                    s_pDofSource = "crosshair target";
                 }
             }
     static auto s_kLast = std::chrono::steady_clock::now();
     auto kNow = std::chrono::steady_clock::now();
     float dt = std::chrono::duration<float>(kNow - s_kLast).count();
     s_kLast = kNow;
-    if (iDOF.uValue.i == 4)
-    {
-        if (!s_bDofDialogue && s_fDofFocus > 0.0f)
-            fTarget = s_fDofFocus;   // fading out: keep the speaker's focus
-        float fWant = s_bDofDialogue ? 1.0f : 0.0f;
-        s_fDofFade = dt > 1.0f ? fWant : s_fDofFade + (fWant - s_fDofFade) * (1.0f - expf(-dt / 0.15f));
-        if (!s_bDofDialogue && s_fDofFade < 0.01f)
-            s_fDofFade = 0.0f;
-        arParams.fDofStrength *= s_fDofFade;
-    }
-    else
-        s_fDofFade = 0.0f;
-    if (s_fDofFocus <= 0.0f || dt > 1.0f)
-        s_fDofFocus = fTarget;   // just turned on, or after a pause: no easing from a stale value
-    else
-    {
-        float a = 1.0f - expf(-dt / 0.15f);
-        s_fDofFocus = expf(logf(s_fDofFocus) + (logf(fTarget) - logf(s_fDofFocus)) * a);
-    }
-    s_fDofTargetFocus = fTarget;
+    bool bStale = !s_bDofRunning || dt > 1.0f;   // just turned on, or after a pause: no easing from stale values
+    float fWantWeight = s_bDofDialogue ? 1.0f : 0.0f;
+    s_fDofDialogueWeight = bStale ? fWantWeight
+                                  : s_fDofDialogueWeight + (fWantWeight - s_fDofDialogueWeight) *
+                                                               (1.0f - expf(-dt / 0.15f));
+    UpdateDofMotion(dt, bStale);
     static bool s_bLoggedDialogue = false;   // one RHI.log line when the dialogue focus starts and ends
     if (DofOn() && s_bDofDialogue != s_bLoggedDialogue)
     {
         s_bLoggedDialogue = s_bDofDialogue;
         if (s_bDofDialogue)
-            rhi::Log("Depth of field: dialogue focus on %08X at view depth %.0f (setting %.0f)",
-                     (unsigned)DofDialogueTarget()->GetFormID(), fTarget, fSetting);
+            rhi::Log("Depth of field: dialogue focus on %08X at view depth %.0f",
+                     (unsigned)DofDialogueTarget()->GetFormID(), fTarget);
         else
-            rhi::Log("Depth of field: dialogue focus ended, back to %.0f", fSetting);
+            rhi::Log("Depth of field: dialogue focus ended");
     }
-    arParams.fDofFocus = s_fDofFocus;
-    arParams.fDofTransition = fTransition * s_fDofFocus / fSetting;
-    arParams.bDofAuto = iDOF.uValue.i == 3;
-    arParams.fDofTarget = s_bDofDialogue ? fTarget : 0.0f;
-    arParams.fDofRatio = fTransition / fSetting;
+    arParams.bDofTargetDialogue = s_bDofDialogue;
+    arParams.fDofTarget = fTarget;
+    arParams.fDofDialogueRange = (iDOFDialogueRange.uValue.i < 10 ? 10 : iDOFDialogueRange.uValue.i) / 100.0f;
     arParams.fDofDeltaTime = dt;
-    if (arParams.bDofAuto)
-        arParams.fDofFocus = fSetting;   // the sky's fallback; the backend eases on its own
-    if (!DofOn())
-        s_fDofFocus = 0.0f;
+    arParams.fDofAperture = (iDOFAperture.uValue.i < 1 ? 1 : iDOFAperture.uValue.i) / 100.0f;
+    arParams.fDofProjY = kFrame.afProj[5];
+    arParams.fDofDialogueWeight = s_fDofDialogueWeight;
+    arParams.bDofHold = s_bDofHold;
+    arParams.fDofMotionFade = s_fDofMotionFade;
+    // Focus trace (debug view 4): what the GPU's focus state said a few frames ago, next to this frame's inputs.
+    static unsigned s_uiTraceSeen = 0;
+    static float s_fTraceWait = 0.0f;
+    if (iDOFDebug.uValue.i == 4 && DofOn() && (s_fTraceWait += dt) >= 0.1f && rhi::g_uiDofTraceCount != s_uiTraceSeen)
+    {
+        s_fTraceWait = 0.0f;
+        s_uiTraceSeen = rhi::g_uiDofTraceCount;
+        const volatile float* t = rhi::g_afDofTrace;
+        rhi::Log("Depth of field trace: focus %.0f candidate %.0f wait %.2f settling %d; target %.0f (centre %.0f, "
+                 "old median %.0f, world %.2f; %s); hold %d fade %.2f; turn %.0f deg/s, move %.0f units/s",
+                 t[0], t[1], t[2], t[3] > 0.5f ? 1 : 0, t[6], t[4], t[5], t[7], s_pDofSource, s_bDofHold ? 1 : 0,
+                 s_fDofMotionFade, s_fDofTurn, s_fDofMove);
+    }
+    s_bDofRunning = DofOn();
 }
 
 static const char* DofStatus()
 {
     if (!DofOn())
-        return iDOF.uValue.i > 0 ? "off (strength 0)" : "off";
-    static char s_ac[160];
-    if (iDOF.uValue.i == 4)
-        snprintf(s_ac, sizeof(s_ac), "%s; dialogue only: fade %.2f, focus %.0f", s_fDofFade > 0.0f ? rhi::g_pDofStatus
-                 : "waiting for a dialogue", s_fDofFade, s_fDofFocus);
-    else if (iDOF.uValue.i >= 3)
-        snprintf(s_ac, sizeof(s_ac), "%s; auto focus (%s)", rhi::g_pDofStatus,
-                 s_bDofDialogue ? "dialogue partner" : "screen centre, sky: focus distance");
-    else
-        snprintf(s_ac, sizeof(s_ac), "%s; focus %.0f (target %.0f%s)", rhi::g_pDofStatus, s_fDofFocus,
-                 s_fDofTargetFocus, s_bDofDialogue ? ", dialogue" : "");
+        return iDOF.uValue.i != 0 ? "off (strength 0)" : "off";
+    static char s_ac[200];
+    snprintf(s_ac, sizeof(s_ac), "%s; auto focus on the %s (sky: far away)%s, motion fade %.2f", rhi::g_pDofStatus,
+             s_pDofSource, s_bDofHold ? ", held while turning" : "", s_fDofMotionFade);
     return s_ac;
 }
 static float s_afPrevView[16], s_afPrevProj[16], s_afPrevCamera[3];

@@ -1,6 +1,6 @@
 // Full size: the sharp image blended toward the half-size far blur by the pixel's own blur amount (full at a radius of
-// two half-size texels), then (auto focus) the near layer over it by its coverage; first person pixels keep the sharp
-// image. pc.c = (debug view, near / far, transition / focus, -).
+// two half-size texels), then the near layer over it by its coverage; first person pixels keep the sharp image.
+// pc.c = (debug view, near / far, dialogue blur range, -).
 void main() {
     vec2 p = gl_FragCoord.xy;
     vec2 uv = p * pc.frame.xy;
@@ -11,7 +11,7 @@ void main() {
     float coc = fp ? 0.0 : Coc(z);
     float blend = smoothstep(0.0, 1.0, max(coc, 0.0) * pc.b.z * 0.5);
     vec3 res = mix(col, texture(uTex1, uv).rgb, blend);
-    if (Auto() && !fp) {
+    if (!fp) {
         vec4 nl = texture(uTex5, uv);
         res = mix(res, nl.rgb, nl.a);
     }

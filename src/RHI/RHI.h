@@ -459,25 +459,36 @@ struct PostProcessParams
     float fLutAmount;   // 0..1
     // Lens effects, last in the stage; all 0 skips the pass. Each 0..1; the vignette radius 0..1 moves its start.
     float fVignette, fVignetteRadius, fGrain, fChromatic;
-    // Depth of field (add-depth-of-field), right after AA; off when bDof is false. It reads the depth pyramid's linear
-    // depth (BuildDepthPyramid this frame) and, when CaptureFirstPersonMask ran this frame, the first person mask:
-    // those pixels stay sharp. The blur ramps from 0 at fDofFocus to full at fDofFocus + fDofTransition (view depth,
-    // world units); fDofStrength 0..1 scales the largest blur radius. iDofDebug: 0 off, 1 the linear depth as the stage
-    // reads it, 2 the first person mask, 3 the blur amount (far blue, near orange).
-    // With bDofAuto (mode 3) the backend sets the focus itself: fDofTarget (view depth, the dialogue speaker) when it
-    // is above 0, else the depth at the screen centre, else (the sky) fDofFocus; eased over fDofDeltaTime seconds.
-    // The transition is then the focus times fDofRatio, and pixels nearer than the focus blur too.
+    // Depth of field (add-depth-of-field, refine-dof-auto-focus), right after AA; off when bDof is false. It reads the
+    // depth pyramid's linear depth (BuildDepthPyramid this frame) and, when CaptureFirstPersonMask ran this frame, the
+    // first person mask: those pixels stay sharp. The backend keeps the focus (a 2x1 state image): fDofTarget (view
+    // depth) when above 0, else a centre-weighted area of the depth, else (the sky) far away; eased over fDofDeltaTime
+    // seconds. fDofTarget is the dialogue speaker when bDofTargetDialogue (followed directly), else the crosshair's
+    // activation point (deadband and dwell, as the centre area; used only where the centre area shows that depth).
+    // The blur is the eye model: fDofAperture (1 = a 4 mm pupil) times |1/z - 1/focus| in diopters, scaled to pixels
+    // by fDofProjY (the world projection's vertical scale); fDofDialogueWeight 0..1 mixes it toward the dialogue look
+    // (only what is behind the focus blurs, full at the focus x (1 + fDofDialogueRange)). fDofStrength 0..1 scales the
+    // largest blur radius, fDofMotionFade 0..1 fades it (turning or running); bDofHold freezes the focus (fast turn).
+    // iDofDebug: 0 off, 1 the linear depth as the stage reads it, 2 the first person mask, 3 the blur amount (far
+    // blue, near orange), 4 the focus state read back into g_afDofTrace (a few frames late).
     bool bDof;
-    float fDofFocus, fDofTransition, fDofStrength;
+    float fDofStrength;
     int iDofDebug;
-    bool bDofAuto;
-    float fDofTarget, fDofRatio, fDofDeltaTime;
+    float fDofTarget, fDofDialogueRange, fDofDeltaTime;
+    float fDofAperture, fDofProjY, fDofDialogueWeight, fDofMotionFade;
+    bool bDofTargetDialogue, bDofHold;
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pPostProcessStatus;
 // What the last depth of field pass did ("off", "running" or why it was skipped), set by the render thread.
 extern const char* volatile g_pDofStatus;
+// Auto focus trace (iDofDebug 4), set by the render thread: the focus state (focus and candidate as view depth in
+// world units, candidate time in seconds, 1 while settling on a new focus), then the centre area's target, the
+// 9-sample median of add-depth-of-field, the frame's target (view depth) and the area's weight share on the world;
+// and a count that grows with each update.
+extern volatile float g_afDofTrace[8];
+extern volatile unsigned g_uiDofTraceCount;
 
 struct TonemapParams
 {

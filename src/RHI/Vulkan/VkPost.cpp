@@ -22,6 +22,8 @@ const char* volatile g_pTonemapStatus = "original";
 const char* volatile g_pBloomStatus = "game bloom";
 const char* volatile g_pPostProcessStatus = "not run yet";
 const char* volatile g_pDofStatus = "off";
+volatile float g_afDofTrace[8];
+volatile unsigned g_uiDofTraceCount;
 
 namespace vk
 {
@@ -161,6 +163,13 @@ void VulkanDevice::DestroyPostPass()
         DestroyImage(*p);
         *p = GpuImage();
     }
+    for (uint32_t i = 0; i < kFrames; i++)
+    {
+        if (m_akDofTraceBuf[i].buffer)
+            DestroyBuffer(m_akDofTraceBuf[i]);
+        m_akDofTraceBuf[i] = GpuBuffer();
+        m_abDofTraceWritten[i] = false;
+    }
 }
 
 bool VulkanDevice::EnsurePostPass()
@@ -293,7 +302,8 @@ bool VulkanDevice::EnsurePostImage(GpuImage& r, uint32_t uiWidth, uint32_t uiHei
     kInfo.mipLevels = kInfo.arrayLayers = 1;
     kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     kInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    kInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    kInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     VmaAllocationCreateInfo kAlloc = {};
     kAlloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     if (vmaCreateImage(m_hAllocator, &kInfo, &kAlloc, &r.image, &r.alloc, 0) != VK_SUCCESS)
@@ -418,10 +428,43 @@ void VulkanDevice::W_CaptureFirstPersonMask()
     m_bDynDirty = m_bKeyStateDirty = true;
 }
 
+// Auto focus trace (iDofDebug 4): publishes what this frame slot copied back last time (its fence has been waited
+// for), then copies this frame's focus state into the slot's host-visible buffer. Leaves kFocus in TRANSFER_SRC.
+void VulkanDevice::DofTrace(VkCommandBuffer hCmd, GpuImage& kFocus, float fFar)
+{
+    GpuBuffer& b = m_akDofTraceBuf[m_uiFrame];
+    if (!b.buffer && (!CreateBuffer(32, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, b) || !b.mapped))
+        return;
+    if (m_abDofTraceWritten[m_uiFrame])
+    {
+        vmaInvalidateAllocation(m_hAllocator, b.alloc, 0, VK_WHOLE_SIZE);
+        float af[8];
+        memcpy(af, b.mapped, sizeof(af));
+        for (int i = 0; i < 8; i++)
+            g_afDofTrace[i] = (i < 2 || (i >= 4 && i < 7)) ? af[i] * fFar : af[i];
+        g_uiDofTraceCount = g_uiDofTraceCount + 1;
+    }
+    Transition(hCmd, kFocus, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy kCopy = {};
+    kCopy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    kCopy.imageExtent = {2, 1, 1};
+    vkCmdCopyImageToBuffer(hCmd, kFocus.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.buffer, 1, &kCopy);
+    VkMemoryBarrier2 kBarrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    kBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    kBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    kBarrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    kBarrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    VkDependencyInfo kDep = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    kDep.memoryBarrierCount = 1;
+    kDep.pMemoryBarriers = &kBarrier;
+    vkCmdPipelineBarrier2(hCmd, &kDep);
+    m_abDofTraceWritten[m_uiFrame] = true;
+}
+
 // Depth of field: kIn (full size, shader-read) into hOutView (kOut). W_ApplyPostProcess made its images and
 // pipelines and checked the depth pyramid.
 // Bindings of the CoC pass and the composite: 0 the colour, 1 the far blur (composite), 2 the linear depth, 3 the first
-// person mask, 4 the auto focus (1x1), 5 the near layer (composite); unused ones hold the linear depth.
+// person mask, 4 the focus state (2x1), 5 the near layer (composite); unused ones hold the linear depth.
 void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, GpuImage& kIn, GpuImage& kOut,
                            VkImageView hOutView)
 {
@@ -435,11 +478,16 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
     bool bMask = m_uiDofMaskPresent == m_uiPresents && m_kDofMask.image;
     if (bMask)
         m_kDofMask.lastUse = m_kDofMask.lastMainUse = m_uiSerial;
-    bool bAuto = k.bDofAuto;
 
-    // The largest radius scales with the image height: 8 half-size texels at 1440 lines and full strength.
+    // The largest radius scales with the image height: 8 half-size texels at 1440 lines and full strength, times the
+    // motion fade. The eye model: the blur circle's angle is aperture x 4 mm x |1/z - 1/f| (metres, 70 units each),
+    // its radius in half-size texels that angle x projY x viewport height / 8; over the unfaded largest radius it is
+    // the CoC, so pc.b.x = K with CoC = K (1/f - 1/z) on depths over far. pc.b.y = the dialogue weight, pc.c.z = the
+    // dialogue blur range.
     float fFar = std::max(m_fPyrFar, 1.0f);
-    float fRadius = k.fDofStrength * (float)hh / 90.0f;
+    float fRadius0 = k.fDofStrength * (float)hh / 90.0f;
+    float fFade = std::min(std::max(k.fDofMotionFade, 0.0f), 1.0f);
+    float fVpH = std::max(m_afPyrViewport[3], 1.0f);
     float afBase[16] = {1.0f / hw,
                         1.0f / hh,
                         (float)hw,
@@ -448,20 +496,20 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
                         m_afPyrViewport[1],
                         m_afPyrViewport[2],
                         m_afPyrViewport[3],
-                        k.fDofFocus / fFar,
-                        std::max(k.fDofTransition, 1.0f) / fFar,
-                        fRadius,
-                        (bMask ? 1.0f : 0.0f) + (bAuto ? 2.0f : 0.0f),
+                        std::max(k.fDofAperture, 0.0f) * 0.035f * std::fabs(k.fDofProjY) * fVpH /
+                            (fFar * std::max(fRadius0, 1e-3f)),
+                        std::min(std::max(k.fDofDialogueWeight, 0.0f), 1.0f),
+                        fRadius0 * fFade,
+                        bMask ? 1.0f : 0.0f,
                         (float)w,
                         (float)h,
-                        std::max(k.fDofRatio, 0.01f),
+                        std::max(k.fDofDialogueRange, 0.01f),
                         0.0f};
     const VkImageLayout eRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, eGen = VK_IMAGE_LAYOUT_GENERAL;
     VkImageView hPyr = m_kPyrLinear.sampledView;
 
-    // Auto focus: the eased focus into the other 1x1 image, from the previous one (reset when it is not last frame's).
+    // The focus state into the other image, from the previous one (reset when it is not last frame's).
     GpuImage* pFocus = nullptr;
-    if (bAuto)
     {
         uint32_t uiPrev = m_uiDofFocusIndex, uiNext = uiPrev ^ 1u;
         bool bReset = m_uiDofFocusPresent + 1 != m_uiPresents;
@@ -469,15 +517,20 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
         pFocus = &m_akDofFocus[uiNext];
         if (kPrev.layout != eRead)
             Transition(hCmd, kPrev, eRead);   // never written yet: the reset ignores its contents
-        float afFocus[16] = {1.0f,
-                             1.0f,
-                             1.0f,
-                             1.0f,
+        // pc.frame = (deadband: 0.3 D over the aperture, as a difference of far / view depth; flags: 1 hold, 2 the
+        // target is the dialogue speaker, 4 the target is the crosshair's activation point).
+        float fAperture = std::max(k.fDofAperture, 0.05f);
+        bool bTarget = k.fDofTarget > 0.0f;
+        float afFocus[16] = {(0.3f / fAperture) * fFar / 70.0f,
+                             (k.bDofHold ? 1.0f : 0.0f) + (bTarget && k.bDofTargetDialogue ? 2.0f : 0.0f) +
+                                 (bTarget && !k.bDofTargetDialogue ? 4.0f : 0.0f),
+                             0.0f,
+                             0.0f,
                              m_afPyrViewport[0],
                              m_afPyrViewport[1],
                              m_afPyrViewport[2],
                              m_afPyrViewport[3],
-                             k.fDofFocus / fFar,
+                             1.0f,  // the sky: far away
                              k.fDofTarget > 0.0f ? k.fDofTarget / fFar : 0.0f,
                              std::min(std::max(k.fDofDeltaTime, 0.0f), 0.25f),
                              bReset ? 1.0f : 0.0f,
@@ -487,25 +540,22 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
                              0.0f};
         VkImageView ahF[5] = {hPyr, hPyr, hPyr, hPyr, kPrev.sampledView};
         VkImageLayout aeF[5] = {eGen, eGen, eGen, eGen, eRead};
-        PostDraw(hCmd, *pFocus, pFocus->sampledView, PostPipeline(POST_DOF_FOCUS, VK_FORMAT_R32_SFLOAT), ahF, 5,
-                 afFocus, false, aeF);
+        PostDraw(hCmd, *pFocus, pFocus->sampledView, PostPipeline(POST_DOF_FOCUS, VK_FORMAT_R32G32B32A32_SFLOAT), ahF,
+                 5, afFocus, false, aeF);
+        if (k.iDofDebug == 4)
+            DofTrace(hCmd, *pFocus, fFar);
         Transition(hCmd, *pFocus, eRead);
         kPrev.lastUse = kPrev.lastMainUse = m_uiSerial;
         m_uiDofFocusIndex = uiNext;
         m_uiDofFocusPresent = m_uiPresents;
     }
 
-    VkImageLayout aeLayouts[6] = {eRead, eRead, eGen, bMask ? eRead : eGen, bAuto ? eRead : eGen, eGen};
-    VkImageView ahIn[6] = {kIn.sampledView,
-                           kIn.sampledView,
-                           hPyr,
-                           bMask ? m_kDofMask.sampledView : hPyr,
-                           bAuto ? pFocus->sampledView : hPyr,
-                           hPyr};
+    VkImageLayout aeLayouts[6] = {eRead, eRead, eGen, bMask ? eRead : eGen, eRead, eGen};
+    VkImageView ahIn[6] = {
+        kIn.sampledView, kIn.sampledView, hPyr, bMask ? m_kDofMask.sampledView : hPyr, pFocus->sampledView, hPyr};
     PostDraw(hCmd, m_kDofHalfA, m_kDofHalfA.sampledView, hCoc, ahIn, 5, afBase, false, aeLayouts);
     Transition(hCmd, m_kDofHalfA, eRead);
-    // Auto focus: the near layer from the CoC image before the far gather overwrites it.
-    if (bAuto)
+    // The near layer from the CoC image before the far gather overwrites it.
     {
         PostDraw(hCmd, m_kDofNear, m_kDofNear.sampledView, PostPipeline(POST_DOF_NEAR, eHalf), &m_kDofHalfA.sampledView,
                  1, afBase);
@@ -530,11 +580,8 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
     afComp[12] = (float)k.iDofDebug;
     afComp[13] = m_fPyrNearOverFar;
     ahIn[1] = m_kDofHalfA.sampledView;
-    if (bAuto)
-    {
-        ahIn[5] = m_kDofNear.sampledView;
-        aeLayouts[5] = eRead;
-    }
+    ahIn[5] = m_kDofNear.sampledView;
+    aeLayouts[5] = eRead;
     PostDraw(hCmd, kOut, hOutView, hComp, ahIn, 6, afComp, false, aeLayouts);
 }
 
@@ -602,13 +649,12 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
               EnsurePostImage(m_kDofHalfB, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofHalfB") &&
               PostPipeline(POST_DOF_COC, VK_FORMAT_R16G16B16A16_SFLOAT) &&
               PostPipeline(POST_DOF_BLUR, VK_FORMAT_R16G16B16A16_SFLOAT) &&
-              PostPipeline(POST_DOF_COMPOSITE, kBack.format);
-    if (bOk && bDof && k.bDofAuto)
-        bOk = EnsurePostImage(m_kDofNear, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofNear") &&
-              EnsurePostImage(m_akDofFocus[0], 1, 1, VK_FORMAT_R32_SFLOAT, "DofFocus0") &&
-              EnsurePostImage(m_akDofFocus[1], 1, 1, VK_FORMAT_R32_SFLOAT, "DofFocus1") &&
+              PostPipeline(POST_DOF_COMPOSITE, kBack.format) &&
+              EnsurePostImage(m_kDofNear, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT, "DofNear") &&
+              EnsurePostImage(m_akDofFocus[0], 2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, "DofFocus0") &&
+              EnsurePostImage(m_akDofFocus[1], 2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, "DofFocus1") &&
               PostPipeline(POST_DOF_NEAR, VK_FORMAT_R16G16B16A16_SFLOAT) &&
-              PostPipeline(POST_DOF_FOCUS, VK_FORMAT_R32_SFLOAT);
+              PostPipeline(POST_DOF_FOCUS, VK_FORMAT_R32G32B32A32_SFLOAT);
     // With more than one pass the passes ping-pong between the second scratch image and the first (free once read).
     if (bOk && iPasses > 1)
         bOk = EnsurePostImage(m_kPostScratch2, w, h, kBack.format, "PostScratch2");
