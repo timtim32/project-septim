@@ -30,6 +30,8 @@
 #define FPSUNLOCK_H
 
 #ifdef VIBLIVION
+class TESObjectREFR;
+
 namespace FpsUnlock
 {
     // Main::OnIdle, before the frame timer sample: waits out the iMaxFPS period.
@@ -53,7 +55,9 @@ namespace FpsUnlock
     void HarnessTick();
     // One harness command (FlyCam x y z h p, Heading, VideoMenu ..., RunScriptFile path) or console command, run now;
     // the sHarnessConsole timeline and vibctl's console command use it. Call on the main thread in the world.
-    void RunCommand(const char* apCmd);
+    // apRef: the script's calling reference (vibctl console --ref, or the console's selected reference); the
+    // harness passes none. Harness commands ignore it.
+    void RunCommand(const char* apCmd, TESObjectREFR* apRef = nullptr);
     // Quits as the window's close button does (vibctl quit, the harness's own end).
     void Quit();
     bool QAlwaysActive();

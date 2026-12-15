@@ -326,9 +326,14 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl rows                         # every F10 setting row: section, label, Section:Key, kind, range, value
     vibctl sweep-settings [--only TEXT] # every row to its extremes and back; see "Settings sweep" below
     vibctl console "player.GetPos z"    # as the console, harness commands too (FlyCam, RunScriptFile ...); returns its lines
+    vibctl console --ref 0001C4BC "getpos x"   # on that reference; without --ref the console's selected one (prid carries over)
     vibctl cam 47448 82900 400 90 10    # free camera at x y z heading pitch (degrees, pitch positive looks down); cam off
     vibctl mark Hair-shadow             # a spot from Viblivion-marks.txt (F10 Cheats > Teleport > Mark spot), its hour too
-    vibctl focus 14 --angle 45          # a reference (form ID in hex) fills the view: front, side, top or 45
+    vibctl focus 14 --angle 45          # a reference fills the view: front, side, top or 45
+    vibctl refs [--radius 2000] [--all] # actors (--all: every reference) near the camera, nearest first, with form IDs
+    vibctl ref 0001C4BC                 # position, heading, place, processing/frozen, head bone (moves with animation)
+    vibctl move 0001C4BC X Y Z [HEADING] | --to player | --to mark NAME | --to crosshair   # see "A still scene"
+    vibctl freeze 0001C4BC              # one actor's AI, movement and animation stop in its pose; unfreeze REF|all
     vibctl wait in-world | frames 30 | seconds 2 | shaders-idle [--timeout 60]
     vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
@@ -372,6 +377,26 @@ listens) and lists the load phases.
 One run at a time per game folder: the watchdog holds viblivion-run.lock there, and bench.py takes the same lock, so a
 second start or benchmark waits and names the run it waits for (--no-wait: fails at once). The OS frees the lock when
 its holder dies. Your own game takes no lock.
+
+### A still scene
+
+A REF is a form ID in hex (from `refs`, `pick` or the console), `player`, or `crosshair` (what the HUD names under
+the crosshair; empty in the free camera). `move` puts a reference at x y z (and heading) in the player's worldspace
+or interior, at the player, at a mark in the same place, or on the first surface the camera's centre ray hits,
+facing the camera; it moves the reference into the cell there. `freeze` turns off the actor's own processing (what
+`tai` does for one actor): AI, movement and animation stop, so `pick` on it gives the same values frame after frame.
+The game keeps a list of what vibctl froze: a save writes those actors unfrozen (they stay frozen in the running game),
+and `unfreeze all`, `vibctl quit` and the run's time limit release them. A mark in another worldspace is reached with
+`cow` (the path `coc` takes), within 30 s:
+
+    vibctl start --mark ICMarketDistrict-130024
+    vibctl refs                                  # 0001C4BC Elisa Pierrane ... 184 units away
+    vibctl move 0001C4BC --to crosshair && vibctl freeze 0001C4BC
+    vibctl focus 0001C4BC --angle 45
+    vibctl pick 1512 280                         # her hair: the same draw, depth and colour on every call
+    vibctl unfreeze all
+
+toolchain/tools/checks/world-control.chk checks these commands in one run.
 
 ### Check files
 

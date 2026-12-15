@@ -4,6 +4,7 @@
 // sHarnessConsole timeline, so `vibctl console` runs exactly what a bench scene runs.
 #include "DevTools/DevTools.h"
 #include "DevTools/Channel.h"
+#include "DevTools/World.h"
 
 #include "FpsUnlock.h"
 #include "TESShared/Settings/XINISetting.h"
@@ -11,6 +12,8 @@
 #include "BSShared/BSUtilities.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/Interface.h"
+#include "Oblivion/Interface/InterfaceManager.h"
+#include "OBSE/Access.h"
 #include "Oblivion/Misc/Main.h"
 #include "Oblivion/Misc/SceneGraph.h"
 #include "TESShared/ModelLoader.h"
@@ -50,6 +53,7 @@ int s_iRecent = 0, s_iRecentCount = 0;
 // ---- console capture ------------------------------------------------------------------------------------------------
 bool s_bCapturing = false;
 std::vector<std::string> s_kCaptured;
+}  // namespace
 
 bool InWorld() { return pPlayer && pPlayer->GetParentCell() && pSaveLoadGame && !pSaveLoadGame->GetLoading(); }
 
@@ -74,14 +78,6 @@ float WrapDegrees(float afDeg)
     afDeg = fmodf(afDeg, 360.0f);
     return afDeg < 0.0f ? afDeg + 360.0f : afDeg;
 }
-
-struct CameraInfo
-{
-    NiPoint3 kPos;
-    float fHeading = 0.0f, fPitch = 0.0f;  // degrees; pitch positive looks down
-    float fFovX = 0.0f, fFovY = 0.0f;  // degrees
-    bool bFree = false;
-};
 
 CameraInfo GetCameraInfo()
 {
@@ -111,6 +107,8 @@ CameraInfo GetCameraInfo()
     return k;
 }
 
+namespace
+{
 void WriteCamera(JsonWriter& w, const CameraInfo& k)
 {
     w.BeginObject();
@@ -412,12 +410,24 @@ CommandStatus CmdConsole(Command& c)
         return c.Fail("console needs a command", "args");
     if (!InWorld())
         return c.Fail("not in the world", "state");
+    // The calling reference: --ref, else the console's selected one (prid, a click), as the game's console runs it.
+    TESObjectREFR* pRef = nullptr;
+    if (c.Has("ref"))
+    {
+        std::string kError, kCode;
+        pRef = ResolveRef(c.Arg("ref"), kError, kCode);
+        if (!pRef)
+            return c.Fail(kError, kCode.c_str());
+    }
+    else if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+        pRef = PRIV(pIM, InterfaceManager_pPickRef);
     s_kCaptured.clear();
     s_bCapturing = true;
-    FpsUnlock::RunCommand(kCmd.c_str());
+    FpsUnlock::RunCommand(kCmd.c_str(), pRef);
     s_bCapturing = false;
     JsonWriter& w = c.kResult;
-    w.BeginObject().Member("command", kCmd).Key("lines").BeginArray();
+    w.BeginObject().Member("command", kCmd).Member("ref", pRef ? Hex(pRef->GetFormID()) : std::string());
+    w.Key("lines").BeginArray();
     for (const std::string& k : s_kCaptured)
         w.String(k);
     w.EndArray().Member("note", "lines printed in later frames are not captured").EndObject();
@@ -459,13 +469,6 @@ CommandStatus CmdCam(Command& c)
     c.kStatus = ac;
     return CMD_DONE;
 }
-
-struct Mark
-{
-    std::string kName, kKind, kPlace;
-    float x, y, z, fHeading, fPitch, fHour;
-    int iMode;  // 0 the player, 1 the player with collision off, 2 the free camera
-};
 
 std::string Trim(const std::string& s)
 {
@@ -513,6 +516,40 @@ std::vector<Mark> ReadMarks()
     fclose(f);
     return k;
 }
+}  // namespace
+
+bool FindMark(const std::string& akName, Mark& arMark, std::string& arError)
+{
+    std::vector<Mark> kMarks = ReadMarks();
+    const Mark* pMark = nullptr;
+    for (const Mark& m : kMarks)
+        if (m.kName == akName)
+            pMark = &m;
+    if (!pMark)
+        for (const Mark& m : kMarks)  // as bench.py: an exact name, else the last one it starts
+            if (akName.size() && !_strnicmp(m.kName.c_str(), akName.c_str(), akName.size()))
+                pMark = &m;
+    if (!pMark)
+    {
+        std::string kList;
+        for (const Mark& m : kMarks)
+            kList += (kList.empty() ? "" : ", ") + m.kName;
+        arError = "no mark \"" + akName + "\" in Viblivion-marks.txt; marks: " + (kList.empty() ? "none" : kList);
+        return false;
+    }
+    arMark = *pMark;
+    return true;
+}
+
+bool MarkIsHere(const Mark& m)
+{
+    TESObjectCELL* pCell = pPlayer->GetParentCell();
+    TESWorldSpace* pWorld = pCell->GetWorldSpace();
+    return m.kKind == "interior" ? !pWorld && FormName(pCell) == m.kPlace : pWorld && FormName(pWorld) == m.kPlace;
+}
+
+namespace
+{
 
 // Puts the player (and for a free-camera mark, the camera) at the mark, in the place the player is in now.
 void ApplyMark(const Mark& m)
@@ -557,47 +594,30 @@ CommandStatus CmdMark(Command& c)
 {
     if (!InWorld())
         return c.Fail("not in the world", "state");
-    std::string kName = c.Arg("name");
-    std::vector<Mark> kMarks = ReadMarks();
-    const Mark* pMark = nullptr;
-    for (const Mark& m : kMarks)
-        if (m.kName == kName)
-            pMark = &m;
-    if (!pMark)
-        for (const Mark& m : kMarks)  // as bench.py: an exact name, else the last one it starts
-            if (kName.size() && !_strnicmp(m.kName.c_str(), kName.c_str(), kName.size()))
-                pMark = &m;
-    if (!pMark)
-    {
-        std::string kList;
-        for (const Mark& m : kMarks)
-            kList += (kList.empty() ? "" : ", ") + m.kName;
-        return c.Fail("no mark \"" + kName + "\" in Viblivion-marks.txt; marks: " + (kList.empty() ? "none" : kList),
-                      "unknown");
-    }
-    Mark m = *pMark;
-    TESObjectCELL* pCell = pPlayer->GetParentCell();
-    TESWorldSpace* pWorld = pCell->GetWorldSpace();
-    bool bHere =
-        m.kKind == "interior" ? !pWorld && FormName(pCell) == m.kPlace : pWorld && FormName(pWorld) == m.kPlace;
-    if (bHere)
+    Mark m;
+    std::string kError;
+    if (!FindMark(c.Arg("name"), m, kError))
+        return c.Fail(kError, "unknown");
+    if (MarkIsHere(m))
     {
         ApplyMark(m);
         WriteMark(c, m);
         return CMD_DONE;
     }
+    // Another place: coc for an interior; cow for another worldspace's cell, the CenterOnCell path coc takes
+    // (player.positionworld into ICMarketDistrict from City Isle stalled on the load screen).
     char ac[200];
     if (m.kKind == "interior")
         snprintf(ac, sizeof(ac), "coc %s", m.kPlace.c_str());
     else
-        snprintf(ac, sizeof(ac), "player.positionworld %.0f %.0f %.0f %.0f %s", m.x, m.y, m.z, m.fHeading,
-                 m.kPlace.c_str());
+        snprintf(ac, sizeof(ac), "cow %s %d %d", m.kPlace.c_str(), (int)floorf(m.x / 4096.0f),
+                 (int)floorf(m.y / 4096.0f));
     FpsUnlock::RunCommand(ac);
     // The load takes some frames; then a short settle so the cell is attached before the player is placed.
     auto kSettled = std::make_shared<uint64_t>(0);
     c.kPoll = [m, kSettled](Command& c) {
-        if (Now() - c.fStarted > 60.0)
-            return c.Fail("mark: the load did not finish in 60 s", "timeout");
+        if (Now() - c.fStarted > 30.0)
+            return c.Fail("mark: the load did not finish in 30 s", "timeout");
         if (!InWorld() || Interface::GetMenuMode())
         {
             *kSettled = 0;
@@ -618,18 +638,12 @@ CommandStatus CmdFocus(Command& c)
 {
     if (!InWorld())
         return c.Fail("not in the world", "state");
-    std::string kRef = c.Arg("ref");
-    char* pEnd = nullptr;
-    UInt32 uiId = (UInt32)strtoul(kRef.c_str(), &pEnd, 16);
-    if (kRef.empty() || *pEnd)
-        return c.Fail("focus needs a form ID in hex: " + kRef, "args");
-    TESForm* pForm = TESForm::GetFormByNumericID(uiId);
-    TESObjectREFR* pRef = pForm ? dynamic_cast<TESObjectREFR*>(pForm) : nullptr;
+    std::string kError, kCode;
+    TESObjectREFR* pRef = ResolveRef(c.Arg("ref"), kError, kCode);
     if (!pRef)
-        return c.Fail(pForm ? Hex(uiId) + " is not a reference" : "no form " + Hex(uiId), "unknown");
+        return c.Fail(kError, kCode.c_str());
+    UInt32 uiId = pRef->GetFormID();
     NiAVObject* p3D = pRef->Get3D();
-    if (!p3D || !pRef->GetParentCell())
-        return c.Fail("reference " + Hex(uiId) + " is not in a loaded cell", "state");
     std::string kAngle = c.Arg("angle", "45");
     const NiBound& kBound = p3D->GetWorldBound();
     CameraInfo kNow = GetCameraInfo();
@@ -830,7 +844,8 @@ CommandStatus CmdOverlay(Command& c)
 CommandStatus CmdQuit(Command& c)
 {
     // The reply goes out this frame; the game quits the next.
-    c.kResult.BeginObject().MemberBool("quitting", true).EndObject();
+    int iReleased = ReleaseAllFrozen();
+    c.kResult.BeginObject().MemberBool("quitting", true).Member("released", iReleased).EndObject();
     c.kPoll = [](Command& c) {
         FpsUnlock::Quit();
         return CMD_DONE;
@@ -851,7 +866,9 @@ const Entry kCommands[] = {
     {"wait", CmdWait},       {"events", CmdEvents},
     {"shot", CmdShot},       {"quit", CmdQuit},
     {"overlay", CmdOverlay}, {"reload-shaders", CmdReloadShaders},
-    {"rows", CmdRows},
+    {"rows", CmdRows},       {"move", CmdMove},
+    {"freeze", CmdFreeze},   {"unfreeze", CmdUnfreeze},
+    {"ref", CmdRef},         {"refs", CmdRefs},
 };
 }  // namespace
 

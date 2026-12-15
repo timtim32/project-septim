@@ -1,8 +1,11 @@
 # vibctl: talks to a running development build over its control channel (src/DevTools, README "Live control").
 #
 #   vibctl start [--save NAME] [--mark NAME] [--set Section:Key=Value ...] [--label L]   a short run of its own
-#   vibctl state | get Section:Key | set Section:Key VALUE | console "CMD"
+#   vibctl state | get Section:Key | set Section:Key VALUE | console [--ref REF] "CMD"
 #   vibctl cam X Y Z [HEADING PITCH] | cam off | mark NAME | focus REF [--angle front|side|top|45]
+#   vibctl move REF X Y Z [HEADING] | move REF --to player|crosshair | move REF --to mark NAME
+#   vibctl freeze REF | unfreeze REF|all | ref REF | refs [--radius R] [--all]
+#     (REF: a form ID in hex, player or crosshair)
 #   vibctl wait in-world | frames N | seconds S | shaders-idle [--timeout S]
 #   vibctl events [--since S] [--type T] | shot [X0 Y0 X1 Y1] [--scale S] | ping | quit | stop | runs
 #   vibctl rows | sweep-settings [--only TEXT]
@@ -240,6 +243,18 @@ def fmt_value(v):
     return f'{v["value"]:g}'
 
 
+def fmt_ref(r):
+    name = r['name'] or r['base']['editor_id'] or r['editor_id']
+    where = r['cell'] if r['interior'] else f'{r["worldspace"]} {r["cell"]}'
+    state = ''
+    if r.get('actor'):
+        state = ' | frozen' if r.get('frozen') else (' | processing off' if not r.get('processing') else '')
+    if r.get('disabled'):
+        state += ' | disabled'
+    return (f'{r["ref"]} {name} (base {r["base"]["id"]}) {r["x"]:.1f} {r["y"]:.1f} {r["z"]:.1f} '
+            f'h {r["heading"]:.1f} | {where}{state}')
+
+
 def fmt_draw(d):
     s = d['shader']
     name = s['name'] or f'ps {d["ps"]}'
@@ -325,7 +340,28 @@ def fmt_result(cmd, reply):
         lines += [f'not an ini setting: {u}' for u in r.get('unnamed', [])]
         return '\n'.join(lines)
     if cmd == 'console':
-        return '\n'.join(r['lines']) if r['lines'] else '(no output)'
+        out = '\n'.join(r['lines']) if r['lines'] else '(no output)'
+        return (f'[ref {r["ref"]}] ' if r.get('ref') else '') + out
+    if cmd in ('ref', 'move', 'freeze'):
+        line = fmt_ref(r)
+        if cmd == 'ref' and 'head' in r:
+            h = r['head']
+            bone = '' if h.get('bone', 'Bip01 Head') == 'Bip01 Head' else f' ({h["bone"]})'
+            line += f' | head{bone} {h["x"]:.2f} {h["y"]:.2f} {h["z"]:.2f}'
+        if cmd == 'move':
+            line = f'moved to {r["to"]}: ' + line + (f' | {r["note"]}' if r.get('note') else '')
+        if cmd == 'freeze':
+            line = 'frozen: ' + line + f' | {r["frozen_count"]} frozen'
+        return line
+    if cmd == 'refs':
+        lines = [f'{e["distance"]:7.0f}  ' + fmt_ref(e) for e in r['refs']]
+        lines.append(f'{r["count"]} within {r["radius"]:.0f}' + (f' ({r["skipped"]} not shown)' if r['skipped'] else ''))
+        return '\n'.join(lines)
+    if cmd == 'unfreeze':
+        names = ', '.join(f'{e["ref"]} {e["name"]}'.strip() for e in r['released'])
+        return f'released {len(r["released"])}: {names or "none"}'
+    if cmd == 'quit':
+        return 'quitting' + (f', released {r["released"]} frozen' if r.get('released') else '')
     if cmd == 'cam':
         return fmt_cam(r['camera']) if 'camera' in r else 'camera back to the player'
     if cmd == 'mark':
@@ -387,9 +423,41 @@ def parse_command(words):
             raise Failed('vibctl set Section:Key VALUE')
         return cmd, {'name': rest[0], 'value': rest[1]}, timeout
     if cmd == 'console':
+        args = {}
+        if len(rest) >= 2 and rest[0] == '--ref':
+            args['ref'], rest = rest[1], rest[2:]
         if not rest:
-            raise Failed('vibctl console "COMMAND"')
-        return cmd, {'command': ' '.join(rest)}, timeout
+            raise Failed('vibctl console [--ref REF] "COMMAND"')
+        args['command'] = ' '.join(rest)
+        return cmd, args, timeout
+    if cmd == 'move':
+        usage = 'vibctl move REF X Y Z [HEADING] | move REF --to player|crosshair | move REF --to mark NAME'
+        if len(rest) >= 3 and rest[1] == '--to':
+            if rest[2] == 'mark' and len(rest) == 4:
+                return cmd, {'ref': rest[0], 'to': 'mark', 'mark': rest[3]}, timeout
+            if rest[2] in ('player', 'crosshair') and len(rest) == 3:
+                return cmd, {'ref': rest[0], 'to': rest[2]}, timeout
+            raise Failed(usage)
+        if len(rest) not in (4, 5):
+            raise Failed(usage)
+        try:
+            nums = [float(v) for v in rest[1:]]
+        except ValueError:
+            raise Failed(usage)
+        return cmd, dict(ref=rest[0], **dict(zip(('x', 'y', 'z', 'heading'), nums))), timeout
+    if cmd in ('freeze', 'unfreeze', 'ref'):
+        if len(rest) != 1:
+            raise Failed({'freeze': 'vibctl freeze REF', 'unfreeze': 'vibctl unfreeze REF|all',
+                          'ref': 'vibctl ref REF'}[cmd])
+        return cmd, {'ref': rest[0]}, timeout
+    if cmd == 'refs':
+        p.add_argument('--radius', type=float)
+        p.add_argument('--all', action='store_true')
+        o = parse_args(p, rest)
+        args = {'all': 1} if o.all else {}
+        if o.radius is not None:
+            args['radius'] = o.radius
+        return cmd, args, timeout
     if cmd == 'cam':
         if rest == ['off']:
             return cmd, {'off': 1}, timeout

@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESSaveLoadGame.cpp).
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkBlendController.h"
 #include "Oblivion/Misc/XGamerProfile.h"
 #include "Oblivion/Misc/XNotifyListener.h"
@@ -901,6 +902,14 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
         Interface::ShowText(sCantSaveNow.uValue.str, 0, 1, 1.0f);
         return false;
     }
+#ifdef VIBLIVION_DEV_TOOLS
+    // vibctl freeze: the save stores frozen actors as they were before the freeze (DevTools/World.cpp).
+    struct DevToolsSaveGuard
+    {
+        DevToolsSaveGuard() { devtools::BeforeSave(); }
+        ~DevToolsSaveGuard() { devtools::AfterSave(); }
+    } kDevToolsSaveGuard;
+#endif
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     // 1.2 change: the IO manager replaced the exterior cell loader.
     if (pExteriorCellLoader)
