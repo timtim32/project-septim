@@ -13,13 +13,15 @@ the hold took effect.
 - **THEN** both replies give the same game hour
 
 ### Requirement: Held frames are identical
-While the world is held, FaceGen animation, the film-grain seed, the volumetric fog's jitter and HDR eye adaptation
-SHALL also stand still, so every drawn frame is the same in every probe buffer.
+While the world is held, FaceGen animation, the water's time, the film-grain seed, the volumetric fog's jitter and HDR
+eye adaptation SHALL also stand still, and shadow maps drawn on a cadence SHALL be redrawn every frame, so every drawn
+frame is the same in every probe buffer except pixels that flicker on their own (contact shadows), which SHALL stay
+below 0.1% of the screen.
 
 #### Scenario: Frozen frame is identical
 - **WHEN** at City Isle at 13:00 `vibctl freeze world` is run and then `temporal full final --frames 60` and
   `temporal full world --frames 60`
-- **THEN** both report no pixel changed between any two frames, over water and grass too
+- **THEN** both report less than 0.1% of the pixels changed, none of them over water, and `depth` reports none
 
 ### Requirement: Camera free while held
 While the world is held the camera SHALL stay where it is and still follow `cam`, `focus` and `mark`.

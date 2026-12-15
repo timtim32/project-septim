@@ -1133,6 +1133,11 @@ public:
     std::unordered_map<uint64_t, std::unique_ptr<ShaderModule>> m_kProbeModules;  // by the original's GLSL hash
     uint32_t m_uiProbeBuilt = 0;  // probe variants built in the current probe frame
     void W_SetProbeMode(bool bOn);
+    // World hold (SetWorldFrozen): the held grain seed and volumetric jitter frame, taken at their first use frozen.
+    bool m_bWorldFrozen = false;
+    bool m_bFrozenGrainSet = false, m_bFrozenVolSet = false;
+    uint32_t m_uiFrozenGrain = 0, m_uiFrozenVolFrame = 0;
+    void W_SetWorldFrozen(bool bOn);
     void W_ProbeWorldBegin(uint32_t uiFrame);
     void W_ProbeTap(int iTap);
     // The module to draw in a probe tag pass: its probe variant (built on first use), or p itself when it has none.
@@ -1531,6 +1536,8 @@ public:
     void BuildDepthPyramid() override;
     void DrawDebugView(const DebugViewParams& kParams) override;
     void SetProbeMode(bool bOn) override;
+    void SetWorldFrozen(bool bOn) override;
+    bool GetProfileRows(std::vector<ProfileRow>& kOut, const char* const** pppNames, int* piBuckets) override;
     uint32_t ProbeWorldBegin() override;
     void ProbeTap(int iTap) override;
     void SetDrawSource(const void* pGeometry) override;
@@ -1590,6 +1597,8 @@ public:
         bool haveCpu;
     };
     std::unordered_map<uint64_t, FrameRow> m_kProfRows;
+    std::mutex m_kProfRingMutex;  // m_kProfRing: the last 512 rows for GetProfileRows (written by the worker)
+    std::deque<ProfileRow> m_kProfRing;
     FILE* m_pProfCsv = nullptr;
     double m_dTimestampPeriod = 1.0;
     void ProfInit();

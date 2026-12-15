@@ -65,6 +65,12 @@ void BSTimer::UpdateHiRes()
     }
     double dseconds = (double)(know.QuadPart - s_kLast.QuadPart) / (double)s_kFreq.QuadPart;
     s_kLast = know;
+    if (bHold)
+    {
+        fDelta = 0.0f;
+        iLastFaceGenTime = iCurrentFaceGenTime;
+        return;
+    }
 
     UInt32 iscaleTime = GetTickCount() - iFirstTime;
     iLastFaceGenTime = iCurrentFaceGenTime;
@@ -93,6 +99,19 @@ void BSTimer::UpdateHiRes()
     else
         fDelta = 0.0f;
 }
+
+void BSTimer::SetHold(bool abHold)
+{
+    if (abHold == bHold)
+        return;
+    if (abHold)
+        iHoldStart = GetTickCount();
+    else if (QEnabled())
+        iFirstTime += GetTickCount() - iHoldStart;
+    else  // Disable keeps the difference to the tick count
+        iFirstTime -= GetTickCount() - iHoldStart;
+    bHold = abHold;
+}
 #endif
 
 class INISettingCollection;
@@ -101,6 +120,14 @@ class INISettingCollection;
 // FUNCTION PC1.2.1 0x0047D170 XB1.2.1 ? PC1.2 0x0047CFA0 PC1.1 0x00475E10 PC1.0 0x00475EA0 XB1.0 ?.
 void BSTimer::Update(UInt32 aiTime)
 {
+#ifdef VIBLIVION
+    if (bHold)
+    {
+        fDelta = 0.0f;
+        iLastFaceGenTime = iCurrentFaceGenTime;
+        return;
+    }
+#endif
     UInt32 iscaleTime = aiTime - iFirstTime;
     iLastFaceGenTime = iCurrentFaceGenTime;
     iCurrentFaceGenTime = iscaleTime;

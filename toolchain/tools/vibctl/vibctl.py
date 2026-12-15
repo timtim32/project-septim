@@ -216,7 +216,8 @@ def fmt_state(r):
     place = f'interior {r["cell"]}' if r['interior'] else f'{r["worldspace"]} {r["cell"]}'
     p = r['player']
     return (f'{place} | player {p["x"]:.0f} {p["y"]:.0f} {p["z"]:.0f} {p["heading"]:.1f} | {fmt_cam(r["camera"])} | '
-            f'{r["hour"]:.2f}h {r["weather"]} | {r["fps"]:.1f} fps {r["frame_ms"]:.2f} ms')
+            f'{r["hour"]:.2f}h {r["weather"]} | {r["fps"]:.1f} fps {r["frame_ms"]:.2f} ms'
+            + (' | world frozen' if r.get('world_frozen') else ''))
 
 
 def fmt_inactive(r):
@@ -298,7 +299,13 @@ def fmt_probe(cmd, r):
         if not v:
             return f'temporal {box} {r["buffer"]}: no values over {r["frames"]} frames | {head}'
         return (f'temporal {box} {r["buffer"]} over {r["frames"]} frames: variance mean {v["mean"]:.3g} '
-                f'p95 {v["p95"]:.3g} max {v["max"]:.3g} | changed {r["changed_pct"]}% of {r["with_value"]} px | {head}')
+                f'p95 {v["p95"]:.3g} max {v["max"]:.3g} | changed {r["changed_pct"]}% ({r.get("changed", 0)}) of '
+                f'{r["with_value"]} px'
+                + (f' in {" ".join(str(v) for v in r["changed_bbox"])}, e.g. '
+                   + ' '.join(f'{x},{y}' for x, y in r['changed_samples']) if r.get('changed') else '')
+                + f' | {head}'
+                + ('\n  series ' + ' '.join('-' if v is None else f'{v:.6g}' for v in r['series'])
+                   if 'series' in r else ''))
     if cmd == 'line':
         vals = [f'{p["value"]:.3g}' if 'value' in p else '-' for p in r['points']]
         return f'line {r["buffer"]} ({r["count"]} px): ' + ' '.join(vals) + f' | {head}'
@@ -319,6 +326,50 @@ def fmt_probe(cmd, r):
                   f'{" row " + e["row_class"] if e.get("row_class") else ""}: {e["pct"]}%' for e in r['original']]
         return '\n'.join(lines)
     return json.dumps(r)
+
+
+def fmt_ab(r):
+    st = r['settle']
+    side = lambda k: (f'{st[k]["settle_frames"]} frames' + ('' if st[k]['settled'] else ' (not settled)')
+                      + (' (still building)' if st[k].get('still_building') else ''))
+    lines = [f'ab {r["setting"]} {r["a"]} -> {r["b"]} over {" ".join(str(v) for v in r["region"])}: '
+             f'settled A {side("a")}, B {side("b")}']
+    for name, b in r['buffers'].items():
+        line = (f'  {name:<10} changed {b["changed_pct"]:g}% ({b["changed"]} of {b["compared"]} px) '
+                f'mean {b["mean_abs"]:.3g} max {b["max_abs"]:.3g}')
+        if b['bbox']:
+            line += ' in ' + ' '.join(str(v) for v in b['bbox'])
+        if b['unstable']:
+            line += f' | {b["unstable"]} unstable'
+        if b['absent_a'] or b['absent_b']:
+            line += f' | absent A {b["absent_a"]}' + (f' ({b["absent_a_reason"]})' if b['absent_a'] else '') + \
+                    f' B {b["absent_b"]}' + (f' ({b["absent_b_reason"]})' if b['absent_b'] else '')
+        lines.append(line)
+    g = r['gpu']
+    if isinstance(g, dict):
+        lines.append(f'  gpu ms (median of {g["rows_a"]} and {g["rows_b"]} frames, A -> B):')
+        lines += [f'    {k:<16} {v["a"]:.3f} -> {v["b"]:.3f} ({v["diff"]:+.3f})' for k, v in g['buckets'].items()
+                  if v['a'] or v['b']]
+    else:
+        lines.append(f'  gpu {g}')
+    if r.get('composite'):
+        lines.append(f'  composite {r["composite"]}')
+    return '\n'.join(lines)
+
+
+def ab_composite(reply):
+    """Writes the A | B | difference composite next to the ab shots and names it in the reply."""
+    r = reply.get('result') or {}
+    a, b = r.get('shot_a'), r.get('shot_b')
+    if not reply.get('ok') or not a or not b:
+        return
+    out = os.path.join(os.path.dirname(a), os.path.basename(a)[:-len('-a.png')] + '.png')
+    import imagediff   # toolchain/tools/bench, on the path
+    try:
+        imagediff.composite(a, b, out)
+        r['composite'] = out
+    except (ValueError, OSError, subprocess.CalledProcessError) as e:
+        r['composite_error'] = str(e)
 
 
 def fmt_result(cmd, reply):
@@ -342,6 +393,10 @@ def fmt_result(cmd, reply):
     if cmd == 'console':
         out = '\n'.join(r['lines']) if r['lines'] else '(no output)'
         return (f'[ref {r["ref"]}] ' if r.get('ref') else '') + out
+    if cmd in ('freeze', 'unfreeze') and r.get('target') == 'world':
+        word = 'frozen' if r['world_frozen'] else 'released'
+        return (f'world {word}' + ('' if r['changed'] else ' (already)') + f' (frame {r["frame"]})'
+                + (f' | {r["frozen_actors"]} actors frozen' if r['frozen_actors'] else ''))
     if cmd in ('ref', 'move', 'freeze'):
         line = fmt_ref(r)
         if cmd == 'ref' and 'head' in r:
@@ -388,6 +443,8 @@ def fmt_result(cmd, reply):
         return f'overlay {"on" if r["visible"] else "off"}'
     if cmd in ('probe', 'region', 'line', 'temporal', 'pick', 'draws', 'coverage'):
         return fmt_probe(cmd, r)
+    if cmd == 'ab':
+        return fmt_ab(r)
     if cmd == 'view':
         return f'view {r["view"]}' + (' (probe mode on)' if r['probe_mode'] else '')
     if cmd == 'ping':
@@ -447,7 +504,7 @@ def parse_command(words):
         return cmd, dict(ref=rest[0], **dict(zip(('x', 'y', 'z', 'heading'), nums))), timeout
     if cmd in ('freeze', 'unfreeze', 'ref'):
         if len(rest) != 1:
-            raise Failed({'freeze': 'vibctl freeze REF', 'unfreeze': 'vibctl unfreeze REF|all',
+            raise Failed({'freeze': 'vibctl freeze REF|world', 'unfreeze': 'vibctl unfreeze REF|all|world',
                           'ref': 'vibctl ref REF'}[cmd])
         return cmd, {'ref': rest[0]}, timeout
     if cmd == 'refs':
@@ -555,6 +612,26 @@ def parse_command(words):
         if len(rest) != 1:
             raise Failed('vibctl view BUFFER|off')
         return cmd, {'buffer': rest[0]}, probe_timeout
+    if cmd == 'ab':
+        p.add_argument('name')
+        p.add_argument('a')
+        p.add_argument('b')
+        p.add_argument('--region', nargs='+')
+        p.add_argument('--buffers')
+        p.add_argument('--eps', type=float)
+        o = parse_args(p, rest)
+        args = {'name': o.name, 'a': o.a, 'b': o.b}
+        if o.region and len(o.region) == 1:
+            args['region'] = o.region[0]
+        elif o.region and len(o.region) == 4:
+            args.update(zip(('x0', 'y0', 'x1', 'y1'), (int(v) for v in o.region)))
+        elif o.region:
+            raise Failed('vibctl ab: --region NAME or --region X0 Y0 X1 Y1')
+        if o.buffers:
+            args['buffers'] = o.buffers
+        if o.eps is not None:
+            args['eps'] = o.eps
+        return cmd, args, 660.0
     if cmd == 'draws':
         p.add_argument('--max', type=int)
         o = parse_args(p, rest)
@@ -944,6 +1021,8 @@ def check_lines(a, path, started):
             continue
         cmd, args, timeout = parse_command(words)
         r = request(port, cmd, args, timeout)
+        if cmd == 'ab':
+            ab_composite(r)
         last_cmd, last = cmd, r
         if not r.get('ok'):
             print(f'FAIL {path}:{n}: {line}: {r.get("error")}')
@@ -1002,6 +1081,8 @@ def main(argv):
         cmd, args, timeout = parse_command(a.words)
         port, _ = find_target(a)
         r = request(port, cmd, args, timeout)
+        if cmd == 'ab':
+            ab_composite(r)
         if a.json:
             print(json.dumps(r))
         elif r.get('ok'):

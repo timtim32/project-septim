@@ -3,6 +3,9 @@
 // A freeze is the actor's own processing switch (bProcessMe, what `tai <actor>` flips): Actor::Process returns early
 // and TESObjectCELL::RunAnimations skips the actor, so AI, movement and animation stop in the current pose. The game
 // writes that switch into saves, so TESSaveLoadGame::SaveGame brackets the write with BeforeSave/AfterSave.
+// The world hold (`freeze world`) is separate: BSTimer's hold stops every world clock (game time and the sun, weather,
+// AI, physics, animation, particles, wind, shader time, FaceGen) and the renderer keeps its grain seed and volumetric
+// jitter; actor freezes are untouched by it. A load releases it, and nothing of it is saved.
 #include "DevTools/DevTools.h"
 #include "DevTools/World.h"
 
@@ -16,6 +19,8 @@
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/Menus/HUDInfoMenu.h"
 #include "OBSE/Access.h"
+#include "RHI/RHI.h"
+#include "TESShared/BSTimer.h"
 #include "TESShared/GridCell.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESFullName.h"
@@ -45,6 +50,28 @@ struct Frozen
 };
 std::vector<Frozen> s_kFrozen;
 bool s_bSaving = false;
+bool s_bWorldHeld = false;
+uint64_t s_uiHeldFrame = 0;
+TESForm* s_pHeldPlace = nullptr;  // the worldspace (or interior) the hold began in
+
+TESForm* PlayerPlace()
+{
+    TESObjectCELL* pCell = pPlayer ? pPlayer->GetParentCell() : nullptr;
+    if (!pCell)
+        return nullptr;
+    TESWorldSpace* pWorld = pCell->GetWorldSpace();
+    return pWorld ? (TESForm*)pWorld : (TESForm*)pCell;
+}
+
+void WriteWorldHold(JsonWriter& w, bool abChanged)
+{
+    w.BeginObject().Member("target", "world").MemberBool("world_frozen", s_bWorldHeld).MemberBool("changed", abChanged);
+    if (s_bWorldHeld)
+        w.Member("frame", (unsigned long long)s_uiHeldFrame);
+    else
+        w.Member("frame", (unsigned long long)GetFrame());
+    w.Member("frozen_actors", (int)s_kFrozen.size()).EndObject();
+}
 
 Frozen* FindFrozen(UInt32 auiId)
 {
@@ -445,10 +472,17 @@ CommandStatus CmdFreeze(Command& c)
 {
     std::string kArg = c.Arg("ref");
     if (kArg == "on" || kArg == "off")
-        return c.Fail("the global freeze (time, weather, all AI) is add-frozen-ab-compare's; freeze takes a reference",
-                      "args");
+        return c.Fail("freeze world holds the whole world; freeze REF one actor", "args");
     if (!InWorld())
         return c.Fail("not in the world", "state");
+    if (kArg == "world")
+    {
+        bool bChanged = !s_bWorldHeld;
+        SetWorldHold(true, "vibctl freeze world");
+        WriteWorldHold(c.kResult, bChanged);
+        c.kStatus = "world frozen";
+        return CMD_DONE;
+    }
     TESObjectREFR* pRef = RefArg(c);
     if (!pRef)
         return CMD_FAILED;
@@ -470,7 +504,15 @@ CommandStatus CmdUnfreeze(Command& c)
 {
     std::string kArg = c.Arg("ref");
     JsonWriter& w = c.kResult;
-    if (kArg == "all")
+    if (kArg == "world")
+    {
+        bool bChanged = s_bWorldHeld;
+        SetWorldHold(false, "vibctl unfreeze world");
+        WriteWorldHold(w, bChanged);
+        c.kStatus = "world released";
+        return CMD_DONE;
+    }
+    if (kArg == "all")  // the actors only: the world hold stays
     {
         std::vector<Frozen> kAll = s_kFrozen;
         w.BeginObject().Key("released").BeginArray();
@@ -504,6 +546,38 @@ CommandStatus CmdUnfreeze(Command& c)
     w.EndObject();
     c.kStatus = "unfreeze " + Hex(pRef->GetFormID()) + " " + RefLabel(pRef);
     return CMD_DONE;
+}
+
+void SetWorldHold(bool abHold, const char* apWhy)
+{
+    if (abHold == s_bWorldHeld)
+        return;
+    s_bWorldHeld = abHold;
+    appTimer.SetHold(abHold);
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->SetWorldFrozen(abHold);
+    if (abHold)
+    {
+        s_uiHeldFrame = GetFrame();
+        s_pHeldPlace = PlayerPlace();
+        Event(EV_LOAD, "world frozen (%s)", apWhy);
+    }
+    else
+        Event(EV_LOAD, "world released after %llu frames (%s)", (unsigned long long)(GetFrame() - s_uiHeldFrame),
+              apWhy);
+}
+
+bool WorldHeld() { return s_bWorldHeld; }
+uint64_t WorldHeldFrame() { return s_uiHeldFrame; }
+
+void WorldFrame(bool abLoading)
+{
+    if (!s_bWorldHeld)
+        return;
+    if (abLoading)
+        SetWorldHold(false, "a load started");
+    else if (InWorld() && PlayerPlace() != s_pHeldPlace)
+        SetWorldHold(false, "the player went to another worldspace or interior");
 }
 
 int ReleaseAllFrozen()

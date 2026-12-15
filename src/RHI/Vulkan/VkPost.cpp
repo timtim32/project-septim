@@ -479,8 +479,15 @@ void VulkanDevice::W_ApplyPostProcess(const PostProcessParams& k, TexStorage* pS
     }
     if (bLens)
     {
-        float afLens[16] = {1.0f / w, 1.0f / h, (float)w, (float)h, k.fVignette, k.fVignetteRadius, k.fGrain,
-                            k.fChromatic, (float)(m_uiSerial % 4096u)};
+        uint32_t uiSeed = m_uiSerial % 4096u;
+        if (m_bWorldFrozen)  // the world hold: the grain of the first frame drawn frozen
+        {
+            if (!m_bFrozenGrainSet)
+                m_uiFrozenGrain = uiSeed, m_bFrozenGrainSet = true;
+            uiSeed = m_uiFrozenGrain;
+        }
+        float afLens[16] = {1.0f / w,          1.0f / h, (float)w,     (float)h,     k.fVignette,
+                            k.fVignetteRadius, k.fGrain, k.fChromatic, (float)uiSeed};
         NextTarget();
         PostDraw(hCmd, *pOut, hOutView, hLens, &pIn->sampledView, 1, afLens);
         PassDone();

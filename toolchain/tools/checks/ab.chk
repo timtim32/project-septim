@@ -1,0 +1,41 @@
+# Frozen A/B check (README "Frozen frames and A/B"): City Isle from Save 9 at 13:00 with the probes.chk camera, the
+# world held, the held frame still over 30 frames, contact shadows compared with themselves (no difference) and off
+# against on (a small share of the screen), the world released, quit.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/ab.chk
+# Contact shadows flip a few hundred pixels on their own from frame to frame (about 0.02% of `final` in a held frame);
+# `ab` counts those as unstable and leaves them out, `temporal` counts every pixel that changed.
+start --save "Save 9" --label ab-check
+wait shaders-idle
+console "set gamehour to 13"
+cam 47448 82945 329 71.0 2.6
+wait frames 30
+freeze world
+expect freeze.world_frozen == true
+# Probe mode on and the held frame settled (the volumetric history converges to its one jitter) before measuring.
+probe
+wait frames 60
+temporal full final --frames 30
+expect temporal.changed_pct < 0.1
+ab Display:iContactShadowStrength 100 100 --buffers world,final,depth,sunVis,contact
+expect ab.buffers.world.max_abs == 0
+expect ab.buffers.final.max_abs == 0
+expect ab.buffers.depth.max_abs == 0
+expect ab.buffers.sunVis.max_abs == 0
+expect ab.buffers.contact.max_abs == 0
+expect ab.buffers.world.changed_pct == 0
+expect ab.restored.world_frozen == true
+# Off against on above 0.002 (below one 8-bit step): about 3% of `world`. With --eps 0 every tiny change counts and
+# the share depends on the trees' wind pose at the freeze (8.1 to 10.2% in five runs).
+ab Display:iContactShadowStrength 0 100 --buffers world,contact --eps 0.002
+expect ab.buffers.world.changed_pct > 0.5
+expect ab.buffers.world.changed_pct < 10
+expect ab.buffers.contact.absent_a > 0
+expect ab.settle.a.settled == true
+expect ab.settle.b.settled == true
+expect ab.gpu == not profiled
+expect ab.composite contains .png
+unfreeze world
+expect unfreeze.world_frozen == false
+state
+expect state.world_frozen == false
+quit

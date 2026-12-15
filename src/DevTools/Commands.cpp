@@ -137,6 +137,7 @@ CommandStatus CmdState(Command& c)
     w.Member("fps", s_fFrameMs > 0.0 ? 1000.0 / s_fFrameMs : 0.0).Member("frame_ms", s_fFrameMs);
     const char* pStatus = StatusText();  // what the status line shows now ("": hidden)
     w.Member("status", pStatus ? pStatus : "");
+    w.MemberBool("world_frozen", WorldHeld());
     if (bWorld)
     {
         TESObjectCELL* pCell = pPlayer->GetParentCell();
@@ -239,6 +240,57 @@ void WriteActive(JsonWriter& w, const void* apValue)
         w.Member("needs", pNeeds ? pNeeds : "");
 }
 
+// Parses akValue for the setting's type and, with abStore, stores it; false with arError for a value it cannot take.
+bool StoreValue(Setting* p, const std::string& kValue, bool abStore, std::string& arError)
+{
+    char* pEnd = nullptr;
+    switch (Setting::DataType(p->Key()))
+    {
+        case Setting::ST_BINARY:
+        {
+            bool bOn = kValue == "1" || !_stricmp(kValue.c_str(), "true") || !_stricmp(kValue.c_str(), "on");
+            bool bOff = kValue == "0" || !_stricmp(kValue.c_str(), "false") || !_stricmp(kValue.c_str(), "off");
+            if (!bOn && !bOff)
+                return arError = "not a boolean: " + kValue, false;
+            if (abStore)
+                p->uValue.b = bOn;
+            return true;
+        }
+        case Setting::ST_INT:
+        {
+            long v = strtol(kValue.c_str(), &pEnd, 0);
+            if (pEnd == kValue.c_str() || *pEnd)
+                return arError = "not an integer: " + kValue, false;
+            if (abStore)
+                p->uValue.i = (SInt32)v;
+            return true;
+        }
+        case Setting::ST_UINT:
+        {
+            unsigned long v = strtoul(kValue.c_str(), &pEnd, 0);
+            if (pEnd == kValue.c_str() || *pEnd)
+                return arError = "not an integer: " + kValue, false;
+            if (abStore)
+                p->uValue.u = (UInt32)v;
+            return true;
+        }
+        case Setting::ST_FLOAT:
+        {
+            double v = strtod(kValue.c_str(), &pEnd);
+            if (pEnd == kValue.c_str() || *pEnd)
+                return arError = "not a number: " + kValue, false;
+            if (abStore)
+                p->uValue.f = (float)v;
+            return true;
+        }
+        case Setting::ST_STRING:
+            if (abStore)
+                *p = kValue.c_str();
+            return true;
+        default: return arError = "setting type not supported: " + DisplayKey(p->Key()), false;
+    }
+}
+
 CommandStatus CmdGet(Command& c)
 {
     std::string kKey;
@@ -267,46 +319,9 @@ CommandStatus CmdSet(Command& c)
         return CMD_FAILED;
     if (!c.Has("value"))
         return c.Fail("set needs a value", "args");
-    std::string kOld = ValueText(p), kValue = c.Arg("value");
-    char* pEnd = nullptr;
-    switch (Setting::DataType(p->Key()))
-    {
-        case Setting::ST_BINARY:
-        {
-            bool bOn = kValue == "1" || !_stricmp(kValue.c_str(), "true") || !_stricmp(kValue.c_str(), "on");
-            bool bOff = kValue == "0" || !_stricmp(kValue.c_str(), "false") || !_stricmp(kValue.c_str(), "off");
-            if (!bOn && !bOff)
-                return c.Fail("not a boolean: " + kValue, "args");  // checked first: a bad value changes nothing
-            p->uValue.b = bOn;
-            break;
-        }
-        case Setting::ST_INT:
-        {
-            long v = strtol(kValue.c_str(), &pEnd, 0);
-            if (pEnd == kValue.c_str() || *pEnd)
-                return c.Fail("not an integer: " + kValue, "args");
-            p->uValue.i = (SInt32)v;
-            break;
-        }
-        case Setting::ST_UINT:
-        {
-            unsigned long v = strtoul(kValue.c_str(), &pEnd, 0);
-            if (pEnd == kValue.c_str() || *pEnd)
-                return c.Fail("not an integer: " + kValue, "args");
-            p->uValue.u = (UInt32)v;
-            break;
-        }
-        case Setting::ST_FLOAT:
-        {
-            double v = strtod(kValue.c_str(), &pEnd);
-            if (pEnd == kValue.c_str() || *pEnd)
-                return c.Fail("not a number: " + kValue, "args");
-            p->uValue.f = (float)v;
-            break;
-        }
-        case Setting::ST_STRING: *p = kValue.c_str(); break;
-        default: return c.Fail("setting type not supported: " + DisplayKey(p->Key()), "args");
-    }
+    std::string kOld = ValueText(p), kError;
+    if (!StoreValue(p, c.Arg("value"), true, kError))
+        return c.Fail(kError, "args");  // checked first: a bad value changes nothing
     std::string kName = DisplayKey(p->Key()), kNew = ValueText(p);
     const char* pApplies = Applies(p);
     Event(EV_SETTING, "%s %s -> %s (%s)", kName.c_str(), kOld.c_str(), kNew.c_str(), pApplies);
@@ -872,6 +887,29 @@ const Entry kCommands[] = {
 };
 }  // namespace
 
+Setting* LookupSetting(const std::string& akName)
+{
+    std::string kKey = GameKey(akName);
+    return kKey.empty() ? nullptr : SettingT<INISettingCollection>::stCollection.GetPtr(kKey.c_str());
+}
+
+std::string SettingName(Setting* apSetting) { return DisplayKey(apSetting->Key()); }
+std::string SettingValue(Setting* apSetting) { return ValueText(apSetting); }
+const char* SettingApplies(Setting* apSetting) { return Applies(apSetting); }
+
+bool SetSetting(Setting* apSetting, const std::string& akValue, bool abStore, std::string& arError)
+{
+    std::string kOld = ValueText(apSetting);
+    if (!StoreValue(apSetting, akValue, abStore, arError))
+        return false;
+    if (abStore)
+        Event(EV_SETTING, "%s %s -> %s (%s)", DisplayKey(apSetting->Key()).c_str(), kOld.c_str(),
+              ValueText(apSetting).c_str(), Applies(apSetting));
+    return true;
+}
+
+uint64_t LastSettingBuildFrame() { return LastBuildFrame(); }
+
 void CommandsFrame()
 {
     double fNow = Now();
@@ -919,6 +957,7 @@ void CommandsFrame()
             Event(EV_LOAD, "shaders idle at %.2f s", fNow);
         }
     }
+    WorldFrame(bLoading);
     s_bWasLoading = bLoading;
     s_bWasInWorld = bInWorld;
     TESObjectCELL* pCell = InWorld() ? pPlayer->GetParentCell() : nullptr;

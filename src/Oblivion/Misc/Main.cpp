@@ -4551,9 +4551,15 @@ static void SetWaterStyle()
     static const float kafFoamTune[12] = {13.0f, 31.0f, 1.02f, 0.45f, 0.8f, 0.15f, 0.27f, 0.09f, 0.11f, 0.66f, 0.0f, 0.32f};
     memcpy(k.afFoamTune, kafFoamTune, sizeof(kafFoamTune));
     k.fObjectFoam = 55.0f;   // world units along the view ray
-    // Real seconds, wrapped so the shader keeps its precision (the foam jumps once every 17 minutes).
-    static const auto s_kStart = std::chrono::steady_clock::now();
-    k.fTime = (float)fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - s_kStart).count(), 1024.0);
+    // Real seconds, wrapped so the shader keeps its precision (the foam jumps once every 17 minutes). They stand still
+    // while the world is held (vibctl freeze world, appTimer's hold).
+    static auto s_kLast = std::chrono::steady_clock::now();
+    static double s_fWaterSeconds = 0.0;
+    auto kNow = std::chrono::steady_clock::now();
+    if (!appTimer.QHeld())
+        s_fWaterSeconds += std::chrono::duration<double>(kNow - s_kLast).count();
+    s_kLast = kNow;
+    k.fTime = (float)fmod(s_fWaterSeconds, 1024.0);
     static rhi::WaterParams s_kLogged = {-1};
     if (k.iStyle != s_kLogged.iStyle || k.fWindVelocity != s_kLogged.fWindVelocity ||
         k.fWindDirection != s_kLogged.fWindDirection)
@@ -4923,7 +4929,10 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             adCenter[2] = kCamPos.z;
             double dX = kCamPos.x - c.adCenter[0], dY = kCamPos.y - c.adCenter[1], dZ = kCamPos.z - c.adCenter[2];
             bool bRedraw = !c.bValid || c.fRadius != fR || memcmp(c.afLight, &kL.x, sizeof(c.afLight))
-                || sqrt(dX * dX + dY * dY + dZ * dZ) + fNeed > c.fRadius || s_uiSunFrame % kauiEvery[i] == kauiPhase[i];
+                || sqrt(dX * dX + dY * dY + dZ * dZ) + fNeed > c.fRadius || s_uiSunFrame % kauiEvery[i] == kauiPhase[i]
+                // A held world (vibctl freeze world) redraws every frame: frames with and without a redraw differ
+                // slightly, and a held frame must be the same every frame.
+                || appTimer.QHeld();
             if (!bRedraw)
             {
                 c.fMs = 0.0f;
@@ -5721,7 +5730,7 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         float fRadius = pNi->GetSpecularColor().r;
         double dX = p.x - k.adPos[0], dY = p.y - k.adPos[1], dZ = p.z - k.adPos[2];
         bool bRedraw = !k.bValid || dX * dX + dY * dY + dZ * dZ > 0.25 || fabsf(fRadius - k.fRadius) > 1.0f ||
-                       (s_uiPshFrame + (UInt32)r) % kPshEvery == 0;
+                       (s_uiPshFrame + (UInt32)r) % kPshEvery == 0 || appTimer.QHeld();  // as the sun's cascades
         for (int a = 0; a < nActors && !bRedraw; a++)
         {
             NiPoint3 d = akActor[a] - p;
