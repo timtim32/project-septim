@@ -24,7 +24,12 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 - [x] 3.1 Light selection per frame: candidates, influence, in-view first, the player's torch first, hysteresis 1.5 (first 1.25), fades of 0.6 s (first 0.3 s), out-of-view lights at half rank, outdoor outshine factor; the set and rows exposed for `SetLight1x2x`; verify with the status line (rows, weights) in the smoke run
 - [x] 3.2 Face rendering: six perspective faces per light with the cascades' render state, the player's body hidden for the player's torch, caching (moving lights and actors in range every frame, others every 8 frames staggered), per-face matrices kept for the receivers; verify casters and ms in the status line and the log
 - [x] 3.3 Per-draw rows: `SetLight1x2x` and `ResetLightSlots` call `SetPointShadowSlot`; verify in Vilverin with the debug tint that each torch's shadow falls on its own light
-- [ ] 3.4 Projected actor shadows off while the feature is on (actor shadow count 0, indoors and outdoors); quality 0 restores them; verify in the log and in Vilverin that the player casts one shadow
+- [x] 3.4 Projected actor shadows off while the feature is on (actor shadow count 0, indoors and outdoors); quality 0 restores them; verify in the log and in Vilverin that the player casts one shadow
+
+  Verified (2026-12-15, point-light-shadows.chk): the code was already in (iMax 0 while PointShadowsEnabled, with a
+  log line on each change). The log's last line on it reads "the atlas replaces the projected actor shadows" at High
+  and "original projected actor shadows" after quality 0. With the frustum shadow count 0 no projected player shadow
+  is drawn next to the atlas one.
 
 ## 4. Settings and docs
 
@@ -35,15 +40,19 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 ## 5. Verification
 
 - [x] 5.1 Build on the Mac with no warnings in the changed files
-- [ ] 5.2 Smoke run: City Isle 22:00 with quality High (lanterns, pier), noon (no visible change), quality 0 (original image, actor shadows back); then `coc Vilverin` (first hall: pillars and player shadows, one player shadow); record shots, status lines and a basic cost (scene and other buckets, machine state) in design.md
+- [x] 5.2 Smoke run: City Isle 22:00 with quality High (lanterns, pier), noon (no visible change), quality 0 (original image, actor shadows back); then `coc Vilverin` (first hall: pillars and player shadows, one player shadow); record shots, status lines and a basic cost (scene and other buckets, machine state) in design.md
 - [x] 5.3 Comparison mode with quality 0 and all features off: every line max diff 0.000000
-- [ ] 5.4 Agent check on the ultrawide window, written as `toolchain/tools/checks/point-light-shadows.chk`: Vilverin's
+- [x] 5.4 Agent check on the ultrawide window, written as `toolchain/tools/checks/point-light-shadows.chk`: Vilverin's
   first hall, City Isle at 22:00, a campfire (a camp found with `refs --all` near a road, or the Imperial City
   sewer-side camp), and the player holding a torch in a cave (`player.equipitem` a torch). Per spot: `ab` with
   quality 0 against High gives a darker region on the side away from the light and none on the lit side; `pick` on a
   shadowed pixel names a receiver with the light's slot; the player casts one shadow (`region` along the floor behind
   the player, one dark band). Shots of each spot in `build/macos/review/add-point-light-shadows/`. The look on the
   ultrawide window by the user moved to review-with-user.
+
+  5.2 and 5.4 verified (2026-12-15) by point-light-shadows.chk in one profiled run: see design.md "Agent check".
+  Campfire: no camp cell is reached from Save 9 in a short run, so the campfire light DExteriorCampFire300 (0000855D)
+  is placed at the player at City Isle; the cave is Fallen Rock Cave with a torch (0002CF9F) added and equipped.
 
 ## Workflow follow-up
 

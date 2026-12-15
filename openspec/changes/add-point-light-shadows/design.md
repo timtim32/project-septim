@@ -281,3 +281,29 @@ there is no data migration.
   (14 232, the cobblestone street next to shadowed sidewalks), PAR2023, PAR2008, STLEAF2000/2001, SLS2002, SLS2016
   and SLS2045 did not. That is a gap of the sun cascades' coverage, out of this change's scope (workflow follow-up).
 
+
+## Agent check (2026-12-15)
+
+point-light-shadows.chk, one profiled run from Save 9 (3024x1834 window, 60 fps cap, sound off), quality High.
+Per spot the world is held and `ab` compares quality 0 with High; GPU ms are the median of two 60-frame windows per
+side, alternated.
+
+| Spot | `world` changed | Pixels with a point value | GPU total, High over 0 |
+|---|---:|---:|---:|
+| City Isle 22:00, lanterns and pier | 2.4% | 15.7k | +0.44 / +0.47 / +0.49 ms |
+| City Isle 12:00 | 0% | 0 (outshone) | +0.00 ms |
+| Campfire light placed at the player, 22:00 | 46-67% (small values, the fire lights the scene) | 22k | +0.94 ms (one run) |
+| Vilverin, first hall | 26% | 4.77M | +1.00 / +0.35 / -0.80 ms |
+| Fallen Rock Cave, torch in hand | 95-97% | 1.36M | +1.68 / +1.93 ms |
+
+- The interior GPU differences swing by more than the effect (Vilverin -0.8 to +1.0 ms between runs): at the 60 fps
+  cap the GPU clock follows the load (see the memory note on GPU cost pitfalls). measure-render-costs measures them
+  under fixed conditions.
+- The cave turns about 8% darker overall with the torch (0.173 -> 0.160 mean `world`), and 11% without it
+  (0.068 -> 0.060). So it is the cave's own lights no longer reaching through rock, not the torch shadowing the view.
+  Lit pixels read about 0.93 in `point` there (the light's fade strength s0.45 in the light table at that moment).
+- Most of the cave's centre is drawn last by an original blended layer (moss, `pick`: original, no row), so `point`
+  has no value there; the replaced rock under it carries the shadow.
+- Actor shadows (3.4): the log reads "the atlas replaces the projected actor shadows" at High and "original projected
+  actor shadows" at 0.
+- Shots of each spot in build/macos/review/add-point-light-shadows/.

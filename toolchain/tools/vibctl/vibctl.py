@@ -1043,7 +1043,7 @@ def check_lines(a, path, started):
             kept[words[1]] = last.get('result', {})
             continue
         if words[0] == 'sh':   # a shell command from the folder vibctl runs in; a non-zero exit fails the check
-            p = subprocess.run(' '.join(words[1:]), shell=True, capture_output=True, text=True)
+            p = subprocess.run(line[2:].strip(), shell=True, capture_output=True, text=True)   # the line as written
             res = {'exit': p.returncode, 'out': p.stdout.strip()}
             try:   # a command that prints one JSON object: its fields, for expect
                 parsed = json.loads(res['out'].splitlines()[-1]) if res['out'] else None
