@@ -76,6 +76,7 @@ void VulkanDevice::DestroyPyramidImages()
 
 void VulkanDevice::DestroyFrameDataPass()
 {
+    DestroyProbeView();
     DestroyPyramidImages();
     for (auto& e : m_kDbgPipelines)
         vkDestroyPipeline(m_hDevice, e.second, 0);
@@ -537,6 +538,8 @@ VkPipeline VulkanDevice::DebugViewPipeline(VkFormat eFormat, bool bPyramid)
 
 void VulkanDevice::W_DrawDebugView(const DebugViewParams& k)
 {
+    if (k.iProbeView > 0)
+        W_DrawProbeView(k.iProbeView);  // VkProbes.cpp; the other views draw over it
     if (m_bDbgFailed || !m_pBackBuffer || !m_pBackBuffer->m_pStorage->hasImage)
         return;
     GpuImage& kBack = m_pBackBuffer->m_pStorage->img;

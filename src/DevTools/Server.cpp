@@ -9,6 +9,7 @@
 // No game headers here: the socket headers and the game's Windows shims do not mix.
 #include "DevTools/DevTools.h"
 #include "DevTools/Channel.h"
+#include "RHI/RHI.h"
 
 #include <atomic>
 #include <deque>
@@ -323,9 +324,13 @@ const char* StatusText()
 {
     static std::string s_kShown;
     std::lock_guard<std::mutex> kLock(s_kLock);
-    if (s_fStatusTime < 0.0 || Now() - s_fStatusTime > (s_bStatusError ? 10.0 : 60.0))
+    bool bRecent = s_fStatusTime >= 0.0 && Now() - s_fStatusTime <= (s_bStatusError ? 10.0 : 60.0);
+    // Probe mode (Probes.cpp) stays on the line for as long as it is on.
+    if (!bRecent && !rhi::g_bProbeMode)
         return nullptr;
-    s_kShown = "vibctl: " + s_kStatus;
+    s_kShown = bRecent ? "vibctl: " + s_kStatus : std::string("vibctl:");
+    if (rhi::g_bProbeMode)
+        s_kShown += " [probe mode on]";
     return s_kShown.c_str();
 }
 }  // namespace devtools

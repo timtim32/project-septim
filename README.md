@@ -334,6 +334,7 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
     vibctl reload-shaders               # see "Shader reload" below
+    vibctl probe | region | line | temporal | pick | draws | coverage | view   # see "Render probes" below
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
     vibctl runs | ping
     vibctl check toolchain/tools/checks/smoke.chk
@@ -426,6 +427,68 @@ A file that does not compile keeps its previous text: the image does not change,
 line name the file and line (`failed post/cas.glsl:18: syntax error ...`). Not reloaded: the C++ code, the shaders
 the renderer generates from the game's own (the D3D9 translation, fixed function), and the draw/ sources that go into
 every one of those: a change there needs a restart, and the reply says so.
+
+### Render probes
+
+The renderer's intermediate values as numbers, per pixel, region, line and over frames, and the draw and object behind
+a pixel. Coordinates are back-buffer pixels (`probe` replies give `screen_w`/`screen_h`); the default pixel is the
+centre (the crosshair).
+
+    vibctl probe [X Y]                  # every buffer's value at a pixel; `probe off` ends probe mode
+    vibctl region NAME|X0 Y0 X1 Y1 BUFFER   # mean min max p5 p50 p95, a 16-bin histogram, clipped % for colours
+    vibctl line X0 Y0 X1 Y1 BUFFER      # the value at every pixel along the line
+    vibctl temporal NAME|X0 Y0 X1 Y1 BUFFER [--frames 30]   # per-pixel variance over consecutive frames
+    vibctl pick [X Y]                   # the draw that last wrote colour there, its shader, row, object (with its name) and terms
+    vibctl draws [--max N]              # one frame's draws as data
+    vibctl coverage [NAME|X0 Y0 X1 Y1]  # share of pixels per replacement class and family, and per original shader
+    vibctl view BUFFER|off              # one buffer full screen (F10 Debug > Render probes > Buffer view)
+
+Region names: `full`, `center` (the middle 10% of each side), `crosshair` (9x9 around the centre). A region partly
+off screen fails. The buffers:
+
+| Buffer | What | Where from |
+|---|---|---|
+| `world` | the world target after the AO, contact-shadow and fog composites, before the first-person pass: rgba, display-encoded as the game shades (FP16 with HDR on) | a copy at that point |
+| `final` | the image before the debug views and the UI, as the shot sees it | a copy of the back buffer |
+| `depth`, `distance` | view depth and distance to the camera, world units | the world depth with the frame's projection |
+| `ao`, `contact` | the GTAO term (half size) and the contact-shadow term, 1 unoccluded | their images, when they ran this frame |
+| `sunVis`, `cascade` | the sun visibility and cascade of the pixel's own draw | that draw's light terms |
+| `sunRecord`, `sunShare` | the sun visibility and the sun's share of the light of the last sun receiver at the pixel (also under a blended layer, such as terrain) | the receivers' sun record |
+| `sky` | the sky ambient over the flat ambient (0..2) | that draw's light terms |
+| `point` | the visibility of each shadowed point-light slot, `value` the darkest | that draw's light terms |
+| `fog`, `heightFog` | engine fog and height fog, 0..1 | computed from depth and the frame's fog |
+| `draw` | the ID of the last draw that wrote colour there | the probe tag |
+
+A buffer without a value says why (`absent`): "no sun term" for a draw whose shader has none (an original shader, a
+blended layer), "contact shadows did not run this frame", "sky", and so on. The light terms come from every
+replacement shader, the hand-written ones and the patched translations (hair, grass, leaves) alike.
+
+The first query turns probe mode on (`turned_on` in the reply) and waits until no draw still lacks its probe shader
+(about 3 s the first time in a run); it stays on until `vibctl probe off`, and the status line shows `[probe mode on]`.
+In probe mode the receiver tag of the world passes has four channels: the draw ID and the light terms join the sun
+record, written as colour outputs (hidden surface removal stays on). Every pipeline that writes colour there draws a
+probe variant of its pixel shader; the variants are kept for the run, their pipelines are freed at `probe off`.
+Probe mode on costs about 0.2 ms of GPU time at City Isle (measured: 8.825 against 8.600 ms median); off, the GPU time
+is that of a run without it. Probes need MSAA off.
+
+    $ vibctl pick 1850 1350
+    pick 1850,1350 frame 3100
+      draw 118 scene: SLS2000.pso ADTS | replacement (SLS row, replacement/adts_ps) | ref 000665BC base 0002214C  Architecture\Docks\Anvil\AnvilDockStart01.NIF | AnvilDockStart01:14
+      sunVis 0 | cascade 0 | sunRecord 0 | sunShare 0 | sky 0.6032 | point - (no shadowed point light) | ao 0.6021 | contact 1 | depth 392.5 | world 0.0444 0.0667 0.0625 0 (luminance 0.0617)
+    $ vibctl region 1800 1300 1900 1400 sunVis
+    region 1800 1300 1900 1400 sunVis: mean 0.0485 min 0 max 1 p5 0 p50 0 p95 0.5714 | 5600/10000 px | 4400 absent: no sun term | frame 4111
+    $ vibctl coverage
+    coverage 0 0 3024 1834: replacement 56.59%, original lit 0%, no draw 0% | frame 564
+      replacement SLS/ADTS: 24.46%
+      ...
+
+The buffer view shows `draw` (a colour per draw), `family` (replacement classes in their colours, original lit
+shaders red, other originals grey), `sunVis`, `sunRecord`, `sunShare`, `cascade` (red, green, blue, yellow for 0-3),
+`sky`, `point`, `ao` and `contact` (grey ramps; dark violet where the pixel has no value). F10 Debug > Render probes
+has the probe mode checkbox, the view (the `Display:iProbeView` setting) and the crosshair's draw and terms, refreshed
+twice a second while probe mode is on. A view turns probe mode on and, when it did, off again with the view.
+toolchain/tools/checks/probes.chk checks probe mode, the sun visibility over the dock's shadow and over sunlit grass,
+coverage and a pick at City Isle.
 
 ## Render benchmarks (macOS)
 

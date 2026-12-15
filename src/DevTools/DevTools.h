@@ -69,11 +69,20 @@ void ConsoleLine(const char* apFormat, va_list aArgs);
 const char* StatusText();
 // The frame of the newest event of a type (0: none yet), for `wait shaders-idle`.
 uint64_t LastEventFrame(EventType aeType);
+// Render probes (Probes.cpp): probe mode on or off (as the first probe query and `probe off` do); the crosshair's
+// draw and terms as one line for the overlay, refreshed twice a second while probe mode is on; the buffer view
+// names (index = DebugViewParams::iProbeView).
+void SetProbeMode(bool abOn);
+const char* ProbeCrosshairText();
+extern const char* const kProbeViewNames[];
+extern const int kProbeViewCount;
 #else
 inline void Start(const char*) {}
 inline void Tick() {}
 inline void ConsoleLine(const char*, va_list) {}
 inline const char* StatusText() { return nullptr; }
+inline void SetProbeMode(bool) {}
+inline const char* ProbeCrosshairText() { return ""; }
 #endif
 
 #ifdef VIBLIVION_DEV_TOOLS

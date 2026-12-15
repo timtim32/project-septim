@@ -1,0 +1,27 @@
+# Render probes check (README "Render probes"): a short run at City Isle from the newest save at 13:00, the camera
+# where Save 9 starts, probe mode turned on by the first probe, sun visibility over the dock's shadow and over sunlit
+# grass, coverage, a pick on the dock, probe mode off, quit. The pixel coordinates are for the 3024x1834 back buffer
+# of the default window on this Mac.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/probes.chk
+start --save "Save 9" --label probes-check
+wait shaders-idle
+console "set gamehour to 13"
+cam 47448 82945 329 71.0 2.6
+wait frames 30
+probe
+expect probe.turned_on == true
+expect probe.screen_w == 3024
+expect probe.depth.value > 0
+region 1800 1300 1900 1400 sunVis
+expect region.mean < 0.1
+region 1200 1000 1400 1150 sunVis
+expect region.mean > 0.9
+coverage full
+expect coverage.replacement_pct > 20
+expect coverage.no_tag_pct == 0
+pick 1850 1350
+expect pick.draw.shader.family == ADTS
+expect pick.draw.reference.model contains AnvilDockStart01
+probe off
+expect probe.probe_mode == false
+quit

@@ -923,9 +923,14 @@ CommandStatus RunChannelCommand(Command& c)
     for (const Entry& e : kCommands)
         if (c.kName == e.pName)
             return e.pfn(c);
+    bool bHandled = false;
+    CommandStatus eProbe = RunProbeCommand(c, bHandled);
+    if (bHandled)
+        return eProbe;
     std::string kList;
     for (const Entry& e : kCommands)
         kList += std::string(kList.empty() ? "" : " ") + e.pName;
+    kList += std::string(" ") + kProbeCommandNames;
     return c.Fail("unknown command " + c.kName + " (" + kList + ")", "unknown");
 }
 

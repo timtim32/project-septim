@@ -58,6 +58,10 @@ struct Command
 
 // Commands.cpp: runs a command's first step (main thread, at the safe point).
 CommandStatus RunChannelCommand(Command& arCommand);
+// Probes.cpp: the render probe commands (probe, region, line, temporal, pick, draws, coverage); arHandled false for
+// any other name. kProbeCommandNames lists them for the unknown-command reply.
+CommandStatus RunProbeCommand(Command& arCommand, bool& arHandled);
+extern const char* const kProbeCommandNames;
 // Commands.cpp: once per frame before the queue, for state the commands keep (frame time).
 void CommandsFrame();
 // Watcher.cpp: the shader file watcher (started with the channel), its per-frame step, and `reload-shaders`.

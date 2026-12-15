@@ -100,12 +100,14 @@ bool VulkanDevice::EnsureRecvTag(uint32_t w, uint32_t h)
 {
     w = std::max(w, 1u);
     h = std::max(h, 1u);
-    if (m_kRecvTag.image && m_kRecvTag.width == w && m_kRecvTag.height == h)
+    // Probe mode (VkProbes.cpp): four channels, b the draw ID and a the light terms.
+    VkFormat eFormat = m_bProbeMode ? VK_FORMAT_R32G32B32A32_UINT : VK_FORMAT_R32G32_UINT;
+    if (m_kRecvTag.image && m_kRecvTag.width == w && m_kRecvTag.height == h && m_kRecvTag.format == eFormat)
         return true;
     DestroyImage(m_kRecvTag);
     VkImageCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     kInfo.imageType = VK_IMAGE_TYPE_2D;
-    kInfo.format = VK_FORMAT_R32G32_UINT;   // r sky mark (view depth bits), g sun record
+    kInfo.format = eFormat;   // r sky mark (view depth bits), g sun record (probe mode: b draw ID, a terms)
     kInfo.extent = {w, h, 1};
     kInfo.mipLevels = kInfo.arrayLayers = 1;
     kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -140,7 +142,8 @@ bool VulkanDevice::ActivateRecvTag()
     if (!m_bRecvTagReady || !m_apRT[0] || !m_apRT[0]->m_pStorage->hasImage || m_apRT[0]->m_pStorage->img.samples > 1)
         return false;
     const TexStorage* pTarget = m_apRT[0]->m_pStorage;
-    if (m_uiRecvTagPresent == m_uiPresents && m_pRecvTagTarget == pTarget && m_kRecvTag.image)
+    if (m_uiRecvTagPresent == m_uiPresents && m_pRecvTagTarget == pTarget && m_kRecvTag.image &&
+        (m_kRecvTag.format == VK_FORMAT_R32G32B32A32_UINT) == m_bProbeMode)
         return true;
     EndRendering();   // the next pass on the target takes the tag
     if (!EnsureRecvTag(m_apRT[0]->Width(), m_apRT[0]->Height()))

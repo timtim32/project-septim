@@ -69,6 +69,11 @@ Instance* CreateInstance(Backend eBackend)
 
 Device* g_pActiveDevice;
 
+volatile bool g_bProbeMode;
+static ProbeDescribeFn s_pfnProbeDescribe;
+void SetProbeDescriber(ProbeDescribeFn pfn) { s_pfnProbeDescribe = pfn; }
+ProbeDescribeFn GetProbeDescriber() { return s_pfnProbeDescribe; }
+
 static char s_acScreenshot[MAX_PATH];
 static ShotRegion s_kScreenshotRegion;
 static volatile LONG s_lScreenshotPending;

@@ -629,6 +629,34 @@ const char* LitShaderName(uint64_t uiCode, bool& bPerVertex)
     return nullptr;
 }
 
+}  // namespace vk
+
+// Render probes: what a pixel shader's bytecode is (the generated table and the replacement registry).
+bool DescribePixelShader(uint64_t uiCode, PixelShaderDescription& k)
+{
+    k = PixelShaderDescription();
+    for (const vk::GeneratedShader& g : vk::kGenerated)
+        if (g.uiCode == uiCode)
+        {
+            k.pName = g.pName;
+            k.pFamily = g.pFamily;
+            k.pMacros = g.pMacros;
+            break;
+        }
+    if (const vk::ReplacementEntry* e = vk::Find(uiCode, true))
+    {
+        k.bRow = true;
+        k.iClass = e->uiClass;
+        if (!k.pName)
+            k.pName = e->pName;
+        k.pSource = e->pSource && *e->pSource ? e->pSource : "patched translation";
+    }
+    return k.pName != nullptr;
+}
+
+namespace vk
+{
+
 void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, bool bCount)
 {
     const ReplacementEntry* e = Find(m.codeHash, m.pixel);
