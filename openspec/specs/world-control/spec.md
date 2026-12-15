@@ -63,7 +63,8 @@ actor SHALL succeed and change nothing.
 
 ### Requirement: Unfreeze actors
 `vibctl unfreeze REF` SHALL restore the actor's processing to what it was before vibctl froze it. `vibctl unfreeze
-all` SHALL do so for every actor vibctl froze. The reply SHALL list the actors released.
+all` SHALL do so for every actor vibctl froze, and SHALL leave the world hold (`freeze world`) as it is. The reply
+SHALL list the actors released.
 
 #### Scenario: NPC walks again
 - **WHEN** a frozen NPC that was walking is released with `vibctl unfreeze <NPC>`
@@ -72,6 +73,10 @@ all` SHALL do so for every actor vibctl froze. The reply SHALL list the actors r
 #### Scenario: Unfreeze all
 - **WHEN** two NPCs are frozen and `vibctl unfreeze all` is run
 - **THEN** the reply lists both, and `vibctl ref` reports neither as frozen
+
+#### Scenario: Unfreeze all leaves the world held
+- **WHEN** the world is held with `vibctl freeze world` and `vibctl unfreeze all` is run
+- **THEN** `vibctl state` still reports `world_frozen: true`
 
 ### Requirement: Frozen actors never reach a save
 While actors are frozen by vibctl, a save SHALL store them with their processing as it was before the freeze, and
