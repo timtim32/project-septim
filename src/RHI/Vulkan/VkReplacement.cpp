@@ -249,8 +249,10 @@ std::string ReplacementSource(const char* apSource)
 
 // The translation's shader_main (from "\nvoid shader_main() {" to the entry point) as repl_main: oC0 becomes a local
 // that is returned, and after each multiply by c9 (the sun's colour: the diffuse term, then in the SPECULAR
-// permutations the highlight) the result takes the sun's visibility, computed at the first. Empty when the code has
-// no such multiply.
+// permutations the highlight; HAIR has its highlight first) the result takes the sun's visibility, computed at the
+// first such term that is not zero. A zero term reads visibility 1 without sampling, so taking it at the first term
+// would leave the later ones unshadowed wherever that one vanishes (the hair's highlight lookup on top of the head,
+// where its diffuse is strongest). Empty when the code has no such multiply.
 std::string PatchSm3Lighting(std::string kMain, int iSkip)
 {
     // The body ends with shader_main's closing brace; anything after it (none today) is kept as it is.
@@ -271,7 +273,8 @@ std::string PatchSm3Lighting(std::string kMain, int iSkip)
         uiPos = uiEnd + 1;
         if (kLine.rfind("void shader_main() {", 0) == 0)
         {
-            kOut += "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n    float repl_sunVis = 1.0;\n"
+            kOut += "vec4 repl_main() {\n    vec4 repl_c = vec4(0.0);\n";
+            kOut += "    float repl_sunVis = 1.0;\n    bool repl_sunSet = false;\n"
                     "#ifdef SUN_SHADOWS\n    ssh_sun_prepare();\n#endif\n";
             continue;
         }
@@ -297,9 +300,11 @@ std::string PatchSm3Lighting(std::string kMain, int iSkip)
             uiEnd = kMain.find('\n', uiPos);
             kOut += kMain.substr(uiPos, uiEnd - uiPos + 1);   // the assignment
             uiPos = uiEnd + 1;
+            iSun++;
             kOut += "#ifdef SUN_SHADOWS\n";
-            if (iSun++ == 0)
-                kOut += "    repl_sunVis = ssh_sun_visibility_for(" + kReg + ".xyz);\n";
+            kOut += "    if (!repl_sunSet && any(notEqual(" + kReg + ".xyz, vec3(0.0))))\n    {\n";
+            kOut += "        repl_sunVis = ssh_sun_visibility_for(" + kReg + ".xyz);\n";
+            kOut += "        repl_sunSet = true;\n    }\n";
             kOut += "    " + kReg + ".xyz *= repl_sunVis;\n#endif\n";
         }
     }
@@ -628,6 +633,34 @@ const char* LitShaderName(uint64_t uiCode, bool& bPerVertex)
     bPerVertex = false;
     return nullptr;
 }
+
+}  // namespace vk
+
+// Render probes: what a pixel shader's bytecode is (the generated table and the replacement registry).
+bool DescribePixelShader(uint64_t uiCode, PixelShaderDescription& k)
+{
+    k = PixelShaderDescription();
+    for (const vk::GeneratedShader& g : vk::kGenerated)
+        if (g.uiCode == uiCode)
+        {
+            k.pName = g.pName;
+            k.pFamily = g.pFamily;
+            k.pMacros = g.pMacros;
+            break;
+        }
+    if (const vk::ReplacementEntry* e = vk::Find(uiCode, true))
+    {
+        k.bRow = true;
+        k.iClass = e->uiClass;
+        if (!k.pName)
+            k.pName = e->pName;
+        k.pSource = e->pSource && *e->pSource ? e->pSource : "patched translation";
+    }
+    return k.pName != nullptr;
+}
+
+namespace vk
+{
 
 void VulkanDevice::BuildReplacement(ShaderModule& m, const std::string& kGlsl, bool bCount)
 {

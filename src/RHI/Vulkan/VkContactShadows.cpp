@@ -475,6 +475,7 @@ void VulkanDevice::W_ApplyContactShadows(const ContactShadowParams& k)
     vkCmdPipelineBarrier2(hCmd, &kDep);
     kDepth.layout = SampledLayout(kDepth);
     m_kCsImage.layout = VK_IMAGE_LAYOUT_GENERAL;
+    m_uiCsPresent = m_uiPresents;
 
     // Bindings: 0 depth, 1 the shadow term (compute writes), 2 the shadow term (composite reads).
     auto Push = [&](VkPipelineBindPoint eBind, bool bCompute) {

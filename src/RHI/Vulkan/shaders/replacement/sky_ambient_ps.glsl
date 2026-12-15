@@ -81,7 +81,13 @@ vec3 sky_ambient(vec3 flatAmb) {
     float lum = dot(flatAmb, vec3(0.2126, 0.7152, 0.0722)), c = sky.proj2.w;
     // Contrast c: the variation by direction times 1 + 2c, the floor down to (1 - c/2) of the flat ambient.
     vec3 F = max(1.0 + (sky_F(n) - 1.0) * (1.0 + 2.0 * c), 0.0);
-    return max(flatAmb * (1.0 - 0.5 * c), mix(flatAmb, lum * F, s)) * sky_ao_factor;
+    vec3 amb = max(flatAmb * (1.0 - 0.5 * c), mix(flatAmb, lum * F, s)) * sky_ao_factor;
+#ifdef PROBES
+    // Render probes (VkProbes.cpp): the sky ambient over the flat ambient (luminance).
+    probe_sky = dot(amb, vec3(0.2126, 0.7152, 0.0722)) / max(lum, 1e-4);
+    probe_flags |= 0x80000000u;
+#endif
+    return amb;
 }
 
 // The alpha test of the draw (d3d_alpha_test) without the discard.

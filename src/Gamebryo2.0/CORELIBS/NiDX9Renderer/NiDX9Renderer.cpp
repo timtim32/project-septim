@@ -1243,6 +1243,7 @@ static const unsigned int SourceNormalVertexFVF =
 // FUNCTION PC1.2.1 0x00765990 XB1.2.1 0x825B9278 PC1.2 0x0089E8E0 PC1.1 0x006CA630 PC1.0 0x006CA530 XB1.0 ?.
 void NiDX9Renderer::Do_RenderPoints(NiParticles* pkParticles)
 {
+    rhi::ProbeSourceScope kProbeSource(pkParticles);  // render probes: this geometry's draws
     ((void)0);
 
     if (m_bDeviceLost)
@@ -1506,6 +1507,7 @@ void NiDX9Renderer::Do_RenderPoints(NiParticles* pkParticles)
 // FUNCTION PC1.2.1 0x00766880 XB1.2.1 0x825B97F0 PC1.2 0x0089F7D0 PC1.1 0x006CB450 PC1.0 0x006CB350 XB1.0 ?.
 void NiDX9Renderer::Do_RenderLines(NiLines* pkLines)
 {
+    rhi::ProbeSourceScope kProbeSource(pkLines);  // render probes: this geometry's draws
     ((void)0);
 
     if (m_bDeviceLost)
@@ -3215,6 +3217,7 @@ void NiDX9Renderer::Do_EndBatch()
 
     unsigned int uiRet;
 
+    rhi::ProbeSourceScope kProbeSource(pkGeometry);  // render probes: this geometry's draws
     // Preprocess the pipeline
     uiRet = m_spBatchedShader->PreProcessPipeline(pkGeometry, pkSkinInstance, 
         pkBuffData, m_pkBatchedPropertyState, m_pkBatchedEffectState, 
@@ -5543,6 +5546,7 @@ void NiDX9Renderer::DrawPrimitive(NiGeometry* pkGeometry, NiGeometryData* pkData
 
     unsigned int uiRet;
 
+    rhi::ProbeSourceScope kProbeSource(pkGeometry);  // render probes: this geometry's draws
     // Preprocess the pipeline
     uiRet = pkShader->PreProcessPipeline(pkGeometry, pkSkinInstance,
         pkBuffData, m_pkCurrProp, m_pkCurrEffects, kWorld, kWorldBound);
@@ -5677,6 +5681,7 @@ void NiDX9Renderer::DrawSkinnedPrimitive(NiGeometry* pkGeometry,
     NiGeometryBufferData* pkBuffData = 
         (NiGeometryBufferData*)pkPartitionArray->m_pkBuffData;
 
+    rhi::ProbeSourceScope kProbeSource(pkGeometry);  // render probes: this geometry's draws
     // Preprocess the pipeline
     unsigned int uiRet = pkShader->PreProcessPipeline(pkGeometry,
         pkSkinInstance, pkBuffData, m_pkCurrProp, m_pkCurrEffects, kWorld,

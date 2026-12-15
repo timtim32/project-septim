@@ -115,8 +115,8 @@ struct PipelineDesc
             b.dstAlphaBlendFactor = (VkBlendFactor)k.dstBlendAlpha;
             b.alphaBlendOp = (VkBlendOp)k.blendOpAlpha;
             b.colorWriteMask = k.writeMask[i];
-            if (k.rtFormats[i] == VK_FORMAT_R32G32_UINT)
-                b.blendEnable = VK_FALSE;   // the receiver tag (integer: no blending)
+            if (k.rtFormats[i] == VK_FORMAT_R32G32_UINT || k.rtFormats[i] == VK_FORMAT_R32G32B32A32_UINT)
+                b.blendEnable = VK_FALSE;  // the receiver tag (integer: no blending; four channels in probe mode)
         }
         cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         cb.attachmentCount = uiColorCount;

@@ -39,8 +39,9 @@ What the renderer already has (checked in the code, 2026-12-15):
   Turning it on builds a pipeline variant per world pipeline; the command waits for that (bounded) and says so. With
   probe mode off nothing changes: same pipelines, same passes, same GPU buckets.
 - **Buffers** probes read: `world` (the world target after the AO, contact-shadow and fog composites, before the
-  first-person pass), `final` (the image before the UI), `depth` (linear), `ao`, `contact`, `sunVis`, `sunShare`,
-  `cascade`, `sky`, `point`, `fog` (engine and height fog, computed from depth), `draw`.
+  first-person pass), `final` (the image before the UI), `depth` and `distance`, `ao`, `contact`, `sunVis` and
+  `cascade` (the pixel's own draw), `sunRecord` and `sunShare` (the last sun receiver), `sky`, `point`, `fog` and
+  `heightFog` (computed from depth), `draw`.
 - **Queries** in `vibctl`, all returning numbers:
   - `probe [X Y]`: every buffer's value at a pixel (default: the crosshair).
   - `region NAME|X0 Y0 X1 Y1 BUFFER`: mean, min, max, p5/p50/p95, a histogram, and luminance clipping as a

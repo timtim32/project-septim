@@ -170,7 +170,16 @@ float ssh_sun_filter() {
 
 // The sun's visibility for a term: the filter only where the term is not zero.
 float ssh_sun_visibility_for(vec3 term) {
-    return any(notEqual(term, vec3(0.0))) ? ssh_sun_filter() : 1.0;
+    if (!any(notEqual(term, vec3(0.0))))
+        return 1.0;
+    float vis = ssh_sun_filter();
+#ifdef PROBES
+    // Render probes (VkProbes.cpp): the visibility and cascade of the pixel's sun term.
+    probe_sun = vis;
+    probe_cascade = ssh_i;
+    probe_flags |= 0x20000000u;
+#endif
+    return vis;
 }
 #ifdef SUN_RECORD
 // Writes this fragment into the record (the receiver tag's g; per pixel of the world target: view depth as half in

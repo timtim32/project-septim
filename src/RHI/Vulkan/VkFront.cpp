@@ -765,6 +765,8 @@ HRESULT VulkanDevice::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType, UINT StartVe
 {
     API_TIMER;
     ApiMarkDrawBuffers();
+    if (m_bProbeModeFront)
+        ProbeFrontDraw(PrimitiveCount);
     Emit([this, PrimitiveType, StartVertex, PrimitiveCount]() { W_DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount); });
     return D3D_OK;
 }
@@ -774,6 +776,8 @@ HRESULT VulkanDevice::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType, INT B
 {
     API_TIMER;
     ApiMarkDrawBuffers();
+    if (m_bProbeModeFront)
+        ProbeFrontDraw(primCount);
     Emit([=]() { W_DrawIndexedPrimitive(PrimitiveType, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount); });
     return D3D_OK;
 }
@@ -798,6 +802,8 @@ HRESULT VulkanDevice::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UINT Primi
         return D3DERR_INVALIDCALL;
     // D3D9 unbinds stream 0 after a UP draw.
     SetRef(m_kApi.vb[0], (VkVertexBufferObj*)0);
+    if (m_bProbeModeFront)
+        ProbeFrontDraw(PrimitiveCount);
     EmitData(pData, (size_t)ApiVertexCount(PrimitiveType, PrimitiveCount) * Stride,
              [this, PrimitiveType, PrimitiveCount, Stride](const void* d) { W_DrawPrimitiveUP(PrimitiveType, PrimitiveCount, d, Stride); });
     return D3D_OK;
@@ -817,6 +823,8 @@ HRESULT VulkanDevice::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UIN
     std::vector<uint8_t> k(uiIndexBytes + uiVertexBytes);
     memcpy(k.data(), pIndexData, uiIndexBytes);
     memcpy(k.data() + uiIndexBytes, pVertexData, uiVertexBytes);
+    if (m_bProbeModeFront)
+        ProbeFrontDraw(PrimitiveCount);
     EmitData(k.data(), k.size(), [=](const void* d) {
         W_DrawIndexedPrimitiveUP(PrimitiveType, MinVertexIndex, NumVertices, PrimitiveCount, d, IndexDataFormat,
                                  (const uint8_t*)d + uiIndexBytes, Stride);
@@ -937,7 +945,7 @@ void VulkanDevice::SetWaterParams(const WaterParams& kParams)
 
 void VulkanDevice::DrawDebugView(const DebugViewParams& kParams)
 {
-    if (kParams.iPyramid <= 0 && !kParams.bFrameData && kParams.iSkyAmbient <= 0)
+    if (kParams.iPyramid <= 0 && !kParams.bFrameData && kParams.iSkyAmbient <= 0 && kParams.iProbeView <= 0)
         return;
     DebugViewParams k = kParams;
     Emit([this, k]() { W_DrawDebugView(k); });

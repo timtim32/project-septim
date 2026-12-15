@@ -6,6 +6,8 @@
 #include "RHI/D3D9Defs.h"
 
 #include <stdint.h>
+#include <string>
+#include <vector>
 
 // HRESULT codes.
 #ifndef _FACD3D
@@ -35,6 +37,9 @@ enum Backend
 };
 
 class Device;
+struct ProbeRequest;
+struct ProbeCapture;
+struct ProbeDrawSource;
 struct AmbientOcclusionParams;
 struct ContactShadowParams;
 struct HeightFogParams;
@@ -366,6 +371,31 @@ public:
     // Debug views over the back buffer, after the post stage (see DebugViewParams). No-op elsewhere.
     virtual void DrawDebugView(const DebugViewParams& kParams) { (void)kParams; }
 
+    // Render probes (add-render-probes, development builds; see "Render probes" below). SetProbeMode turns probe mode
+    // on or off from the next world draw. ProbeWorldBegin marks the start of the world draw (returns the probe frame
+    // number the draws until the next call belong to); ProbeTap is where a capture's images are copied. SetDrawSource
+    // names the geometry the next draws belong to (null: none). RequestProbe asks for a capture at the next taps;
+    // TakeProbeCapture hands the oldest finished one of request uiId to the game thread. All no-ops on backends without
+    // probes.
+    virtual void SetProbeMode(bool bOn) { (void)bOn; }
+    virtual uint32_t ProbeWorldBegin() { return 0; }
+    virtual void ProbeTap(int iTap) { (void)iTap; }
+    virtual void SetDrawSource(const void* pGeometry) { (void)pGeometry; }
+    virtual void RequestProbe(const ProbeRequest& kRequest) { (void)kRequest; }
+    virtual bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut)
+    {
+        (void)uiId;
+        (void)kOut;
+        return false;
+    }
+    // The draw sources the front end recorded for a probe frame (kept for the last 4); false when it is gone.
+    virtual bool GetProbeSources(uint32_t uiProbeFrame, std::vector<ProbeDrawSource>& kOut)
+    {
+        (void)uiProbeFrame;
+        (void)kOut;
+        return false;
+    }
+
     // Debug overlay (RHI/DebugOverlay.cpp, Dear ImGui): triangles to draw over the back buffer at the next Present,
     // as one OverlayFrame blob (see below), textured with pFont (a D3DFMT_A8 texture). No-op elsewhere.
     virtual void DrawOverlay(Texture* pFont, const void* pFrame, UINT uiBytes) { (void)pFont, (void)pFrame, (void)uiBytes; }
@@ -678,6 +708,8 @@ struct DebugViewParams
     // from the south (z up), exposed so the flat ambient is mid grey. 1: the sky ambient as the shaders light with
     // it; 2: exaggerated (strength 1, no floor, the difference to the flat ambient times 4). Needs SetSkyAmbient.
     int iSkyAmbient;
+    // Render probes: a probe buffer full screen (DevTools/Probes.cpp kViewNames; 0 off). Needs probe mode.
+    int iProbeView;
 };
 
 // Sky ambient: ambient light that depends on which way a surface faces, from the weather colours of FrameParams.
@@ -748,8 +780,119 @@ void EvalSkyAmbient(const SkyAmbientParams& k, const float* pN, float* pRGB);
 // What the last depth pyramid and debug view did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pDepthPyramidStatus;
 
+// ---- Render probes (add-render-probes; development builds) --------------------------------------------------------
+// Probe mode widens the receiver tag to four channels on every world-target pass: r the sky mark and g the sun record
+// as without it, b the draw ID (the index of the last draw that wrote colour there, ~0 none), a the light terms the
+// receivers recorded (kProbeTerm* below). A capture copies a rectangle of the world target, its depth, the tag and the
+// AO and contact-shadow terms at the world tap (before the first-person pass), and of the back buffer at the final tap
+// (before the UI), plus the frame's draw table.
+enum
+{
+    kProbeTapWorld = 0,
+    kProbeTapFinal = 1
+};
+// The tag's a (0 for a draw without light terms): the sun visibility of its sun term in bits 0-5 (x/63), the sky
+// ambient over the flat ambient in bits 6-11 (x/31.5: 0..2), point-light visibility for slots 0..2 in bits 12-15,
+// 16-19, 20-23 (x/15), the cascade in bits 24-26 (7 none), and the flags below.
+enum : uint32_t
+{
+    kProbeTermSun = 1u << 29,  // the draw has a sun term (its visibility is in the tag's g)
+    kProbeTermPoint = 1u << 30,  // the draw has a shadowed point-light term
+    kProbeTermSky = 1u << 31,  // the draw has a sky-ambient term
+};
+struct ProbeRequest
+{
+    uint32_t uiId;  // returned in the capture
+    int x0, y0, x1, y1;  // back-buffer pixels, x1 and y1 exclusive
+    bool bDraws;  // copy the frame's draw table too
+    uint32_t uiFrames;  // captures of consecutive frames (each its own ProbeCapture), at least 1
+};
+// One draw of a probe frame as the backend saw it.
+struct ProbeDrawInfo
+{
+    uint32_t uiId;
+    char acPass[40];  // the innermost event label ("" without labels)
+    uint32_t uiTargetW, uiTargetH, uiTargetFormat;  // render target 0 (Vulkan format)
+    bool bTagPass;  // drawn on the world target with the probe tag
+    uint64_t uiVSHash, uiPSHash;  // D3D9 bytecode hashes (0: fixed function)
+    uint8_t ucReplClass;  // 1-based replacement class of the module drawn, 0 none
+    bool bReplaced;  // drawn with the replacement module
+    bool bTerms;  // the module writes light terms
+    bool bBlend;
+    uint8_t ucSrcBlend, ucDstBlend, ucWriteMask;
+};
+// One draw as the front end saw it: the geometry it belongs to (DescribeDrawSource below).
+struct ProbeDrawSource
+{
+    char acGeometry[64];
+    char acModel[96];
+    char acBase[48];  // base object's editor ID
+    char acName[64];  // base object's name in game (an NPC's, a creature's, an item's), empty if it has none
+    uint32_t uiRef, uiBaseId;  // form IDs, 0 none
+    uint32_t uiPrimitives;
+    const void* pGeometry;  // only to tell draws of one geometry apart; never dereferenced after the frame
+};
+struct ProbeCapture
+{
+    uint32_t uiId = 0, uiProbeFrame = 0;
+    uint32_t uiVariantsBuilt = 0;  // probe shader variants built during the frame (>0: not every draw had one yet)
+    uint32_t uiVariants = 0;  // probe shader variants in total
+    bool bProbeMode = false;
+    int iBackW = 0, iBackH = 0;
+    // World tap: the rectangle in world-target pixels.
+    bool bWorld = false;
+    int iWorldW = 0, iWorldH = 0, wx0 = 0, wy0 = 0, ww = 0, wh = 0;
+    std::vector<float> kWorld;  // rgba per pixel
+    std::vector<float> kDepth;  // device depth (D3D: 0 near, 1 far)
+    bool bTag = false;
+    std::vector<uint32_t> kTag;  // rgba per pixel
+    bool bAO = false, bContact = false;
+    std::vector<float> kAO, kContact;  // 1 = unoccluded
+    // Final tap.
+    bool bFinal = false;
+    int fx0 = 0, fy0 = 0, fw = 0, fh = 0;
+    std::vector<float> kFinal;  // rgba per pixel
+    std::vector<ProbeDrawInfo> kDraws;
+    uint32_t uiDrawCount = 0;
+};
+// What a pixel shader's bytecode (FNV-1a 64, ProbeDrawInfo::uiPSHash) is: its package entry, HLSL family and macros,
+// and whether the replacement registry has a row for it (its class, and its hand-written source or "patched
+// translation"). False when the shader is not in the lit-shader table or the registry.
+struct PixelShaderDescription
+{
+    const char* pName = nullptr;
+    const char* pFamily = nullptr;
+    const char* pMacros = nullptr;
+    bool bRow = false;
+    int iClass = 0;
+    const char* pSource = nullptr;
+};
+bool DescribePixelShader(uint64_t uiCode, PixelShaderDescription& k);
+// The game's describer of a draw source (geometry pointer); set by the game, called on the game thread in probe mode.
+typedef void (*ProbeDescribeFn)(const void* pGeometry, ProbeDrawSource& kOut);
+void SetProbeDescriber(ProbeDescribeFn pfn);
+ProbeDescribeFn GetProbeDescriber();
+// Read by engine code that names draw sources: true while probe mode is on.
+extern volatile bool g_bProbeMode;
+
 // The device the renderer created (for engine code that marks passes without access to the renderer).
 extern Device* g_pActiveDevice;
+
+// Render probes: names the geometry the draws in this scope belong to (no-op outside probe mode).
+struct ProbeSourceScope
+{
+    bool bOn;
+    explicit ProbeSourceScope(const void* pGeometry) : bOn(g_bProbeMode && g_pActiveDevice)
+    {
+        if (bOn)
+            g_pActiveDevice->SetDrawSource(pGeometry);
+    }
+    ~ProbeSourceScope()
+    {
+        if (bOn && g_pActiveDevice)
+            g_pActiveDevice->SetDrawSource(nullptr);
+    }
+};
 
 struct ScopedEvent
 {

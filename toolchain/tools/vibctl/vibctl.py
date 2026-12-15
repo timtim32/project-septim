@@ -6,6 +6,9 @@
 #   vibctl wait in-world | frames N | seconds S | shaders-idle [--timeout S]
 #   vibctl events [--since S] [--type T] | shot [X0 Y0 X1 Y1] [--scale S] | ping | quit | stop | runs
 #   vibctl rows | sweep-settings [--only TEXT]
+#   vibctl probe [X Y] | probe off | pick [X Y] | region NAME|X0 Y0 X1 Y1 BUFFER | line X0 Y0 X1 Y1 BUFFER
+#   vibctl temporal NAME|X0 Y0 X1 Y1 BUFFER [--frames N] | draws [--max N] | coverage [NAME|X0 Y0 X1 Y1]
+#   vibctl view BUFFER|off
 #   vibctl check FILE.chk ...
 #
 # Which game: --port N, or --attach user (the user's own game), else the current run (build/<platform>/runs/
@@ -227,6 +230,82 @@ def fmt_row(row):
     return f'{row["section"]} / {row["label"]}: {row["name"]} {row["kind"]} {rng} = {row["value"]}{fmt_inactive(row)}'
 
 
+def fmt_value(v):
+    if 'absent' in v:
+        return f'- ({v["absent"]})'
+    if 'slots' in v:
+        return f'{v["value"]:g} (slots {" ".join(f"{s:g}" for s in v["slots"])})'
+    if isinstance(v.get('value'), list):
+        return ' '.join(f'{c:.4g}' for c in v['value']) + f' (luminance {v["luminance"]:.4g})'
+    return f'{v["value"]:g}'
+
+
+def fmt_draw(d):
+    s = d['shader']
+    name = s['name'] or f'ps {d["ps"]}'
+    row = d['replacement']
+    how = d['drawn_with'] + (f' ({row["class"]} row, {row["source"]})' if row['row'] else ' (no row)')
+    line = f'draw {d["id"]} {d["pass"] or "-"}: {name} {s["family"]} {s["macros"]}'.rstrip() + f' | {how}'
+    if d['blend']['on']:
+        line += f' | blend {d["blend"]["src"]}/{d["blend"]["dst"]}'
+    if 'reference' in d:
+        ref = d['reference']
+        name = f' "{ref["name"]}"' if ref.get('name') else ''
+        line += f' | ref {ref["ref"]}{name} base {ref["base"]} {ref["base_editor_id"]} {ref["model"]}'
+    if d.get('geometry'):
+        line += f' | {d["geometry"]}'
+    return line
+
+
+def fmt_probe(cmd, r):
+    if cmd == 'probe' and 'probe_mode' in r:
+        return 'probe mode off' + ('' if r.get('was_on') else ' (was off)')
+    head = f'frame {r["frame"]}' + (' (probe mode turned on)' if r.get('turned_on') else '')
+    if cmd == 'probe':
+        lines = [f'probe {r["x"]},{r["y"]} {head}']
+        for k in ('world', 'final', 'depth', 'distance', 'ao', 'contact', 'sunVis', 'sunRecord', 'sunShare', 'cascade',
+                  'sky', 'point', 'fog', 'heightFog', 'draw'):
+            lines.append(f'  {k:<10} {fmt_value(r[k])}')
+        return '\n'.join(lines)
+    if cmd in ('region', 'temporal'):
+        box = ' '.join(str(v) for v in r['region'])
+        if cmd == 'region':
+            if not r.get('with_value'):
+                return f'region {box} {r["buffer"]}: no values ({r.get("absent_reason", "")}) | {head}'
+            line = (f'region {box} {r["buffer"]}: mean {r["mean"]:.4g} min {r["min"]:.4g} max {r["max"]:.4g} '
+                    f'p5 {r["p5"]:.4g} p50 {r["p50"]:.4g} p95 {r["p95"]:.4g} | {r["with_value"]}/{r["pixels"]} px')
+            if 'clipped_pct' in r:
+                line += f' | clipped {r["clipped_pct"]}%'
+            if r.get('absent'):
+                line += f' | {r["absent"]} absent: {r["absent_reason"]}'
+            return line + f' | {head}'
+        v = r.get('variance')
+        if not v:
+            return f'temporal {box} {r["buffer"]}: no values over {r["frames"]} frames | {head}'
+        return (f'temporal {box} {r["buffer"]} over {r["frames"]} frames: variance mean {v["mean"]:.3g} '
+                f'p95 {v["p95"]:.3g} max {v["max"]:.3g} | changed {r["changed_pct"]}% of {r["with_value"]} px | {head}')
+    if cmd == 'line':
+        vals = [f'{p["value"]:.3g}' if 'value' in p else '-' for p in r['points']]
+        return f'line {r["buffer"]} ({r["count"]} px): ' + ' '.join(vals) + f' | {head}'
+    if cmd == 'pick':
+        d = r['draw']
+        top = fmt_draw(d) if isinstance(d, dict) else f'no draw: {r.get("reason", d)}'
+        terms = ' | '.join(f'{k} {fmt_value(v)}' for k, v in r['terms'].items())
+        return f'pick {r["x"]},{r["y"]} {head}\n  {top}\n  {terms}'
+    if cmd == 'draws':
+        lines = [fmt_draw(d) for d in r['draws']]
+        lines.append(f'{r["count"]} draws recorded, {r["world_draws"]} on the world target | {head}')
+        return '\n'.join(lines)
+    if cmd == 'coverage':
+        lines = [f'coverage {" ".join(str(v) for v in r["region"])}: replacement {r["replacement_pct"]}%, original lit '
+                 f'{r["original_lit_pct"]}%, no draw {r["no_draw_pct"]}% | {head}']
+        lines += [f'  replacement {e["class"]}/{e["family"]}: {e["pct"]}%' for e in r['replacement']]
+        lines += [f'  original {e["shader"]} {e["family"]}{" (lit)" if e["lit"] else ""}'
+                  f'{" row " + e["row_class"] if e.get("row_class") else ""}: {e["pct"]}%' for e in r['original']]
+        return '\n'.join(lines)
+    return json.dumps(r)
+
+
 def fmt_result(cmd, reply):
     r = reply.get('result', {})
     if cmd == 'state':
@@ -271,6 +350,10 @@ def fmt_result(cmd, reply):
         return f'{r["path"]} {r["width"]}x{r["height"]}'
     if cmd == 'overlay':
         return f'overlay {"on" if r["visible"] else "off"}'
+    if cmd in ('probe', 'region', 'line', 'temporal', 'pick', 'draws', 'coverage'):
+        return fmt_probe(cmd, r)
+    if cmd == 'view':
+        return f'view {r["view"]}' + (' (probe mode on)' if r['probe_mode'] else '')
     if cmd == 'ping':
         return f'ok, frame {reply["frame"]}, {"in the world" if r["in_world"] else "not in the world"}'
     if cmd == 'reload-shaders':
@@ -365,6 +448,49 @@ def parse_command(words):
         if rest not in (['on'], ['off']):
             raise Failed('vibctl overlay on|off')
         return cmd, {'state': rest[0]}, timeout
+    # Render probes (README "Render probes"): the first query turns probe mode on and may wait for its shaders.
+    probe_timeout = 45.0
+    if cmd in ('probe', 'pick'):
+        if cmd == 'probe' and rest == ['off']:
+            return cmd, {'state': 'off'}, timeout
+        if len(rest) not in (0, 2):
+            raise Failed(f'vibctl {cmd} [X Y]' + (' | probe off' if cmd == 'probe' else ''))
+        return cmd, dict(zip(('x', 'y'), (int(v) for v in rest))), probe_timeout
+    if cmd in ('region', 'temporal', 'coverage'):
+        p.add_argument('where', nargs='*')
+        if cmd == 'temporal':
+            p.add_argument('--frames', type=int, default=30)
+        o = parse_args(p, rest)
+        words = list(o.where)
+        args = {}
+        if cmd != 'coverage':
+            if not words:
+                raise Failed(f'vibctl {cmd} NAME|X0 Y0 X1 Y1 BUFFER' + (' --frames N' if cmd == 'temporal' else ''))
+            args['buffer'] = words.pop()
+        if len(words) == 1:
+            args['region'] = words[0]
+        elif len(words) == 4:
+            args.update(zip(('x0', 'y0', 'x1', 'y1'), (int(v) for v in words)))
+        elif words or cmd != 'coverage':
+            raise Failed(f'vibctl {cmd}: a region is a name (full, center, crosshair) or X0 Y0 X1 Y1')
+        if cmd == 'temporal':
+            args['frames'] = o.frames
+            return cmd, args, probe_timeout + o.frames / 10.0
+        return cmd, args, probe_timeout
+    if cmd == 'line':
+        if len(rest) != 5:
+            raise Failed('vibctl line X0 Y0 X1 Y1 BUFFER')
+        args = dict(zip(('x0', 'y0', 'x1', 'y1'), (int(v) for v in rest[:4])))
+        args['buffer'] = rest[4]
+        return cmd, args, probe_timeout
+    if cmd == 'view':
+        if len(rest) != 1:
+            raise Failed('vibctl view BUFFER|off')
+        return cmd, {'buffer': rest[0]}, probe_timeout
+    if cmd == 'draws':
+        p.add_argument('--max', type=int)
+        o = parse_args(p, rest)
+        return cmd, ({'max': o.max} if o.max is not None else {}), probe_timeout
     # Unknown here: the game answers with its list.
     return cmd, {}, timeout
 

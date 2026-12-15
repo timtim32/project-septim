@@ -31,9 +31,9 @@ With probe mode off, the frame SHALL use the same pipelines, passes and attachme
 
 ### Requirement: Probe buffers
 Probes SHALL read these buffers: `world` (the world target after the ambient-occlusion, contact-shadow and fog
-composites, before the first-person pass), `final` (the image before the UI), `depth` (linear view depth, world units),
-`ao`, `contact`, `sunVis`, `sunShare`, `cascade`, `sky` (sky-ambient ratio), `point` (visibility per shadowed slot),
-`fog` (engine and height fog) and `draw` (draw ID). A buffer without a value at a pixel SHALL say why.
+composites, before the first-person pass), `final` (the image before the UI), `depth` and `distance`, `ao`, `contact`,
+`sunVis` and `cascade` (the pixel's own draw), `sunRecord` and `sunShare` (the last sun receiver), `sky`, `point`, `fog`,
+`heightFog` and `draw`. A buffer without a value at a pixel SHALL say why.
 
 #### Scenario: Pixel drawn by an original shader
 - **WHEN** `probe` is run on a pixel drawn by a shader that does not output light terms
@@ -112,9 +112,10 @@ original shader, and the share no draw wrote, adding up to 100%.
 - **THEN** the reply lists the share of pixels drawn by original lit shaders, and the shares add up to 100%
 
 ### Requirement: Buffer view
-Any probe buffer SHALL be shown full screen from a dropdown in the overlay's Debug tab or by `vibctl view BUFFER`, and
-`vibctl view off` SHALL end it. Scalars SHALL be shown as a grey ramp, the cascade and the draw's family as fixed colours
-with originals in red. The overlay SHALL also show the `pick` result for the crosshair as text.
+The per-pixel probe buffers (draw, family, sunVis, sunRecord, sunShare, cascade, sky, point, ao, contact) SHALL be
+shown full screen from a dropdown in the overlay's Debug tab or by `vibctl view BUFFER`, and `vibctl view off` SHALL
+end it. Scalars SHALL be shown as a grey ramp, the cascade and the draw's family as fixed colours with originals in
+red. The overlay SHALL also show the `pick` result for the crosshair as text.
 
 #### Scenario: Sun visibility view
 - **WHEN** `vibctl view sunVis` is run at City Isle at 13:00

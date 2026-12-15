@@ -3516,6 +3516,8 @@ SettingT<INISettingCollection> iBloomThreshold("iBloomThreshold:Display", 0);   
 SettingT<INISettingCollection> iBloomRadius("iBloomRadius:Display", 50);            // 0-100, glow width
 // Frame data and depth pyramid (RHI/Vulkan/VkFrameData.cpp): debug views, F10 overlay only.
 SettingT<INISettingCollection> bFrameDataDebug("bFrameDataDebug:Display", false);   // weather swatches, sun markers, log
+// Render probes (development builds, DevTools/Probes.cpp): a probe buffer full screen, 0 off (devtools::kProbeViewNames).
+SettingT<INISettingCollection> iProbeView("iProbeView:Display", 0);
 SettingT<INISettingCollection> iDepthPyramidDebug("iDepthPyramidDebug:Display", 0); // 0 off, 1 linear, 2 min, 3 max
 SettingT<INISettingCollection> iDepthPyramidLevel("iDepthPyramidLevel:Display", 0); // min/max level shown, 0 = half size
 
@@ -3996,6 +3998,19 @@ static float HeightFogWeather(const TESWeather* apWeather)
 }
 
 // abVolumetric: the volumetric lighting pass runs this frame and replaces the analytic height fog.
+// Render probes (DevTools/Probes.cpp): the frame's camera and fog, and the height fog when it ran that frame.
+static rhi::HeightFogParams s_kProbeHeightFog;
+static uint32_t s_uiProbeHeightFogFrame;
+bool GetProbeFrameData(rhi::FrameParams& arFrame, rhi::HeightFogParams& arHeightFog, bool& arHeightFogOn)
+{
+    if (!s_kFrameParams.uiFrame)
+        return false;
+    arFrame = s_kFrameParams;
+    arHeightFog = s_kProbeHeightFog;
+    arHeightFogOn = s_uiProbeHeightFogFrame == s_kFrameParams.uiFrame;
+    return true;
+}
+
 static void ApplyHeightFog(NiD3DRenderer* apRenderer, bool abVolumetric)
 {
     static bool s_bRegistered;
@@ -4058,6 +4073,8 @@ static void ApplyHeightFog(NiD3DRenderer* apRenderer, bool abVolumetric)
                  f.afCameraPos[2], kParams.fDensity, 100.0f * (1.0f - expf(-kParams.fDensity * 10000.0f)));
     }
     rhi::g_pActiveDevice->ApplyHeightFog(kParams);
+    s_kProbeHeightFog = kParams;
+    s_uiProbeHeightFogFrame = s_kFrameParams.uiFrame;
 }
 
 static void ApplyContactShadows(NiD3DRenderer* apRenderer)
@@ -4277,6 +4294,16 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
         static const char* const kapSkyDebug[] = {"Off", "Spheres (flat, sky)", "Spheres, exaggerated x4"};
         overlay::AddChoice(kSky, "Debug view", &iSkyAmbientDebug.uValue.i, kapSkyDebug, 3);
         overlay::AddText(kSky, SkyAmbientText);
+#ifdef VIBLIVION_DEV_TOOLS
+        // Render probes (DevTools/Probes.cpp, README "Render probes"): probe mode, one buffer full screen, and the
+        // crosshair's draw and terms.
+        static const char kProbes[] = "Debug/Render probes";
+        overlay::AddToggle(kProbes, "Probe mode", [](void*) { return (bool)rhi::g_bProbeMode; },
+                           [](void*) { devtools::SetProbeMode(!rhi::g_bProbeMode); }, nullptr);
+        overlay::AddChoice(kProbes, "Buffer view", &iProbeView.uValue.i, devtools::kProbeViewNames,
+                           devtools::kProbeViewCount);
+        overlay::AddText(kProbes, devtools::ProbeCrosshairText);
+#endif
     }
     if (!rhi::g_pActiveDevice || !apCamera)
         return;
@@ -4412,6 +4439,26 @@ static void DrawDebugViews()
     kParams.iPyramidLevel = iDepthPyramidLevel.uValue.i < 0 ? 0 : iDepthPyramidLevel.uValue.i;
     kParams.bFrameData = bFrameDataDebug.uValue.b;
     kParams.iSkyAmbient = iSkyAmbientDebug.uValue.i < 0 ? 0 : iSkyAmbientDebug.uValue.i > 2 ? 2 : iSkyAmbientDebug.uValue.i;
+    kParams.iProbeView = 0;
+#ifdef VIBLIVION_DEV_TOOLS
+    // The buffer view needs probe mode: it turns it on, and off again when it turned it on (MSAA: no view).
+    static bool s_bViewTurnedOn;
+    int iView = Clamp(iProbeView.uValue.i, 0, devtools::kProbeViewCount - 1);
+    Setting* pMsaa = SettingT<INISettingCollection>::stCollection.GetPtr("iMultiSample:Display");
+    if (pMsaa && pMsaa->uValue.i > 0)
+        iView = 0;
+    if (iView > 0 && !rhi::g_bProbeMode)
+    {
+        devtools::SetProbeMode(true);
+        s_bViewTurnedOn = true;
+    }
+    else if (iView == 0 && s_bViewTurnedOn)
+    {
+        devtools::SetProbeMode(false);
+        s_bViewTurnedOn = false;
+    }
+    kParams.iProbeView = rhi::g_bProbeMode ? iView : 0;
+#endif
     rhi::g_pActiveDevice->DrawDebugView(kParams);
 }
 #endif
@@ -6444,6 +6491,8 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     SetPointShadowReceivers(pRenderer, pScene->GetCamera(), true);
     SetSkyAmbientReceivers(pRenderer, pScene->GetCamera(), true);
     RequestReflections(pScene->GetCamera());
+    if (!apDestination && rhi::g_pActiveDevice)   // render probes: the draws from here on are the probe frame's
+        rhi::g_pActiveDevice->ProbeWorldBegin();
 #endif
     NiDrawScene(pScene->GetCamera(), (NiAVObject*)pScene, *pCuller, 0);
 #ifdef VIBLIVION
@@ -6468,6 +6517,8 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     s_bVolumetricRunning = false;
     ApplyHeightFog(pRenderer, ApplyVolumetric(pRenderer));
     ApplySunShafts(pRenderer, s_bVolumetricRunning);
+    if (!apDestination && rhi::g_pActiveDevice)   // render probes: the world tap, before the first person pass
+        rhi::g_pActiveDevice->ProbeTap(rhi::kProbeTapWorld);
 #endif
 
     // The first person player is drawn last with its own shadow pass.
@@ -6562,6 +6613,8 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     if (!apDestination)   // the world view in the back buffer, not a capture into a texture
     {
         ApplyPostProcess();
+        if (rhi::g_pActiveDevice)   // render probes: the final tap, before the debug views and the interface
+            rhi::g_pActiveDevice->ProbeTap(rhi::kProbeTapFinal);
         DrawDebugViews();
     }
 #endif

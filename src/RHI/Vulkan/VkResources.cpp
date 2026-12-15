@@ -2209,6 +2209,8 @@ bool VulkanDevice::CompileModule(const std::string& glsl, ShaderCompiler::Stage 
         return false;
     }
     kOut.hash = HashBytes(glsl.data(), glsl.size());
+    if (eStage == ShaderCompiler::STAGE_FRAGMENT)
+        ProbeRememberGlsl(kOut.hash, glsl);
     static LARGE_INTEGER s_kQpcFreq = []() {
         LARGE_INTEGER k;
         QueryPerformanceFrequency(&k);

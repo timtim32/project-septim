@@ -31,6 +31,9 @@ namespace rhi
 {
 namespace vk
 {
+
+// VkProbes.cpp: keeps a pixel module's GLSL (development builds), for its probe variant.
+void ProbeRememberGlsl(uint64_t uiHash, const std::string& kGlsl);
 // Where the command stream worker is, for the stall report (VkFront.cpp).
 extern std::atomic<const char*> g_pWorkerStage;
 extern std::atomic<int64_t> g_aStatGpuUs;   // GPU time of profiled frames (rhi::TakeFrameStats)
@@ -333,6 +336,7 @@ struct ShaderModule
     bool skyAmbient = false; // reads the SkyAmbient block (VkSkyAmbient.cpp)
     bool water = false;  // reads the Water block (VkWater.cpp)
     bool writesTag = false;  // writes the receiver tag at location 1 (VulkanDevice::m_kRecvTag)
+    bool probe = false;  // a probe variant (VkProbes.cpp): also writes the draw ID (and terms) into the probe tag
     bool pointShadow = false; // samples the point-light shadow atlas (s13, s14, the PointShadow block and the slot rows)
     bool readsSunVarying = false; // pixel: reads the sun's per-vertex term at location 3, which only the replaced vertex
                                   // shader writes (SpeedTree leaves, design D5); drawn only with that vertex shader
@@ -964,6 +968,7 @@ public:
     std::vector<CsMarch> m_kCsMarch;  // one per samples-per-pixel value (the Length row), the 4 used last
     std::vector<std::pair<uint64_t, VkPipeline>> m_kCsComposite;      // (target format << 1 | debug) -> pipeline
     GpuImage m_kCsImage;                                              // the shadow term, R8 (R16F where R8 cannot be stored)
+    uint64_t m_uiCsPresent = ~0ull;  // the frame the term was last marched in (probes)
     bool m_bCsFailed = false;
     bool EnsureContactShadowPass();
     VkPipeline ContactShadowMarch(int iSamples);
@@ -1101,6 +1106,51 @@ public:
     bool ActivateRecvTag();            // when receivers turn on: the bound target becomes the tag's; false without it
     bool RecvTagInPass() const;        // the bound targets get the tag as attachment 1
     bool RecvTagReadable(VkCommandBuffer hCmd);  // outside a pass: the tag in its sampled layout (false: none)
+    // Render probes (VkProbes.cpp, RHI.h "Render probes"). Front end (game thread):
+    bool m_bProbeModeFront = false;
+    uint32_t m_uiProbeFrameFront = 0;  // the probe frame of the next draws
+    uint32_t m_uiProbeDrawFront = 0;  // draws counted in it
+    const void* m_pProbeSource = nullptr;
+    struct ProbeSourceFrame
+    {
+        uint32_t uiFrame = 0;
+        std::vector<ProbeDrawSource> kSources;  // by draw ID
+        std::unordered_map<const void*, uint32_t> kKnown;  // geometry -> index of its first draw (described once)
+    };
+    ProbeSourceFrame m_akProbeSources[4];
+    void ProbeFrontDraw(
+        uint32_t uiPrimitives);  // before every draw call in probe mode: records the source, sends the draw ID
+    // Worker:
+    bool m_bProbeMode = false;
+    uint32_t m_uiProbeFrame = 0;  // the probe frame being drawn
+    uint32_t m_uiProbeDraw = ~0u;  // the ID of the next draw
+    std::vector<ProbeDrawInfo> m_kProbeDraws;
+    bool m_bProbeRequest = false;
+    ProbeRequest m_kProbeRequest = {};
+    ProbeCapture m_kProbeWork;  // the capture being filled
+    std::mutex m_kProbeMutex;  // m_kProbeDone
+    std::deque<ProbeCapture> m_kProbeDone;
+    std::unordered_map<uint64_t, std::unique_ptr<ShaderModule>> m_kProbeModules;  // by the original's GLSL hash
+    uint32_t m_uiProbeBuilt = 0;  // probe variants built in the current probe frame
+    void W_SetProbeMode(bool bOn);
+    void W_ProbeWorldBegin(uint32_t uiFrame);
+    void W_ProbeTap(int iTap);
+    // The module to draw in a probe tag pass: its probe variant (built on first use), or p itself when it has none.
+    const ShaderModule* ProbeVariant(const ShaderModule* p);
+    bool ProbeTagPass() const { return m_kRecvTag.format == VK_FORMAT_R32G32B32A32_UINT && RecvTagInPass(); }
+    void RecordProbeDraw(const PipelineKey& k, const ShaderModule* vs, const ShaderModule* psSelected,
+                         const ShaderModule* ps, bool bTagPass);
+    void EvictProbePipelines();
+    // The buffer view (DebugViewParams::iProbeView): one probe buffer full screen over the back buffer.
+    VkDescriptorSetLayout m_hProbeViewSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hProbeViewLayout = VK_NULL_HANDLE;
+    VkShaderModule m_hProbeViewVS = VK_NULL_HANDLE, m_hProbeViewPS = VK_NULL_HANDLE;
+    VkSampler m_hProbeViewSampler = VK_NULL_HANDLE;
+    std::vector<std::pair<VkFormat, VkPipeline>> m_kProbeViewPipes;
+    bool m_bProbeViewFailed = false;
+    VkPipeline ProbeViewPipeline(VkFormat eFormat);
+    void W_DrawProbeView(int iView);
+    void DestroyProbeView();
     // The last GTAO run (its denoised image m_akGtaoImage[1] is what the next frame's receivers read).
     uint64_t m_uiGtaoPresent = ~0ull;
     float m_afGtaoView[4] = {};        // its world viewport (full pixels)
@@ -1480,6 +1530,13 @@ public:
     void SetFrameParams(const FrameParams& kParams) override;
     void BuildDepthPyramid() override;
     void DrawDebugView(const DebugViewParams& kParams) override;
+    void SetProbeMode(bool bOn) override;
+    uint32_t ProbeWorldBegin() override;
+    void ProbeTap(int iTap) override;
+    void SetDrawSource(const void* pGeometry) override;
+    void RequestProbe(const ProbeRequest& kRequest) override;
+    bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut) override;
+    bool GetProbeSources(uint32_t uiProbeFrame, std::vector<ProbeDrawSource>& kOut) override;
     // Engine event categories (water, offscreen, scene, post, other), then the backend effects, each timed on its
     // own so its cost is not folded into the engine event it runs inside. "other" is the fallback category.
     enum { kProfCategories = 15, kProfOther = 4, kProfQueries = 256 };

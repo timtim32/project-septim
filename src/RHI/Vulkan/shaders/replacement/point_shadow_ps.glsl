@@ -90,7 +90,7 @@ float psh_pcss(vec2 s, float z, vec2 lo, vec2 hi, float dist, float texel, vec4 
 
 // How much of the light in slot (0..3) reaches this pixel (1 = lit); the atlas is read only where the light's term is
 // not zero (outside its radius or facing away the term is zero already).
-float psh_visibility_for(vec3 term, int slot) {
+float psh_visibility_calc(vec3 term, int slot) {
     if (!psh_on || !any(notEqual(term, vec3(0.0))))
         return 1.0;
     int row = psh_rows.rows[slot];
@@ -135,5 +135,19 @@ float psh_visibility_for(vec3 term, int slot) {
                                      vec3(1.0, 1.0, 0.4), vec3(1.0, 0.5, 1.0), vec3(0.4, 1.0, 1.0));
         psh_tint = kTint[row % 6];
     }
+    return vis;
+}
+
+// The visibility of a point light's term in light slot `slot` (1 where the slot has no shadowed light).
+float psh_visibility_for(vec3 term, int slot) {
+    float vis = psh_visibility_calc(term, slot);
+#ifdef PROBES
+    // Render probes (VkProbes.cpp): the slot's visibility where it has a shadowed light.
+    if (psh_on && slot >= 0 && slot < 3 && psh_rows.rows[slot] >= 0 && any(notEqual(term, vec3(0.0))))
+    {
+        probe_point[slot] = vis;
+        probe_flags |= 0x40000000u;
+    }
+#endif
     return vis;
 }

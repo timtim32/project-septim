@@ -172,7 +172,8 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     kLayout.setLayoutCount = 2;
     kLayout.pSetLayouts = ahLayouts;
-    VkPushConstantRange kPushRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};  // the point-light shadow rows
+    // The point-light shadow rows (0-15) and, in probe mode, the draw ID (16; VkProbes.cpp).
+    VkPushConstantRange kPushRange = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};
     kLayout.pushConstantRangeCount = 1;
     kLayout.pPushConstantRanges = &kPushRange;
     if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hPipelineLayout) != VK_SUCCESS)
@@ -923,6 +924,11 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         db.ps = &m_pPS->m_kModule;   // its vertex shader is the original: no sun term at location 3
     if (!db.vs || !db.ps || !db.vs->module || !db.ps->module)
         return false;
+    // Probe mode (VkProbes.cpp): a draw that writes colour on the world target writes its draw ID into the tag.
+    const ShaderModule* pSelectedPS = db.ps;
+    bool bProbePass = m_bProbeMode && ProbeTagPass();
+    if (bProbePass && (m_adwRS[D3DRS_COLORWRITEENABLE] & 0xF))
+        db.ps = ProbeVariant(db.ps);
     VkCommandBuffer hCmd = MainCmd();
 
     // Textures: make every sampled image readable before the render pass starts.
@@ -1087,8 +1093,13 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     k.ps = db.ps->module;
     if (RecvTagInPass())
     {
-        k.rtFormats[1] = VK_FORMAT_R32G32_UINT;
-        k.writeMask[1] = db.ps->writesTag ? 0x3 : 0;   // only receivers write the tag
+        k.rtFormats[1] = m_kRecvTag.format;
+        if (k.rtFormats[1] == VK_FORMAT_R32G32B32A32_UINT)  // probe mode: receivers all four, others the draw ID
+            k.writeMask[1] = !db.ps->probe      ? 0
+                             : db.ps->writesTag ? 0xF
+                                                : VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        else
+            k.writeMask[1] = db.ps->writesTag ? 0x3 : 0;  // only receivers write the tag
     }
     if (PointShadowFaceActive())
     {
@@ -1176,7 +1187,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         m_kProf.pipelineTicks += Ticks() - tCreate;
         m_kProf.pipelinesCreated++;
         m_kPipelines[k] = hPipeline;
-        if (hPipeline && !db.ps->compare)  // comparison modules are a debug view: not prewarmed
+        if (hPipeline && !db.ps->compare && !db.ps->probe)  // comparison and probe modules: not prewarmed
             RecordPipeline(k, db.vs, db.ps);
     }
     if (!hPipeline)
@@ -1522,6 +1533,15 @@ SkipDynamic:
         PushSkyAmbientBlock(hCmd);
     if (db.ps->water && m_bWaterReady)
         PushWaterBlock(hCmd);
+    if (m_bProbeMode)
+    {
+        if (db.ps->probe)
+        {
+            uint32_t uiId = m_uiProbeDraw;
+            vkCmdPushConstants(hCmd, m_hPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4, &uiId);
+        }
+        RecordProbeDraw(k, db.vs, pSelectedPS, db.ps, bProbePass);
+    }
     return true;
 }
 
