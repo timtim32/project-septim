@@ -11,8 +11,9 @@ after the first-person pass instead (user's choice, 2026-12-15).
 
 ## Goals / Non-Goals
 
-**Goals:** gather-based DoF on the shared depth pyramid. **Non-Goals:** bokeh shapes, near-field (foreground) blur
-beyond the first-person mask.
+**Goals:** gather-based DoF on the shared depth pyramid; in auto focus (mode 3) also near-field (foreground) blur.
+**Non-Goals:** bokeh shapes; near-field blur in modes 1 and 2 (their focus is far enough that nothing in front should
+blur).
 
 ## Decisions
 
@@ -31,6 +32,19 @@ beyond the first-person mask.
   constant (about 95% in half a second). The transition scales with the focus (transition x focus / iDOFFocus), so a
   speaker 95 units away gets a 285-unit transition and the shop behind blurs; with a fixed 24000-unit transition
   nothing within a room would blur.
+- **Auto focus (mode 3, user's choices 2026-12-15)**: a one-pixel pass on the GPU takes the median of nine linear
+  depths around the screen centre from the depth pyramid (no CPU readback, no frame of latency) and eases toward it in
+  log space with the same 0.15 s time constant, ping-ponging two 1x1 R32F images. Sky at the centre (all nine at the far
+  plane) falls back to iDOFFocus; an open dialogue or barter menu's speaker overrides the centre. The far transition is
+  focus x iDOFTransition / iDOFFocus, as for dialogue focus.
+- **Near-field blur (mode 3 only)**: near CoC = clamp((focus - z) / (focus - zFull), 0, 1) with zFull = focus (1 + r) /
+  (1 + 2r), r = iDOFTransition / iDOFFocus: the same blur per unit of 1/z on both sides of the focus (3:1 defaults: full
+  near blur at 4/7 of the focus distance). The CoC pass stores a signed CoC (far positive, near negative); the far
+  gather ignores near samples. One half-size 2D gather (40 taps on a Vogel disc over the largest radius) spreads the
+  near layer over what is behind it: a tap counts where its own radius reaches the centre, the colour is their
+  average, and the coverage (reaching taps over the taps inside the largest reaching radius) is the alpha, faded out
+  below a radius of two half-size texels so a barely blurred foreground keeps its full-resolution detail. The
+  composite blends far blur by the pixel's own CoC, then the near layer over it; first-person pixels skip both.
 - **Cost bucket**: the mask and the passes are timed as `fx_dof` (VkProfile.csv `gpu_fx_dof`, bench.py and vibctl
   `ab`), added after `fx_ssr`.
 
@@ -65,3 +79,18 @@ cap):
 |---|---|---|---|
 | 3024x1834, SSAO on (pyramid already built) | 0.392 ms | 0 | +0.383 ms |
 | 3024x1296 (21:9), SSAO off | 0.277 ms | 0.078 ms | +0.228 ms |
+
+### Auto focus (mode 3), 2026-12-15
+
+One vibctl run from Save 9 (City Isle) at 1512x917 (the window size in the user's ini at the time), iDOFFocus 100 and
+iDOFTransition 5369 from the user's own test, 60 fps cap, mains power. Numbers: measured.
+
+- The focus follows the screen centre: on the depth view's log scale the focus against the depth beside the crosshair
+  was 85 / 84-85 (ground at pitch 35), 96 / 93-96 (bridge), 180 / 169-179 (distant hillside); on the sky it was the
+  fallback (61 = iDOFFocus 100).
+- Near-field blur: looking at the hills, the bridge and ground in front blur and the hills stay sharp; looking at the
+  bridge, the ruins and hills behind it blur.
+- Weapon: 99.7% of the first-person mask's pixels unchanged between DoF off and auto focus.
+- Cost: gpu_fx_dof 0.258 ms (off -> auto) and 0.104 -> 0.239 ms (mode 1 -> auto, +0.135 ms for the focus and near
+  passes) at 1512x917.
+- The dialogue override in mode 3 uses mode 2's target lookup (verified there); not opened again in this run.

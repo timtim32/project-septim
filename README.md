@@ -278,17 +278,22 @@ the port:
   - iChromaticAberration=0: red/blue colour fringes toward the screen edges 0-100
 - [Display] iDOF=0: depth of field in the post stage, right after anti-aliasing: 0 off, 1 distant blur (the world
   softens beyond the focus distance, so the distant land loses its flat look), 2 also dialogue focus (while a dialogue
-  or barter menu is open the focus moves to the speaker's head over about half a second, and back when it closes).
-  The first person weapon and hands are never blurred. Reads the depth pyramid, which it turns on; does not work with
+  or barter menu is open the focus moves to the speaker's head over about half a second, and back when it closes),
+  3 auto focus (what is at the centre of the screen is sharp at any distance: the focus follows the depth there over
+  about half a second, and both what is behind it and what is in front of it blur; on the sky the focus distance is
+  used, and the dialogue focus of mode 2 still applies). The first person weapon and hands are never blurred. Reads the depth pyramid, which it turns on; does not work with
   MSAA. Video menu: Effects > Depth of Field; the rest in the F10 overlay ("Image/Depth of field"). Off, or at
   strength 0, it records nothing
   - iDOFStrength=50: percent of the largest blur radius (at 100: 8 half-resolution pixels at 1440 lines, scaled with
     the height)
-  - iDOFFocus=8000: view depth in world units where the blur starts; nearer stays sharp
-  - iDOFTransition=24000: world units from the focus to full blur. During dialogue focus it scales with the focus
-    (a speaker at 1/50 of iDOFFocus gets 1/50 of the transition), so the background behind them blurs
+  - iDOFFocus=8000: view depth in world units where the blur starts; nearer stays sharp (auto focus: the focus while
+    the screen centre shows the sky)
+  - iDOFTransition=24000: world units from the focus to full blur. During dialogue focus and auto focus it scales
+    with the focus (a speaker at 1/50 of iDOFFocus gets 1/50 of the transition), so the background behind them
+    blurs; in auto focus the foreground reaches full blur at (1 + r) / (1 + 2r) of the focus distance, r =
+    iDOFTransition / iDOFFocus (4/7 with the defaults)
   - iDOFDebug=0: 1 the linear depth as the post stage reads it, 2 the first person mask in red, 3 the blur amount
-    in blue
+    (behind the focus blue, in front orange)
 - [Display] iTonemap=0: filmic tonemapping of the HDR image (0 the game's own curve, 1 ACES, 2 AgX; Video menu:
   Graphics > Tonemapping, and the F10 overlay). The game's final combine is drawn into a float target first, so brights that used
   to clip to white roll off instead. Shadows and dark midtones keep the original values (the curves' toes would crush

@@ -463,10 +463,15 @@ struct PostProcessParams
     // depth (BuildDepthPyramid this frame) and, when CaptureFirstPersonMask ran this frame, the first person mask: those
     // pixels stay sharp. The blur ramps from 0 at fDofFocus to full at fDofFocus + fDofTransition (view depth, world
     // units); fDofStrength 0..1 scales the largest blur radius. iDofDebug: 0 off, 1 the linear depth as the stage
-    // reads it, 2 the first person mask, 3 the blur amount.
+    // reads it, 2 the first person mask, 3 the blur amount (far blue, near orange).
+    // With bDofAuto (mode 3) the backend sets the focus itself: fDofTarget (view depth, the dialogue speaker) when it
+    // is above 0, else the depth at the screen centre, else (the sky) fDofFocus; eased over fDofDeltaTime seconds.
+    // The transition is then the focus times fDofRatio, and pixels nearer than the focus blur too.
     bool bDof;
     float fDofFocus, fDofTransition, fDofStrength;
     int iDofDebug;
+    bool bDofAuto;
+    float fDofTarget, fDofRatio, fDofDeltaTime;
 };
 
 // What the last post stage did, for the debug overlay (set by the render thread).

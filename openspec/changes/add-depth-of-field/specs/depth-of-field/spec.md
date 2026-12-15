@@ -20,6 +20,17 @@ In mode 2, while a dialogue or barter menu is open, focus SHALL move to the spea
 - **WHEN** the player talks to a merchant with mode 2
 - **THEN** the merchant is sharp and the shop behind blurs
 
+### Requirement: Auto focus
+In mode 3, the focus SHALL follow the view depth at the screen centre at any distance, eased over about half a second; pixels both behind and in front of the focus SHALL blur progressively with their distance from it; when the centre shows the sky the focus SHALL be the focus distance setting; an open dialogue or barter menu's speaker SHALL take the focus as in mode 2.
+
+#### Scenario: Look near, then far
+- **WHEN** mode 3 is on and the player looks at a nearby wall, then at the distant hills
+- **THEN** first the wall is sharp and the distance is blurred, then the hills are sharp and the wall in front is blurred
+
+#### Scenario: Sky
+- **WHEN** mode 3 is on and the screen centre shows the sky
+- **THEN** the focus is the focus distance setting
+
 ### Requirement: First person sharp
 Pixels of the first-person view (weapon, hands) SHALL never be blurred.
 

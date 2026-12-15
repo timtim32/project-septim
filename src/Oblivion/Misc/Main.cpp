@@ -3511,9 +3511,9 @@ SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Displa
 // Depth of field (post stage, after AA; RHI/Vulkan/VkPost.cpp): blurs the world by view depth beyond a focus distance.
 // Reads the depth pyramid (requested while it is on); the first person weapon and hands stay sharp. In the debug
 // overlay, the Video menu (mode) and Oblivion.ini. Mode 0 (or strength 0) records nothing.
-SettingT<INISettingCollection> iDOF("iDOF:Display", 0);                     // 0 off, 1 distant blur, 2 + dialogue focus
+SettingT<INISettingCollection> iDOF("iDOF:Display", 0);  // 0 off, 1 distant blur, 2 + dialogue focus, 3 auto focus
 SettingT<INISettingCollection> iDOFStrength("iDOFStrength:Display", 50);    // percent of the largest blur radius
-SettingT<INISettingCollection> iDOFFocus("iDOFFocus:Display", 8000);        // view depth where the blur starts (units)
+SettingT<INISettingCollection> iDOFFocus("iDOFFocus:Display", 8000);  // view depth where the blur starts (auto: sky)
 SettingT<INISettingCollection> iDOFTransition("iDOFTransition:Display", 24000);  // units from focus to full blur
 SettingT<INISettingCollection> iDOFDebug("iDOFDebug:Display", 0);  // 1 linear depth, 2 first person mask, 3 blur amount
 // Filmic tonemapping of the HDR final combine (HDRShader); HDR only, Bloom and no-HDR modes are unchanged.
@@ -3745,7 +3745,7 @@ static bool DofOn()
 {
     return iDOF.uValue.i > 0 && iDOFStrength.uValue.i > 0;
 }
-static void UpdateDofFocus(float& arFocus, float& arTransition);
+static void UpdateDofFocus(rhi::PostProcessParams& arParams);
 static const char* DofStatus();
 
 static void ApplyPostProcess()
@@ -3798,8 +3798,8 @@ static void ApplyPostProcess()
         overlay::AddInt(kLens, "Film grain", &iFilmGrain.uValue.i, 0, 100);
         overlay::AddInt(kLens, "Chromatic aberration", &iChromaticAberration.uValue.i, 0, 100);
         static const char kDof[] = "Image/Depth of field";
-        static const char* const kapDof[] = {"Off", "Distant blur", "Distant + dialogue"};
-        overlay::AddChoice(kDof, "Mode", &iDOF.uValue.i, kapDof, 3);
+        static const char* const kapDof[] = {"Off", "Distant blur", "Distant + dialogue", "Auto focus"};
+        overlay::AddChoice(kDof, "Mode", &iDOF.uValue.i, kapDof, 4);
         overlay::AddInt(kDof, "Strength", &iDOFStrength.uValue.i, 0, 100, "%d%%");
         overlay::AddInt(kDof, "Focus distance", &iDOFFocus.uValue.i, 100, 50000);
         overlay::AddInt(kDof, "Transition", &iDOFTransition.uValue.i, 100, 100000);
@@ -3838,7 +3838,7 @@ static void ApplyPostProcess()
     kParams.bDof = DofOn();
     kParams.fDofStrength = Clamp(iDOFStrength.uValue.i, 0, 100) / 100.0f;
     kParams.iDofDebug = Clamp(iDOFDebug.uValue.i, 0, 3);
-    UpdateDofFocus(kParams.fDofFocus, kParams.fDofTransition);
+    UpdateDofFocus(kParams);
     rhi::g_pActiveDevice->ApplyPostProcess(kParams);
 }
 
@@ -3967,7 +3967,9 @@ static bool s_bDofDialogue = false;        // the target is a dialogue or barter
 // The focus distance and transition for this frame. Mode 2 moves the focus to the dialogue partner's head, eased in
 // log space with a 0.15 s time constant (about 95% in half a second); the transition scales with the focus (the
 // ratio of the settings), so the background behind a near speaker blurs as the distant land does behind the focus.
-static void UpdateDofFocus(float& arFocus, float& arTransition)
+// Mode 3 (auto focus) leaves the focus to the backend (the screen centre's depth, eased the same way on the GPU) and
+// sends it the dialogue partner's depth, the fallback for the sky, the ratio and the frame time.
+static void UpdateDofFocus(rhi::PostProcessParams& arParams)
 {
     float fSetting = (float)(iDOFFocus.uValue.i < 100 ? 100 : iDOFFocus.uValue.i);
     float fTransition = (float)(iDOFTransition.uValue.i < 100 ? 100 : iDOFTransition.uValue.i);
@@ -4013,8 +4015,14 @@ static void UpdateDofFocus(float& arFocus, float& arTransition)
         else
             rhi::Log("Depth of field: dialogue focus ended, back to %.0f", fSetting);
     }
-    arFocus = s_fDofFocus;
-    arTransition = fTransition * s_fDofFocus / fSetting;
+    arParams.fDofFocus = s_fDofFocus;
+    arParams.fDofTransition = fTransition * s_fDofFocus / fSetting;
+    arParams.bDofAuto = iDOF.uValue.i >= 3;
+    arParams.fDofTarget = s_bDofDialogue ? fTarget : 0.0f;
+    arParams.fDofRatio = fTransition / fSetting;
+    arParams.fDofDeltaTime = dt;
+    if (arParams.bDofAuto)
+        arParams.fDofFocus = fSetting;   // the sky's fallback; the backend eases on its own
     if (!DofOn())
         s_fDofFocus = 0.0f;
 }
@@ -4024,8 +4032,12 @@ static const char* DofStatus()
     if (!DofOn())
         return iDOF.uValue.i > 0 ? "off (strength 0)" : "off";
     static char s_ac[160];
-    snprintf(s_ac, sizeof(s_ac), "%s; focus %.0f (target %.0f%s)", rhi::g_pDofStatus, s_fDofFocus, s_fDofTargetFocus,
-             s_bDofDialogue ? ", dialogue" : "");
+    if (iDOF.uValue.i >= 3)
+        snprintf(s_ac, sizeof(s_ac), "%s; auto focus (%s)", rhi::g_pDofStatus,
+                 s_bDofDialogue ? "dialogue partner" : "screen centre, sky: focus distance");
+    else
+        snprintf(s_ac, sizeof(s_ac), "%s; focus %.0f (target %.0f%s)", rhi::g_pDofStatus, s_fDofFocus,
+                 s_fDofTargetFocus, s_bDofDialogue ? ", dialogue" : "");
     return s_ac;
 }
 static float s_afPrevView[16], s_afPrevProj[16], s_afPrevCamera[3];
