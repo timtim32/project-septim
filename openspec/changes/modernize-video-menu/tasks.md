@@ -46,7 +46,9 @@
 
   Verify in game that MSAA 4x greys AO, Contact Shadows, Height Fog, Volumetric and SSR with the reason in the panel.
 - [ ] 3.3 Switch tabs: click, LB/RB in `DoGamepad`, Q/E in `DoKey`, with wrap-around and focus on the first row.
-  Verify with the mouse, the keyboard and a pad.
+  Verify with `vibctl click` on each tab, `vibctl key Q`/`E` and `vibctl pad LB`/`RB` (add-live-control-channel
+  group 8): `state` names the tab and the focused first row after each, and both ends wrap. A real pad and mouse by
+  hand moved to review-with-user.
 - [x] 3.4 Remove `ReadWithPortRows`, `PortRowXML`, `SetPortRowText`, `DoPortClick` and their tables, and drop
   Volumetric Debug and Volumetric Anisotropy from the menu, keeping them in F10. Verify that it builds, and that both
   settings still change from the F10 overlay.
@@ -72,8 +74,14 @@
 - [x] 5.1 Build with `ninja -C build/macos` and run one short smoke run at City Isle (Save 9, 60 fps cap, sound off).
   Switch presets through harness console commands within the run. Verify that the run ends cleanly and that the
   image changes between Low and High.
-- [ ] 5.2 Do the final in-game check on the ultrawide window, following the proposal's "Verify in game" steps. Also
-  check the menu at UI Scale 150 % in a 16:9 window.
+- [ ] 5.2 Agent check on the ultrawide window, following the proposal's "Verify in game" steps with `vibctl key`,
+  `pad` and `click`, written as `toolchain/tools/checks/video-menu.chk`: the menu opens on Display; each tab through
+  click and pad; MSAA 4x greys AO, Height Fog and Volumetric with the reason (`state` focused tile and a shot of the
+  panel); High then Low changes the world behind the menu (`region` difference); one row change reads Custom; Revert
+  brings back the opening image (`region` equal to the shot at open); a new resolution left alone reverts after 15 s
+  (`state` window size). Repeat the open, a tab switch and a shot at UI Scale 150 % in a 1920×1080 window
+  (`--set` at start); the frame, rows and footer fit inside the window in the shot. Shots in
+  `build/macos/review/modernize-video-menu/`. Using the menu by hand moved to review-with-user.
 - [x] 5.3 Update README.md Settings:
   - Use the new tab and row names in every "(Video menu: ...)" note.
   - Describe the presets, Custom, Revert and the confirmation.

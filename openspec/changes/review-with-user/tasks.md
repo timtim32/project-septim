@@ -1,0 +1,50 @@
+# Tasks
+
+Per item the agent first shows the evidence from `build/macos/review/<change>/` and puts the game at the spot. The
+user then judges it. Record the user's answer under the item. Each "no" gets a follow-up item at the end.
+
+## 1. Live control (add-live-control-channel)
+
+- [ ] 1.1 With the user watching: their own running game reached with `--attach user`; `focus` on an NPC in the Market
+  District; a live skin shader edit through the file watcher; the status line names each step. The user confirms
+  they could follow it.
+- [ ] 1.2 Windows, when a Windows machine is at hand: `vibctl start` makes a run folder with
+  `bUseMyGamesDirectory=0`, the channel answers over Winsock, and `smoke.chk` passes. Otherwise record "no Windows
+  machine" and keep the item open as a follow-up.
+
+## 2. Look of the effects on the ultrawide window
+
+- [ ] 2.1 Sky ambient with sun shadows (add-sky-ambient): City Isle dawn, noon, dusk, night, rain, an Oblivion plane,
+  Vilverin.
+- [ ] 2.2 Lighting cost changes (reduce-lighting-cost): City Isle noon and dusk with sun shadows High and Ultra, sky
+  ambient 100; Ultra's soft edges after the PCSS tap cut; fps in the F10 overlay.
+- [ ] 2.3 Point-light shadows (add-point-light-shadows): Vilverin, City Isle at night, a campfire, holding a torch in
+  a cave.
+- [ ] 2.4 Shader families (replace-lighting-shader-families): the Market District street at noon, NPCs in shadow, the
+  Elven Gardens trees, the Anvil castle candle alcove, Vilverin at night.
+- [ ] 2.5 Volumetric lighting (add-volumetric-lighting): Great Forest morning, Lake Rumare dawn, noon, rain, night, an
+  Oblivion plane, Vilverin, quality 0.
+- [ ] 2.6 Sun shafts (add-sun-shafts): forest morning facing and turning away from the sun, night and an interior.
+- [ ] 2.7 Cost pairs (measure-render-costs): the on/off screenshots and difference masks of each effect.
+
+## 3. By hand
+
+- [ ] 3.1 Video menu (modernize-video-menu): the proposal's "Verify in game" steps with the mouse, the keyboard and a
+  real gamepad; the 15-second confirmation strip; the menu at UI Scale 150 % in a 16:9 window.
+
+## 4. The user's own marks and reports
+
+- [ ] 4.1 Caster inspector (add-caster-inspector): the user names the mark of the outer wall without a shadow (or
+  makes a new one with F10 > Mark spot); the agent runs `casters` on the wall there and the answer is recorded.
+- [ ] 4.2 Issue report (add-issue-report-bundle): the user presses Shift+F10 at a spot of their choice while playing;
+  the agent reproduces it with `vibctl start --report` and `repro.chk`, and the user confirms it is the same view.
+
+## 5. Hardware
+
+- [ ] 5.1 Battery (measure-render-costs): with the Mac on battery, one short `bench.py cost` run is marked not
+  representative, `--require-mains` refuses to start, and on mains power again a run is not marked.
+
+## 6. Follow-ups
+
+- [ ] 6.1 List each rejected item with what the user saw, and propose a fix or a new change for each. Then archive
+  this change.

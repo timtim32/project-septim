@@ -72,7 +72,7 @@
 - [x] 6.3 The shared lock `viblivion-run.lock` in vibctl and bench.py, with stale detection, waiting and `--no-wait` (D6). Verify: a second `vibctl start` waits while a run is going and names it; with `--no-wait` it fails at once.
 - [x] 6.4 Fast to the world: no intro, no missing-content dialog, `fHarnessLoadDelay=0` meaning "menu ready", and load-phase events (D8). Verify: `events --type load` lists the phases, and the time to in-world is lower than with the old 1.5 s delay in the same session.
 - [x] 6.5 `quit`: a normal exit, waiting for the process, freeing the lock, and replying with the run folder. Verify: the lock is free after `quit`, and the run folder holds RHI.log and Harness.log.
-- [ ] 6.6 Windows: the run folder works with `bUseMyGamesDirectory=0` and the working folder (D5), and sockets use Winsock. Verify: the Windows build compiles (CI or the cross-platform lint). A Windows run is checked when a Windows machine is at hand.
+- [ ] 6.6 Windows: the run folder works with `bUseMyGamesDirectory=0` and the working folder (D5), and sockets use Winsock. Verify: the Windows branches of `src/DevTools/` compile in a syntax-only pass (`clang -fsyntax-only --target=x86_64-w64-mingw32` against the mingw-w64 headers from Homebrew, with the project's include paths and defines), and lint.py passes. If the mingw-w64 headers cannot be used, note why here and leave the compile to the Windows run. The Windows run itself moved to review-with-user.
 - [x] 6.7 README: running `vibctl start`/`quit`, the run folder, the lock shared with bench.py, and the time limit. Verify: the steps work as written.
 
   Notes from building group 6 (2026-12-15):
@@ -100,16 +100,35 @@
   expectation printed PASS, `FAIL state.hour: 11.191 (> 99)` and FAIL with `<missing>`, exited 1 and quit its game.
   smoke.chk starts from Save 9 (City Isle), as the task asks for City Isle; the newest save is now at Anvil Castle.
 
-## 8. Build and in-game check
+## 8. Input for self-tests
 
-- [x] 8.1 Build with the option ON (`ninja -C build/macos`) and OFF (a second build folder). Verify: both build, and the OFF game opens no port (`lsof -i -P -p <pid>` shows none).
+So that the agent can drive menus and hotkeys without the user (modernize-video-menu, add-issue-report-bundle).
+
+- [ ] 8.1 `vibctl key KEY [--mod shift|ctrl|alt] [--hold MS]`, `vibctl pad BUTTON [--hold MS]` and `vibctl click X Y
+  [--right]` (window pixels, as in `shot`): the game pushes the matching SDL events at the safe point of the next
+  frame (SDL_PushEvent, as PlatformSDL.cpp does), so menus and the overlay see them as real input. Unknown names fail
+  with exit code 2 and list the known ones. Verify in one run: `key F10` opens the overlay (`state`), `key Escape`
+  in the world opens the pause menu, and `click` on a menu button selects it.
+- [ ] 8.2 `state` names the open menus (top first) and the focused tile's name where the menu has one. Verify: with
+  Options > Video open through `key`/`click`, `state` names the video menu.
+- [ ] 8.3 README "Live control": the input commands with an example each. Verify: the examples run as written.
+
+## 9. Build and agent check
+
+- [x] 9.1 Build with the option ON (`ninja -C build/macos`) and OFF (a second build folder). Verify: both build, and the OFF game opens no port (`lsof -i -P -p <pid>` shows none).
   Verified (2026-12-15): both build; the OFF game, started in a run folder, had no listening socket (`lsof -i -P -a -p`
   showed none), wrote no vibctl.port, and its binary has no devtools symbols. It ignores SIGTERM: vibctl's watchdog
   and `quit` fall back to SIGKILL.
-- [x] 8.2 One short smoke run at City Isle: the newest save, sound off, 60 fps cap, settings switched through `vibctl` within the run. Verify: `smoke.chk` passes; `reload-shaders` after an edit, and a syntax error, behave as in 4.1–4.2.
+- [x] 9.2 One short smoke run at City Isle: the newest save, sound off, 60 fps cap, settings switched through `vibctl` within the run. Verify: `smoke.chk` passes; `reload-shaders` after an edit, and a syntax error, behave as in 4.1–4.2.
   Verified (2026-12-15) on the final build: smoke.chk passed (3 s with the load). The reload and syntax-error checks
   ran on the group 4 build (see its notes); the later changes to that code are formatting only.
-- [ ] 8.3 In-game check on the ultrawide window, with the user watching: their own running game is reachable with `--attach user`; `focus` on an NPC in the Market District; a hair shader edit shows live through the file watcher; the status line names each step. Verify: the user confirms they could follow it.
+- [ ] 9.3 Agent check on the ultrawide window (the walk-through the user will watch in review-with-user, done once
+  without them): a run from Save 9 reaches the Market District with `console "coc ICMarketDistrict01"`; `refs` lists
+  the NPCs nearby; `focus <NPC> --angle front` frames one; an edit to `replacement/skin_ps` shows on the NPC's face
+  through the file watcher (a `region` on the face changes within 2 s, and back after the revert); the status line
+  names each step (`state.status`). Write it as `toolchain/tools/checks/live-walkthrough.chk`. Verify: the check
+  passes. The hair step is replaced by skin: hair has no GLSL file (see the dry run below). The walk-through with
+  the user watching moved to review-with-user.
   Dry run without the user (2026-12-15, run dry83, Save 9): `console "coc ICMarketDistrict01"` reaches the Market
   District; an OBSE script through `console "RunScriptFile <file>"` (GetFirstRef 69 / printc) lists the actors near
   the player with form IDs; `focus 22BB3 --angle front` frames Rochelle Bantien. The hair step does not work as

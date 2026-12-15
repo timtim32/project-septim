@@ -24,15 +24,16 @@ the world. The point-light shadows have the same gap per light slot. The answer 
   - cascade not redrawn this frame, with the frame it was last drawn;
   - light out of range, or the slot not assigned.
 - **`vibctl casters --dump FILE`** writes every caster reference per cascade and per light slot for the current frame.
-- **`vibctl refs near R | crosshair | pick X Y`** is a scene query: form ID, base object, model path, cell, bounds,
-  distance, LOD/VWD flag and parent root, for references around the player or under a pixel. `pick` comes from
-  add-render-probes.
+- **`vibctl ref` and `vibctl refs` (world-control) gain the scene fields**: model path, bounds, LOD/VWD flag and
+  parent root. `vibctl ref crosshair` and `vibctl ref pick X Y` name the reference under the crosshair or a pixel
+  (through `pick` from add-render-probes). No second query command.
 - The same reasons appear in the F10 light/shadow section for the reference under the crosshair.
 
 Goal and check in game:
-- Market District, at the user's mark for the outer wall and their hour. `casters crosshair` on the wall says for each
-  cascade whether it is drawn, and if not why. That settles the open question whether the wall is LOD/VWD and excluded
-  or culled.
+- Market District, at the marks ICMarketDistrict-130024 (13:15) and ICMarketDistrict-145432 (15:00). The agent finds
+  the outer wall with `refs --all` (a city wall model) and `ref pick` on the wall's pixels. `casters` on it says for
+  each cascade whether it is drawn, and if not why. That settles whether the wall is LOD/VWD and excluded or culled.
+  Which mark is the user's "wall without a shadow" is confirmed in review-with-user.
 - City Isle at 13:00: a tree whose shadow is visible reports "drawn" in the cascade covering it. The sky and the water
   report "excluded root".
 - Interior with a shadowed torch (Vilverin): a wall next to the torch reports "drawn" in that light's slot; an object
@@ -42,16 +43,17 @@ Goal and check in game:
 
 ### New Capabilities
 - `shadow-caster-inspector`: the per-reference caster answers with reasons, for the sun cascades and the point-light
-  slots; the caster dump; the scene reference query.
+  slots; the caster dump.
 
 ### Modified Capabilities
-None.
+- `world-control`: `ref` and `refs` report model path, bounds, LOD/VWD flag and parent root, and `ref` takes
+  `crosshair` and `pick X Y`.
 
 ## Impact
 
 - The sun cascade caster collection and the point-light shadow caster collection (`src/Oblivion/Misc/Main.cpp`,
   `src/RHI/Vulkan/VkPointShadows.cpp` and the cascade code): they record, in a debug-only table, which references were
   considered and the reason each was rejected.
-- Scene graph walk for `refs`: the reference, base form and model from NiNode/TESObjectREFR.
+- Scene graph walk for the new `ref`/`refs` fields: model path, bounds and parent root from NiNode/TESObjectREFR.
 - `vibctl`: the casters and refs commands, and `expect` on their fields in check files.
 - Depends on add-live-control-channel. `pick` and crosshair-by-pixel use add-render-probes.

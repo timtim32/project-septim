@@ -208,3 +208,16 @@ logs.
 #### Scenario: Normal quit
 - **WHEN** `vibctl quit` is run
 - **THEN** the game exits, the lock is free and the reply gives the run folder
+
+### Requirement: Input for self-tests
+`vibctl key KEY`, `vibctl pad BUTTON` and `vibctl click X Y` SHALL deliver a key press, a gamepad button press and a
+mouse click at window pixels to the game as real input, at the next frame's safe point, with optional modifiers and
+hold time. `state` SHALL name the open menus, top first, and the focused tile where the menu has one.
+
+#### Scenario: Open a menu without the user
+- **WHEN** the agent sends `key Escape` in the world and then `click` on the Options button
+- **THEN** `state` names the options menu as the top menu
+
+#### Scenario: Unknown key
+- **WHEN** `vibctl key NoSuchKey` is run
+- **THEN** it exits with code 2 and lists the known key names

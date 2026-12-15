@@ -38,7 +38,12 @@
 
 - [x] 8.1 Build on the Mac with no warnings in the changed files
 - [x] 8.2 Smoke runs (Save 9 at City Isle no longer exists: the quicksave in the Market District, Vilverin and the user's Tamriel mark; 60 fps cap or uncapped where stated, sound off): comparison mode with the features off (every drawn permutation max diff 0), sun shadows at noon and point shadows at 22:00 and in Vilverin, coverage (no lit original on screen) and a basic cost recorded in design.md
-- [ ] 8.3 In-game check on the ultrawide window by the user: the Market District street at noon, NPCs in shadow, the Elven Gardens trees, the Anvil castle candle alcove and Vilverin at night
+- [ ] 8.3 Agent check on the ultrawide window, written as `toolchain/tools/checks/shader-families.chk`: the Market
+  District street at 12 h (marks ICMarketDistrict-130024 and -145432), NPCs in a building's shadow (`focus` on one
+  from `refs`), the Elven Gardens trees, the Anvil castle candle alcove (Save 10) and Vilverin at 23 h. Per spot:
+  coverage reports no lit original on screen; `pick` on an NPC's face, hair, a leaf and grass in shadow gives
+  `sunVis` near 0; an NPC's face in shadow is as dark as the ground beside it (`region` means within 15 %). Shots in
+  `build/macos/review/replace-lighting-shader-families/`. The look by the user moved to review-with-user.
 - [x] 8.4 README.md: the new class switches and the receiver audit
 
 ## 9. Lighting30Shader (D7)

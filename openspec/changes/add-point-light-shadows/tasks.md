@@ -37,7 +37,13 @@ branch: reduce-lighting-cost 3.1 and 3.2 (filter skip and gather early out in th
 - [x] 5.1 Build on the Mac with no warnings in the changed files
 - [ ] 5.2 Smoke run: City Isle 22:00 with quality High (lanterns, pier), noon (no visible change), quality 0 (original image, actor shadows back); then `coc Vilverin` (first hall: pillars and player shadows, one player shadow); record shots, status lines and a basic cost (scene and other buckets, machine state) in design.md
 - [x] 5.3 Comparison mode with quality 0 and all features off: every line max diff 0.000000
-- [ ] 5.4 In-game check on the ultrawide window by the user: Vilverin, City Isle at night, a campfire, holding a torch in a cave
+- [ ] 5.4 Agent check on the ultrawide window, written as `toolchain/tools/checks/point-light-shadows.chk`: Vilverin's
+  first hall, City Isle at 22:00, a campfire (a camp found with `refs --all` near a road, or the Imperial City
+  sewer-side camp), and the player holding a torch in a cave (`player.equipitem` a torch). Per spot: `ab` with
+  quality 0 against High gives a darker region on the side away from the light and none on the lit side; `pick` on a
+  shadowed pixel names a receiver with the light's slot; the player casts one shadow (`region` along the floor behind
+  the player, one dark band). Shots of each spot in `build/macos/review/add-point-light-shadows/`. The look on the
+  ultrawide window by the user moved to review-with-user.
 
 ## Workflow follow-up
 

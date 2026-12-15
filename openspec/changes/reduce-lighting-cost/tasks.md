@@ -15,12 +15,15 @@
 
 - [x] 3.1 Run the cascade filter only where the sun's term is above zero, with the derivatives outside the branch; verify identical shots (difference map) and the time saved
 - [x] 3.2 Add the gather early out to the PCF; verify shadow edges at the rock bases and posts match the build before (difference map)
-- [ ] 3.3 Fewer PCSS taps on Ultra; verify Ultra's soft edges look the same
+- [ ] 3.3 Fewer PCSS taps on Ultra; verify Ultra's soft edges match the build before: `ab` of the old and new tap count at the rock bases and posts (City Isle 13:00, world held), maximum difference small and `line` profiles across the edges with the same width, and the GPU time saved
 
 ## 4. Finish
 
 - [x] 4.1 Build; one smoke run with comparison mode and all features off (all lines max diff 0.000000); remove the temporary debug setting, bit 32 and `VIB_NO_SHADER_WRITES`
-- [ ] 4.2 In-game check on the ultrawide window: City Isle noon and dusk with sun shadows High and Ultra, sky ambient 100, fps in the F10 overlay
+- [ ] 4.2 Agent check on the ultrawide window, written as `toolchain/tools/checks/reduce-lighting-cost.chk`: City
+  Isle at 12 and 19 h with sun shadows High and Ultra and sky ambient 100; fps and frame ms from `state` per case,
+  GPU cost from `ab --profile`, recorded in design.md; shots in `build/macos/review/reduce-lighting-cost/`. The look by
+  the user moved to review-with-user.
 - [x] 4.3 Record the final costs in design.md against the two cost requirements (High at most 1.5 ms over quality 0, Ultra 2.5 ms, sky ambient 0.5 ms over strength 0); README.md unchanged unless a setting changed
 
 ## Workflow follow-up

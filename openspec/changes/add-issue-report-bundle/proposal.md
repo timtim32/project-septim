@@ -26,10 +26,13 @@ report into a reproducible case, and into a check that guards the fix.
 - **`vibctl reports`** lists the bundles. **`vibctl start --report NAME`** starts a run from one.
 
 Goal and check in game:
-- Market District: the user stands where the hair looks lit in shadow and presses Shift+F10. In a separate run,
+- Market District: the agent puts the camera at the mark ICMarketDistrict-145432 and sends Shift+F10 with
+  `vibctl key F10 --mod shift` (add-live-control-channel group 8). In a separate run,
   `vibctl start --report <name>` comes up with the same cell, camera and hour (the `state` matches the bundle), and
   `pick` at the crosshair gives the same draw as the bundle's own pick.
-- Pressing Shift+F10 in the main menu or a loading screen does nothing and does not crash.
+- Pressing Shift+F10 in the main menu or a loading screen does nothing and does not crash (sent the same way, in the
+  main menu and during a `coc` load).
+- A report from the user's own Shift+F10 press while playing is made in review-with-user.
 
 ## Capabilities
 

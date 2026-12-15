@@ -13,4 +13,8 @@
 ## 3. Finish
 
 - [x] 3.1 Document the settings in README.md and the settings comment block; verify every setting name matches the code
-- [ ] 3.2 Final check on the ultrawide window: forest morning facing and turning away from the sun, night and interior
+- [ ] 3.2 Agent check on the ultrawide window, written as `toolchain/tools/checks/sun-shafts.chk`: the Great Forest at
+  7 h facing the sun (`cam` heading toward the sun from FrameParams) and turned 180° away, 23 h, and an interior.
+  Facing the sun, `ab` intensity 0 against the default gives brighter streaks along `line`s from the sun position;
+  turned away, at night and inside, `events`/the status show no pass recorded and `ab` gives no difference. Shots in
+  `build/macos/review/add-sun-shafts/`. The look by the user moved to review-with-user.
