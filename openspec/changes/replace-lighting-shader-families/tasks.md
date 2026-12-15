@@ -9,7 +9,7 @@
 ## 2. ADTS family
 
 - [x] 2.1 ADTS source with the original macros (folds `kSlsExteriorPS` and `kSlsPointSpecPS`): one light, `LIGHTS=2`, `SPECULAR`, `SI`, `HAIR`, `PROJ_SHADOW`, `MODELSPACENORM`, `STBB`; verify comparison mode max diff 0 for every SLS20xx ADTS permutation that draws, with the features off
-- [ ] 2.2 Sun and point hooks per term (D3) for the ADTS permutations; verify the cobblestone street in front of the Merchant's Inn at noon takes the buildings' shadows (shot), and the receiver audit lists no ADTS permutation without the lookup
+- [x] 2.2 Sun and point hooks per term (D3) for the ADTS permutations; verify the cobblestone street in front of the Merchant's Inn at noon takes the buildings' shadows (shot), and the receiver audit lists no ADTS permutation without the lookup
 
 ## 3. Specular and EnvMap
 
@@ -23,7 +23,7 @@
 ## 5. Skin and hair
 
 - [x] 5.1 `FACEGENBLEND` in the ADTS, AD and DiffusePt sources (SKIN2000–2009), class skin and hair; verify the off state exact and an NPC's face in a building's shadow as dark as the ground
-- [ ] 5.2 Hair source: the primary light per pixel takes its visibility (the sun's cascades or the point's row); the per-vertex lights stay; verify the off state exact and hair darkened in shadow
+- [x] 5.2 Hair source: the primary light per pixel takes its visibility (the sun's cascades or the point's row); the per-vertex lights stay; verify the off state exact and hair darkened in shadow
 
 ## 6. AD and DiffusePt families
 
@@ -31,13 +31,13 @@
 
 ## 7. Vegetation
 
-- [ ] 7.1 Tallgrass source (GRASS2002–2006, DISTLOD2001 shares GRASS2002): the sun term (t5) takes the cascades, the point term its row; verify the off state exact and grass shadowed under a tree at noon
+- [x] 7.1 Tallgrass source (GRASS2002–2006, DISTLOD2001 shares GRASS2002): the sun term (t5) takes the cascades, the point term its row; verify the off state exact and grass shadowed under a tree at noon
 - [x] 7.2 SpeedTree leaf and frond: replacement vertex shaders that hand the sun term over separately, and pixel sources that shadow it (D5, or the recorded fallback); verify the off state exact and leaves in a building's shadow darker
 
 ## 8. Verification and docs
 
 - [x] 8.1 Build on the Mac with no warnings in the changed files
-- [ ] 8.2 Smoke run at City Isle (Save 9, 60 fps cap, sound off): comparison mode with the features off (every registered permutation max diff 0), then sun shadows and point shadows on at noon and 22:00; the receiver audit and a basic cost (scene bucket) recorded in design.md
+- [x] 8.2 Smoke runs (Save 9 at City Isle no longer exists: the quicksave in the Market District, Vilverin and the user's Tamriel mark; 60 fps cap or uncapped where stated, sound off): comparison mode with the features off (every drawn permutation max diff 0), sun shadows at noon and point shadows at 22:00 and in Vilverin, coverage (no lit original on screen) and a basic cost recorded in design.md
 - [ ] 8.3 In-game check on the ultrawide window by the user: the Market District street at noon, NPCs in shadow, the Elven Gardens trees, the Anvil castle candle alcove and Vilverin at night
 - [x] 8.4 README.md: the new class switches and the receiver audit
 

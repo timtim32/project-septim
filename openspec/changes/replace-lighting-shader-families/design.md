@@ -229,3 +229,54 @@ revert; no data changes.
     0.000000 with the features off, and with the sun shadows on every leaf draw looks the cascades up (max diff 0.48
     where the shadows fall) [measured]; the receiver audit has no STLEAF gap any more. The vertex outputs' identity
     with the original is by construction (the comparison compares pixel shaders on the same vertex outputs).
+- **Market District outer wall** (reported by the user): the wall is a single-sided mesh whose faces look into the
+  city. From the sun outside the city only its back shows, and the cascade pass culled back faces, so the sun shone
+  through it; only the crenellations (closed meshes) cast. The casters now draw both faces in the sun cascades and
+  the point-light faces (`bShadowTwoSided`, F10 Lighting > Sun shadows > Two-sided casters). The switch goes through
+  the RHI command stream (`Device::SetTwoSidedCasters`, replayed by the worker before the cascade's draws and marking
+  the dynamic state dirty): a first version set a global on the game thread, which the worker read late, so at
+  uncapped frame rates the wall dropped out of most frames (the user saw its shadow flicker; reproduced with vibctl
+  at 83 fps: street sunVis mean 0.57 with single frames at 0.25; with the stream command 0.30 on every frame at
+  76 fps, 24 samples and 60 consecutive frames) [measured].
+  - At the user's mark ICMarketDistrict-145432 (15:00) `ab Display:bShadowTwoSided 0 1`: sunVis changes on 77% of the
+    receivers, the street goes into the wall's shadow [measured]. At the noon mark ICMarketDistrict-130024 and in
+    Vilverin at night (point visibility on 86% of the screen): 0 pixels change [measured]: closed meshes keep their
+    sun-facing faces nearest, so their maps are the same.
+  - Cost (bVkProfile, `ab` both ways, every cascade redrawn while held): GPU total −0.07 and +0.33 ms, the
+    shadow bucket +0.03/+0.07: within the noise [measured].
+  - A cascade colour-write cut (the receivers read only the depth; about 1.1 ms less GPU time with every cascade
+    redrawn) was tried and dropped: on frames that redrew the third cascade the whole frame darkened (street
+    0.32 → 0.19, every light term unchanged). It used the same kind of game-thread global, so it was most likely the
+    same race: the worker still had it set for the first draws of the main pass, which then wrote no colour. Through
+    the command stream it could come back.
+  - `sweep-settings`: 90 rows, 268 steps, 0 failures [measured].
+- **Task 2.2** (vibctl, same run family): at the noon mark in front of the Merchants Inn `coverage` gives replacement
+  98.54%, original lit 0% (the rest is the sky); the street's sunVis over the lower third: mean 0.63, p5 0, p50 1, the
+  buildings' shadows on the cobblestones (shot checked) [measured].
+- **Comparison with the features off** (sun 0, point 0, sky ambient 0) on the current main, at Mandil in the Market
+  District: GRASS2002, PAR2002/2010, SKIN2001, SLS2000/01/03/18/39/48/49/66/67/68, SM3LL010/011/013 all 0.000000
+  [measured]. A second pass at Elisa (with SM3LL003, whose patch #24 changed) is void: the sun shadows were switched
+  to Ultra by hand during it.
+- **Task 5.2** (run `hair5`, the user's mark ICMarketDistrict-145432, Elisa Pierrane 0001C4BC frozen in view): `pick`
+  on her hair names SM3LL003 (SM3Lighting MAXLIGHTS=4 HAIR=1 SPECULAR, the patched translation, blended). With the
+  features off, `ab Display:bReplaceSLS 0 1` over the hair (1380 240 1560 360) changes 0 of 21 543 pixels in world and
+  final [measured]: the replacement is exact there. The darkening in shadow was measured by the add-render-probes fix
+  (#24: hair top sunVis 0, luminance 0.14-0.23 against 0.64 before). The comparison counters never list SM3LL003
+  (other SM3LL rows in the same frames do, and its comparison module compiles); not yet explained.
+- **Task 7.1** (run `grass3`, the user's mark Tamriel-154257 at -2541 62121, set to 12:00 and held): `coverage` gives
+  Vegetation/highDetail 52.5%, Vegetation/leaf 12.5%, original lit 0%. `pick` on grass in a tree's shadow names
+  GRASS2002 (the patched translation) with sunVis 0, cascade 0; over the grass under the tree (1600 900 3000 1500)
+  sunVis mean 0.37, p50 0.095 [measured]. The off state of GRASS2002 is 0.000000 (comparison, `rlsf8` and today at
+  Mandil). What `pick` showed there as the original ps cf9adac663942577 over the terrain ("Block (0,0)") is not a
+  texture layer: it is SLS1030 (`lighting\1x\p\base.p` with FOG, `mov oC0, v0`, the same bytecode as SKY.pso),
+  the engine's separate fog pass (`BSSM_FOG`: blended src_alpha over the lit terrain, z-equal), which has no light to
+  shadow. The receiver audit's "unnamed class-0 gap" was this pass and the sky. The audit now only calls a lighting
+  shader (one of the generated table's families) a gap and lists the others as "not a lighting family", as coverage
+  already counted them; at the grass mark (run `audit`, 12:00, 1300 frames) it lists no gap [measured].
+- **Task 8.2**: Save 9 (City Isle) no longer exists, so the smoke runs are the ones above: comparison with the
+  features off at Mandil and Elisa (every drawn row 0.000000 but WATER000, the water style, outside this change),
+  sun shadows at noon (Merchants Inn street, grass mark), point shadows at 22:00 in the Market District and in
+  Vilverin, coverage without lit originals. Basic cost (run `grasscost`, grass mark at 12:00, bVkProfile, `ab` both
+  ways): `bReplaceVegetation` 0 → 1 costs +1.19 ms in the scene bucket (5.26 → 6.45 ms; back 6.45 → 5.25), the
+  per-pixel cascade lookups on blended grass and leaves with heavy overdraw [measured]. A cheaper grass path (the
+  lookup per vertex, or only within cascade 0) is left to the cost change.

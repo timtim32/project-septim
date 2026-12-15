@@ -395,6 +395,11 @@ public:
     virtual uint32_t ProbeWorldBegin() { return 0; }
     virtual void ProbeTap(int iTap) { (void)iTap; }
     virtual void SetDrawSource(const void* pGeometry) { (void)pGeometry; }
+    // The shadow-map passes (sun cascades, point-light faces) with casters drawing both faces: the draws until the next
+    // call ignore D3DRS_CULLMODE. In the command stream, so it reaches the draws it was set around. Single-sided meshes
+    // (the Imperial City's outer wall has no outside) otherwise let the sun through: from the light only their culled
+    // back is seen.
+    virtual void SetTwoSidedCasters(bool bOn) { (void)bOn; }
     virtual void RequestProbe(const ProbeRequest& kRequest) { (void)kRequest; }
     virtual bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut)
     {
