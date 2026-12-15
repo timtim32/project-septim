@@ -66,7 +66,9 @@ void VulkanDevice::ReleasePassShaders(const std::string& kGroup, int& iReleased)
     }
     else if (kGroup == "contactshadows")
     {
-        Pipes(m_kCsMarch);
+        for (auto& e : m_kCsMarch)
+            Pipe(e.hPipe);
+        m_kCsMarch.clear();
         Pipes(m_kCsComposite);
         Mod(m_hCsCompositePS);
     }

@@ -3720,6 +3720,12 @@ static const char* TonemapStatus()
     return TonemapMode() == 0 ? "original" : rhi::g_pTonemapStatus;
 }
 
+// The overlay rows' dependencies (overlay::SetDependency): Tonemapping and Bloom work on the HDR image only.
+static bool OverlayHdrOn()
+{
+    return BSShaderManager::bHDR;
+}
+
 // The post stage over the finished world image in the back buffer; registers its overlay rows on first use.
 static void ApplyPostProcess()
 {
@@ -3758,6 +3764,11 @@ static void ApplyPostProcess()
         overlay::AddInt(kBloom, "Threshold", &iBloomThreshold.uValue.i, 0, 100);
         overlay::AddInt(kBloom, "Radius", &iBloomRadius.uValue.i, 0, 100);
         overlay::AddText(kBloom, BloomStatus);
+        for (const void* p : {(const void*)&iTonemap.uValue.i, (const void*)&iTonemapExposure.uValue.i,
+                              (const void*)&iTonemapWhite.uValue.i, (const void*)&iBloom.uValue.i,
+                              (const void*)&iBloomIntensity.uValue.i, (const void*)&iBloomThreshold.uValue.i,
+                              (const void*)&iBloomRadius.uValue.i})
+            overlay::SetDependency(p, OverlayHdrOn, "HDR");
         HDRShader::pfnBloomMode = BloomMode;
         HDRShader::pfnBloomApply = BloomApply;
         static const char kLens[] = "Image/Lens effects";
@@ -5128,6 +5139,11 @@ void PointShadowsRegister()
     static const char* const kapLog[] = {"Off", "On"};
     overlay::AddChoice(kSection, "Light log", &iLightDebugLog.uValue.i, kapLog, 2);
     overlay::AddText(kSection, PointShadowStatus);
+    // The receivers are the replacement SLS and terrain shaders (PointShadowsEnabled); the light log works without.
+    bool (*pfnLighting)() = []() { return bReplaceSLS.uValue.b && bReplaceLand.uValue.b; };
+    for (const void* p : {(const void*)&iPointShadowQuality.uValue.i, (const void*)&iPointShadowSoftness.uValue.i,
+                          (const void*)&iPointShadowDebug.uValue.i})
+        overlay::SetDependency(p, pfnLighting, "Enhanced Lighting");
 }
 
 float PshLuminance(const NiColor& c)

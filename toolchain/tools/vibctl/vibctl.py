@@ -5,6 +5,7 @@
 #   vibctl cam X Y Z [HEADING PITCH] | cam off | mark NAME | focus REF [--angle front|side|top|45]
 #   vibctl wait in-world | frames N | seconds S | shaders-idle [--timeout S]
 #   vibctl events [--since S] [--type T] | shot [X0 Y0 X1 Y1] [--scale S] | ping | quit | stop | runs
+#   vibctl rows | sweep-settings [--only TEXT]
 #   vibctl check FILE.chk ...
 #
 # Which game: --port N, or --attach user (the user's own game), else the current run (build/<platform>/runs/
@@ -212,15 +213,38 @@ def fmt_state(r):
             f'{r["hour"]:.2f}h {r["weather"]} | {r["fps"]:.1f} fps {r["frame_ms"]:.2f} ms')
 
 
+def fmt_inactive(r):
+    return '' if r.get('active', True) else f' (inactive: needs {r.get("needs", "?")})'
+
+
+def fmt_row(row):
+    if row['kind'] == 'int':
+        rng = f'{row["min"]}..{row["max"]}'
+    elif row['kind'] == 'choice':
+        rng = '|'.join(row['choices'])
+    else:
+        rng = 'off|on'
+    return f'{row["section"]} / {row["label"]}: {row["name"]} {row["kind"]} {rng} = {row["value"]}{fmt_inactive(row)}'
+
+
 def fmt_result(cmd, reply):
     r = reply.get('result', {})
     if cmd == 'state':
         return fmt_state(r) + f' | frame {reply["frame"]}'
     if cmd == 'get':
-        return f'{r["name"]} = {r["value"]} ({r["applies"]})'
+        return f'{r["name"]} = {r["value"]} ({r["applies"]}){fmt_inactive(r)}'
     if cmd == 'set':
         tail = '' if r['applies'] == 'live' else f' (needs {"Apply" if r["applies"] == "apply" else "restart"})'
+        tail += fmt_inactive(r)
+        if 'applied_frame' in r:
+            tail += f', drawn in frame {r["applied_frame"]}' + (' (still building after 1 s)'
+                                                                 if r.get('still_building') else '')
         return f'{r["name"]} {r["old"]} -> {r["value"]}{tail}'
+    if cmd == 'rows':
+        lines = [fmt_row(row) for row in r['rows']]
+        lines.append(f'{r["count"]} setting rows')
+        lines += [f'not an ini setting: {u}' for u in r.get('unnamed', [])]
+        return '\n'.join(lines)
     if cmd == 'console':
         return '\n'.join(r['lines']) if r['lines'] else '(no output)'
     if cmd == 'cam':
@@ -544,6 +568,87 @@ def cmd_runs(a):
               (f' code {st["code"]}' if 'code' in st else ''))
 
 
+# ---- settings sweep -------------------------------------------------------------------------------------------------
+
+def sweep_values(row):
+    """The values a row is set to, in order, ending with its original value (README "Settings sweep")."""
+    v = int(row['value'])
+    if row['kind'] == 'bool':
+        return [1 - v, v]
+    if row['kind'] == 'int':
+        return [row['min'], row['max'], v]
+    return [i for i in range(len(row['choices'])) if i != v] + [v]
+
+
+def step_failures(events):
+    """The events of a step that fail it: validation, warning, or a shader that failed to compile."""
+    return [e for e in events if e['type'] in ('validation', 'warning') or
+            (e['type'] == 'shader' and e['text'].lower().startswith('failed'))]
+
+
+def sweep_settings(port, only='', progress=None):
+    """Sets every overlay setting row to its extremes and back, one row at a time; returns the report."""
+    t0 = time.time()
+    rows = call(port, 'rows')['result']['rows']
+    if only:
+        rows = [r for r in rows if only.lower() in f'{r["section"]} / {r["label"]} {r["name"]}'.lower()]
+    seq = call(port, 'events', {'max': 1})['result']['last']
+    steps, failures, inactive = 0, [], []
+    for row in rows:
+        where = f'{row["section"]} / {row["label"]}'
+        if not row.get('active', True):
+            inactive.append(f'{where} (needs {row.get("needs", "?")})')
+        values = sweep_values(row)
+        i = 0
+        while i < len(values):
+            value = values[i]
+            steps += 1
+            problems = []
+            r = request(port, 'set', {'name': row['name'], 'value': str(value)}, timeout=30)
+            if not r.get('ok'):
+                problems.append(f'set failed: {r.get("error")}')
+            else:
+                g = request(port, 'get', {'name': row['name']})
+                if not g.get('ok'):
+                    problems.append(f'get failed: {g.get("error")}')
+                elif str(g['result']['value']) != str(value):
+                    problems.append(f'reads back {g["result"]["value"]}')
+            ev = call(port, 'events', {'after': seq})['result']
+            seq = ev['last']
+            problems += [f'{e["type"]} {e["text"]}' for e in step_failures(ev['events'])]
+            for text in problems:
+                failures.append(f'{where} = {value}: {text}')
+            if progress:
+                progress(row, value, problems)
+            # A failed step goes straight to the original value, so the next row starts from a known state.
+            i = len(values) - 1 if problems and i < len(values) - 1 else i + 1
+    return {'rows': len(rows), 'steps': steps, 'failures': failures, 'inactive': inactive,
+            'seconds': round(time.time() - t0, 2)}
+
+
+def fmt_sweep(r):
+    lines = [f'FAIL {f}' for f in r['failures']]
+    lines += [f'inactive {x}' for x in r['inactive']]
+    lines.append(f'swept {r["rows"]} rows in {r["steps"]} steps, {r["seconds"]:.1f} s: '
+                 f'{len(r["failures"])} failures')
+    return '\n'.join(lines)
+
+
+def cmd_sweep(a, words):
+    p = argparse.ArgumentParser(prog='vibctl sweep-settings', add_help=False)
+    p.add_argument('--only', default='', help='only rows whose section, label or name contains this text')
+    p.add_argument('--verbose', action='store_true', help='a line per step')
+    o = parse_args(p, words)
+    port, _ = find_target(a)
+
+    def show(row, value, problems):
+        print(f'{row["section"]} / {row["label"]} = {value}' + (f': {"; ".join(problems)}' if problems else ''),
+              flush=True)
+    r = sweep_settings(port, o.only, show if o.verbose else None)
+    print(json.dumps(r) if a.json else fmt_sweep(r))
+    return r
+
+
 # ---- check files ----------------------------------------------------------------------------------------------------
 
 def get_path(obj, path):
@@ -635,6 +740,13 @@ def check_lines(a, path, started):
             continue
         if port is None:
             port, _ = find_target(a)
+        if words[0] == 'sweep-settings':   # runs here, as a series of commands; its report is the result
+            o = argparse.Namespace(**vars(a))
+            o.json = False
+            r = cmd_sweep(o, words[1:])
+            last_cmd, last = 'sweep-settings', {'ok': True, 'result': r}
+            print(f'ok   {line}')
+            continue
         cmd, args, timeout = parse_command(words)
         r = request(port, cmd, args, timeout)
         last_cmd, last = cmd, r
@@ -687,6 +799,8 @@ def main(argv):
         if a.words[0] == 'runs':
             cmd_runs(a)
             return EXIT_OK
+        if a.words[0] == 'sweep-settings':
+            return EXIT_OK if not cmd_sweep(a, a.words[1:])['failures'] else EXIT_FAILED
         if a.words[0] == 'check':
             fails = sum(run_check(a, f) for f in a.words[1:])
             return EXIT_OK if not fails else EXIT_FAILED

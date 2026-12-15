@@ -28,6 +28,7 @@
 // clamp-to-border sampler; the configuration is fixed at IgnoreEdgePixels, UsePrecisionOffset and
 // BilinearSamplingOffsetMode off and no early-out; D3D depth (near 0, far 1); the sample count is the length setting.
 #include "RHI/Vulkan/VkDevice.h"
+#include "DevTools/DevTools.h"
 
 #include <algorithm>
 #include <math.h>
@@ -190,7 +191,7 @@ static const float kCsBilinearPerThickness = 4.0f;
 void VulkanDevice::DestroyContactShadowPass()
 {
     for (auto& e : m_kCsMarch)
-        vkDestroyPipeline(m_hDevice, e.second, 0);
+        vkDestroyPipeline(m_hDevice, e.hPipe, 0);
     m_kCsMarch.clear();
     for (auto& e : m_kCsComposite)
         vkDestroyPipeline(m_hDevice, e.second, 0);
@@ -261,11 +262,18 @@ bool VulkanDevice::EnsureContactShadowPass()
     return true;
 }
 
+// The march pipeline for a sample count. Each Length value is its own pipeline (the loop is unrolled), so only the 4
+// used last are kept: a fifth frees the least recently used one once the frames that may still use it are done.
+static const size_t kCsMarchKept = 4;
+
 VkPipeline VulkanDevice::ContactShadowMarch(int iSamples)
 {
     for (auto& e : m_kCsMarch)
-        if (e.first == iSamples)
-            return e.second;
+        if (e.iSamples == iSamples)
+        {
+            e.uiLastUse = m_uiSerial;
+            return e.hPipe;
+        }
     char acDefs[96];
     snprintf(acDefs, sizeof(acDefs), "#define SAMPLE_COUNT %d\n#define CS_FORMAT %s\n#define HARD_SHADOW_SAMPLES 4\n", iSamples,
              m_kCsImage.format == VK_FORMAT_R8_UNORM ? "r8" : "r16f");
@@ -284,7 +292,18 @@ VkPipeline VulkanDevice::ContactShadowMarch(int iSamples)
     vkDestroyShaderModule(m_hDevice, kMod.module, 0);
     if (r != VK_SUCCESS)
         return VK_NULL_HANDLE;
-    m_kCsMarch.push_back(std::make_pair(iSamples, hPipe));
+    if (m_kCsMarch.size() >= kCsMarchKept)
+    {
+        auto it = std::min_element(m_kCsMarch.begin(), m_kCsMarch.end(),
+                                   [](const CsMarch& a, const CsMarch& b) { return a.uiLastUse < b.uiLastUse; });
+        VkDevice hDev = m_hDevice;
+        VkPipeline hOld = it->hPipe;
+        Defer([hDev, hOld]() { vkDestroyPipeline(hDev, hOld, 0); });
+        m_kCsMarch.erase(it);
+    }
+    m_kCsMarch.push_back(CsMarch{iSamples, hPipe, m_uiSerial});
+    devtools::Event(devtools::EV_PIPELINE, "contact march %d samples built (%d kept)", iSamples,
+                    (int)m_kCsMarch.size());
     return hPipe;
 }
 

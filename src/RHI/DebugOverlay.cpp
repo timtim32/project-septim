@@ -41,6 +41,8 @@ struct Row
     void* pContext;
     bool bSameLine;
     bool (*pfnState)(void*);
+    bool (*pfnActive)();   // SetDependency: the row has an effect only while this is true
+    const char* pNeeds;
 };
 struct Section
 {
@@ -238,6 +240,19 @@ void MousePos(SInt32 aiX, SInt32 aiY)
     ImGui::GetIO().AddMousePosEvent(fX * s_uiImageW, fY * s_uiImageH);
 }
 
+bool RowActive(const Row& r) { return !r.pfnActive || r.pfnActive(); }
+
+const void* RowValue(const Row& r) { return r.pInt ? (const void*)r.pInt : (const void*)r.pBool; }
+
+Row* FindRow(const void* apValue)
+{
+    for (Section& s : s_kSections)
+        for (Row& r : s.kRows)
+            if ((r.pInt || r.pBool) && RowValue(r) == apValue)
+                return &r;
+    return nullptr;
+}
+
 void BuildRows(Section& s)
 {
     ImGui::PushID(s.kName.c_str());
@@ -245,6 +260,11 @@ void BuildRows(Section& s)
     for (Row& r : s.kRows)
     {
         ImGui::PushID(iRow++);
+        // An inactive row looks disabled but stays editable (BeginDisabled would block it), so the value is ready when
+        // its dependency comes on.
+        bool bInactive = !RowActive(r);
+        if (bInactive)
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * ImGui::GetStyle().DisabledAlpha);
         switch (r.eKind)
         {
             case Row::INT:
@@ -268,6 +288,12 @@ void BuildRows(Section& s)
                     s_kPending.push_back(Action{r.pfnAction, r.pContext});
                 break;
             }
+        }
+        if (bInactive)
+        {
+            ImGui::SameLine();
+            ImGui::Text("(needs %s)", r.pNeeds ? r.pNeeds : "?");
+            ImGui::PopStyleVar();
         }
         ImGui::PopID();
     }
@@ -582,11 +608,61 @@ void Show(bool abVisible)
 bool IsBound(const void* apValue)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
-    for (const Section& s : s_kSections)
-        for (const Row& r : s.kRows)
-            if ((r.pInt && (const void*)r.pInt == apValue) || (r.pBool && (const void*)r.pBool == apValue))
-                return true;
+    return FindRow(apValue) != nullptr;
+}
+
+void SetDependency(const void* apValue, bool (*apfnActive)(), const char* apNeeds)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    if (Row* p = FindRow(apValue))
+    {
+        p->pfnActive = apfnActive;
+        p->pNeeds = apNeeds;
+    }
+}
+
+bool IsActive(const void* apValue, const char** appNeeds)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    const Row* p = FindRow(apValue);
+    if (!p || RowActive(*p))
+        return true;
+    if (appNeeds)
+        *appNeeds = p->pNeeds ? p->pNeeds : "";
     return false;
+}
+
+void ForEachRow(void (*apfnRow)(const RowInfo& akRow, void* apContext), void* apContext)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    auto Sections = [&](const std::string& akTab) {
+        for (const Section& s : s_kSections)
+        {
+            if (s.kTab != akTab)
+                continue;
+            for (const Row& r : s.kRows)
+            {
+                RowInfo k = {};
+                if (r.eKind == Row::INT)
+                    k.eKind = RowInfo::INT, k.iMin = r.iMin, k.iMax = r.iMax;
+                else if (r.eKind == Row::BOOL)
+                    k.eKind = RowInfo::BOOL, k.iMax = 1;
+                else if (r.eKind == Row::CHOICE)
+                    k.eKind = RowInfo::CHOICE, k.iMax = r.iMax - 1, k.ppNames = r.ppNames;
+                else
+                    continue;
+                k.pSection = s.kName.c_str();
+                k.pLabel = r.pLabel;
+                k.pValue = RowValue(r);
+                k.bActive = RowActive(r);
+                k.pNeeds = k.bActive ? nullptr : (r.pNeeds ? r.pNeeds : "");
+                apfnRow(k, apContext);
+            }
+        }
+    };
+    for (const std::string& kTab : s_kTabs)
+        Sections(kTab);
+    Sections(std::string());
 }
 
 void RunActions()
@@ -622,6 +698,9 @@ void AddToggle(const char*, const char*, bool (*)(void*), void (*)(void*), void*
 void AddTab(const char*) {}
 void RunActions() {}
 bool IsBound(const void*) { return false; }
+void SetDependency(const void*, bool (*)(), const char*) {}
+bool IsActive(const void*, const char**) { return true; }
+void ForEachRow(void (*)(const RowInfo&, void*), void*) {}
 void Show(bool) {}
 }
 

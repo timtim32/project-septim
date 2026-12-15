@@ -43,6 +43,32 @@ void AddTab(const char* apName);
 void RunActions();
 // Whether a row is bound to this value (vibctl: such a setting applies live).
 bool IsBound(const void* apValue);
+// The row bound to apValue has an effect only while apfnActive() is true. While it is not, the panel draws the row
+// greyed out with "(needs <apNeeds>)", and the row can still be edited. Call after the row is added.
+void SetDependency(const void* apValue, bool (*apfnActive)(), const char* apNeeds);
+// Whether the row bound to apValue has an effect now; false with *appNeeds set when a dependency is off. A value no
+// row is bound to is active.
+bool IsActive(const void* apValue, const char** appNeeds);
+
+// One setting row (a slider, checkbox or choice list; not text, buttons or toggles), for vibctl `rows`.
+struct RowInfo
+{
+    enum Kind
+    {
+        INT,
+        BOOL,
+        CHOICE
+    } eKind;
+    const char* pSection;          // as registered, "Tab/Header"
+    const char* pLabel;
+    const void* pValue;            // the bound int or bool
+    int iMin, iMax;                // INT: the slider's range; CHOICE: 0 and the last index
+    const char* const* ppNames;    // CHOICE: iMax + 1 names
+    bool bActive;
+    const char* pNeeds;            // when !bActive
+};
+// Calls apfnRow for every setting row, in panel order (tabs, then sections, then rows), under the overlay's lock.
+void ForEachRow(void (*apfnRow)(const RowInfo& akRow, void* apContext), void* apContext);
 // Opens or closes the panel, as F10 does (vibctl overlay on|off).
 void Show(bool abVisible);
 }

@@ -322,7 +322,9 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl start --save "Save 9" [--mark NAME] [--set Display:iMaxFPS=30] [--label NAME] [--no-wait] [--menu]
     vibctl state                        # place, player, camera (position, heading, pitch, fov, free), hour, weather, fps
     vibctl get Display:iSSAOStrength    # value and how it applies: live, apply (Video menu) or restart
-    vibctl set Display:iSSAOStrength 0
+    vibctl set Display:iSSAOStrength 0  # replies once a frame with the new value has been drawn
+    vibctl rows                         # every F10 setting row: section, label, Section:Key, kind, range, value
+    vibctl sweep-settings [--only TEXT] # every row to its extremes and back; see "Settings sweep" below
     vibctl console "player.GetPos z"    # as the console, harness commands too (FlyCam, RunScriptFile ...); returns its lines
     vibctl cam 47448 82900 400 90 10    # free camera at x y z heading pitch (degrees, pitch positive looks down); cam off
     vibctl mark Hair-shadow             # a spot from Viblivion-marks.txt (F10 Cheats > Teleport > Mark spot), its hour too
@@ -335,6 +337,26 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
     vibctl runs | ping
     vibctl check toolchain/tools/checks/smoke.chk
+
+`set` replies once the value has been drawn: the frame it ran in has been presented, and, for a value that builds a
+shader, pipeline or resource on its next draw, no shader or pipeline event came for 2 frames (at most 1 s; then
+`still_building`). The reply names that frame, so a `shot` sent after it shows the change:
+
+    $ vibctl --json set Display:iSunShadowQuality 0
+    {"id": "1", "ok": true, "frame": 408, "result": {"name": "Display:iSunShadowQuality", "old": "2", "value": "0",
+     "applies": "live", "active": true, "applied_frame": 406}}
+
+Some rows have an effect only while another setting is on: Tonemapping and Bloom need HDR (Video menu), Point-light
+shadows need Enhanced Lighting (the SLS exterior lighting and Terrain replacement shaders). While that is off, F10
+draws the row greyed out with "(needs HDR)", the row still takes edits, and `get`, `set` and `rows` say so; the
+status line ends with "(inactive: needs HDR)":
+
+    $ vibctl get Display:iTonemap
+    Display:iTonemap = 0 (live) (inactive: needs HDR)
+    $ vibctl rows
+    Image/Tonemapping (HDR) / Curve: Display:iTonemap choice Original|ACES|AgX = 0 (inactive: needs HDR)
+    ...
+    88 setting rows
 
 `vibctl start` makes a run of its own in build/<platform>/runs/<time>-<label>/: links to the game folder's entries,
 a copy of your Oblivion.ini with the run keys and a copy of the one save. The game runs there with that folder as
@@ -362,6 +384,9 @@ A check file is a list of vibctl commands with expectations, run by `vibctl chec
     focus 14 --angle front
     expect focus.camera.free == true
 
+toolchain/tools/checks/settings-live.chk runs the settings sweep at City Isle and expects no failures; run it after
+adding or changing an F10 row.
+
 `#` starts a comment. Each command prints ok, each expectation PASS or FAIL with the value it found (`<missing>` for
 a path the reply does not have). A failed expectation does not stop the check; a failed command does. The exit code
 is 1 when anything failed. Without a start line the check talks to the game vibctl would pick (--attach user: yours).
@@ -370,6 +395,23 @@ Events (`vibctl events`) are recorded in a ring of 4096: load phases (main menu,
 idle), setting changes, shader compiles and failures, pipelines created, cells attached, renderer warnings, and with
 VK_RHI_VALIDATION Vulkan validation messages. While commands come in, a status line at the bottom left names the
 last one for whoever watches the game; it hides a minute after the last command and is never in a shot.
+
+### Settings sweep
+
+`vibctl sweep-settings` proves that every F10 setting row applies while the game runs. It reads the rows from the game
+(`rows`), so a new row is swept without changing anything, and sets each in turn: a checkbox to its other value and
+back, a slider to its minimum, maximum and original value, a choice list through every choice and back. Each step is
+a `set` (which waits for the drawn frame) and a `get` that must read the value back. A step fails on a validation or
+warning event, or a shader event that starts with "failed", in the events since it started; the row then goes back to
+its original value before the next row. Inactive rows are swept too (their value must still be kept) and listed.
+
+    $ vibctl sweep-settings
+    swept 88 rows in 255 steps, 21.4 s: 0 failures
+    $ vibctl sweep-settings --only "Post processing"     # with a syntax error in post/fxaa.glsl
+    FAIL Image/Post processing / Anti-aliasing = 1: shader failed post/fxaa.glsl:83: 'this' : Reserved word. (post_ps); the previous version is kept
+    ...
+
+`--json` gives `rows`, `steps`, `failures[]`, `inactive[]` and `seconds`; the exit code is 1 when a step failed.
 
 ### Shader reload
 

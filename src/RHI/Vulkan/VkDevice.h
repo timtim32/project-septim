@@ -955,7 +955,13 @@ public:
     VkPipelineLayout m_hCsPipeLayout = VK_NULL_HANDLE;
     VkSampler m_hCsSampler = VK_NULL_HANDLE;
     VkShaderModule m_hCsCompositePS = VK_NULL_HANDLE;
-    std::vector<std::pair<int, VkPipeline>> m_kCsMarch;               // samples per pixel -> pipeline
+    struct CsMarch
+    {
+        int iSamples;
+        VkPipeline hPipe;
+        uint64_t uiLastUse;  // m_uiSerial of the last frame that used it
+    };
+    std::vector<CsMarch> m_kCsMarch;  // one per samples-per-pixel value (the Length row), the 4 used last
     std::vector<std::pair<uint64_t, VkPipeline>> m_kCsComposite;      // (target format << 1 | debug) -> pipeline
     GpuImage m_kCsImage;                                              // the shadow term, R8 (R16F where R8 cannot be stored)
     bool m_bCsFailed = false;

@@ -231,6 +231,16 @@ const char* Applies(Setting* apSetting)
     return "restart";
 }
 
+// "active" (and "needs" when false): whether the overlay row of this value has an effect now (overlay::SetDependency).
+void WriteActive(JsonWriter& w, const void* apValue)
+{
+    const char* pNeeds = nullptr;
+    bool bActive = overlay::IsActive(apValue, &pNeeds);
+    w.MemberBool("active", bActive);
+    if (!bActive)
+        w.Member("needs", pNeeds ? pNeeds : "");
+}
+
 CommandStatus CmdGet(Command& c)
 {
     std::string kKey;
@@ -238,8 +248,17 @@ CommandStatus CmdGet(Command& c)
     if (!p)
         return CMD_FAILED;
     c.kResult.BeginObject().Member("name", DisplayKey(p->Key())).Member("value", ValueText(p));
-    c.kResult.Member("applies", Applies(p)).EndObject();
+    c.kResult.Member("applies", Applies(p));
+    WriteActive(c.kResult, &p->uValue);
+    c.kResult.EndObject();
     return CMD_DONE;
+}
+
+// The newest frame a shader module was compiled or a pipeline created in (0: none yet).
+uint64_t LastBuildFrame()
+{
+    uint64_t a = LastEventFrame(EV_SHADER), b = LastEventFrame(EV_PIPELINE);
+    return a > b ? a : b;
 }
 
 CommandStatus CmdSet(Command& c)
@@ -293,12 +312,95 @@ CommandStatus CmdSet(Command& c)
     std::string kName = DisplayKey(p->Key()), kNew = ValueText(p);
     const char* pApplies = Applies(p);
     Event(EV_SETTING, "%s %s -> %s (%s)", kName.c_str(), kOld.c_str(), kNew.c_str(), pApplies);
-    c.kResult.BeginObject().Member("name", kName).Member("old", kOld).Member("value", kNew);
-    c.kResult.Member("applies", pApplies).EndObject();
-    c.kStatus =
-        "set " + kName + " " + kOld + " -> " + kNew +
-        (strcmp(pApplies, "live") ? std::string(" (needs ") + (strcmp(pApplies, "apply") ? "restart" : "Apply") + ")"
-                                  : std::string());
+    // The reply waits until the value has been drawn (README "Live control"): this frame reads it, so once the frame
+    // counter has moved on it was presented. A value that builds a shader, pipeline or resource lazily waits until no
+    // shader or pipeline event for 2 frames, at most 1 s. applied_frame is the last frame that built something for it
+    // (the set's own frame when nothing was built).
+    const void* pValue = &p->uValue;
+    std::string kStatus = "set " + kName + " " + kOld + " -> " + kNew;
+    if (strcmp(pApplies, "live"))
+        kStatus += std::string(" (needs ") + (strcmp(pApplies, "apply") ? "restart" : "Apply") + ")";
+    c.kPoll = [kName, kOld, kNew, pApplies, pValue, kStatus](Command& c) {
+        uint64_t uiApplied = LastBuildFrame();
+        if (uiApplied < c.uiStartFrame)
+            uiApplied = c.uiStartFrame;
+        bool bIdle = GetFrame() >= uiApplied + 2;
+        if (!bIdle && Now() - c.fStarted < 1.0)
+            return CMD_PENDING;
+        c.kResult.BeginObject().Member("name", kName).Member("old", kOld).Member("value", kNew);
+        c.kResult.Member("applies", pApplies);
+        WriteActive(c.kResult, pValue);
+        c.kResult.Member("applied_frame", (unsigned long long)uiApplied);
+        if (!bIdle)
+            c.kResult.MemberBool("still_building", true);  // 1 s ran out while shaders or pipelines were built
+        c.kResult.EndObject();
+        const char* pNeeds = nullptr;
+        c.kStatus = overlay::IsActive(pValue, &pNeeds) ? kStatus : kStatus + " (inactive: needs " + pNeeds + ")";
+        return CMD_DONE;
+    };
+    return CMD_PENDING;
+}
+
+// ---- rows ----------------------------------------------------------------------------------------------------------
+// Every overlay setting row (sliders, checkboxes, choice lists) with its Section:Key name, for the settings sweep.
+struct RowsContext
+{
+    JsonWriter* pWriter;
+    std::vector<std::pair<const void*, Setting*>> kSettings;  // bound value -> setting
+    int iRows = 0;
+    std::vector<std::string> kUnnamed;  // rows bound to something that is not an ini setting
+};
+
+void WriteRow(const overlay::RowInfo& k, void* apContext)
+{
+    RowsContext& x = *(RowsContext*)apContext;
+    Setting* pSetting = nullptr;
+    for (const auto& e : x.kSettings)
+        if (e.first == k.pValue)
+            pSetting = e.second;
+    if (!pSetting)
+    {
+        x.kUnnamed.push_back(std::string(k.pSection) + " / " + k.pLabel);
+        return;
+    }
+    JsonWriter& w = *x.pWriter;
+    const char* pKind = k.eKind == overlay::RowInfo::INT    ? "int"
+                        : k.eKind == overlay::RowInfo::BOOL ? "bool"
+                                                            : "choice";
+    w.BeginObject().Member("section", k.pSection).Member("label", k.pLabel);
+    w.Member("name", DisplayKey(pSetting->Key())).Member("kind", pKind);
+    if (k.eKind == overlay::RowInfo::INT)
+        w.Member("min", k.iMin).Member("max", k.iMax);
+    else if (k.eKind == overlay::RowInfo::CHOICE)
+    {
+        w.Key("choices").BeginArray();
+        for (int i = 0; i <= k.iMax; i++)
+            w.String(k.ppNames && k.ppNames[i] ? k.ppNames[i] : "");
+        w.EndArray();
+    }
+    w.Member("value", ValueText(pSetting)).MemberBool("active", k.bActive);
+    if (!k.bActive)
+        w.Member("needs", k.pNeeds ? k.pNeeds : "");
+    w.EndObject();
+    x.iRows++;
+}
+
+CommandStatus CmdRows(Command& c)
+{
+    RowsContext x;
+    x.pWriter = &c.kResult;
+    for (BSSimpleList<Setting*>* p = &SettingT<INISettingCollection>::stCollection.SettingsA; p; p = p->m_pkNext)
+        if (p->m_item)
+            x.kSettings.push_back(std::make_pair((const void*)&p->m_item->uValue, p->m_item));
+    c.kResult.BeginObject().Key("rows").BeginArray();
+    overlay::ForEachRow(WriteRow, &x);
+    c.kResult.EndArray().Member("count", x.iRows).Key("unnamed").BeginArray();
+    for (const std::string& k : x.kUnnamed)
+        c.kResult.String(k);
+    c.kResult.EndArray().EndObject();
+    char ac[64];
+    snprintf(ac, sizeof(ac), "rows: %d setting rows", x.iRows);
+    c.kStatus = ac;
     return CMD_DONE;
 }
 
@@ -749,6 +851,7 @@ const Entry kCommands[] = {
     {"wait", CmdWait},       {"events", CmdEvents},
     {"shot", CmdShot},       {"quit", CmdQuit},
     {"overlay", CmdOverlay}, {"reload-shaders", CmdReloadShaders},
+    {"rows", CmdRows},
 };
 }  // namespace
 
