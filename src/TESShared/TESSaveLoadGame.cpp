@@ -281,6 +281,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/GlobalFunc.h"
+#include "Repro.h"
 #ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
@@ -1879,6 +1880,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
 #else
     sprintf(pmessage, "LoadGame took %.2f seconds\n", (float)(GetTickCount() - iloadStartTime) / 1000.0);
 #endif
+    Repro::OnWorldReplaced();
     return true;
 }
 
@@ -2538,6 +2540,8 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
             strcat(psavesDirectory, sLocalSavePath.uValue.str);
             CreateDirectoryA(psavesDirectory, 0);
             SInt32 isavegameBackupCount = iSaveGameBackupCount.uValue.i;
+            if (Repro::IsRecoverySave(asFileName))
+                isavegameBackupCount = 0;
             if (isavegameBackupCount > 10)
                 isavegameBackupCount = 10;
             for (SInt32 iBackup = isavegameBackupCount - 1; iBackup >= 0; iBackup--)
@@ -5009,6 +5013,8 @@ void TESSaveLoadGame::CleanupLoadSave(BSFile* apFile, ACTION_TYPE aeAction)
 // FUNCTION PC1.2.1 0x0045A190 XB1.2.1 0x82189798 PC1.2 0x0045A180 PC1.1 0x00452530 PC1.0 0x00452680 XB1.0 ?.
 void TESSaveLoadGame::CleanupLoadSave(BSFile* apFile)
 {
+    if (apFile && Repro::IsRecoverySave(apFile->pFileName))
+        return;
     char acName[0x104];
     if (m_pMostRecentSaveGame)
     {

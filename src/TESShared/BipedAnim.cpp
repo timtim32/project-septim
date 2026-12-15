@@ -324,12 +324,47 @@ void BipedAnim::AddFlames(NiNode* apClonedFrom, NiNode* apNode, BIPED_OBJECT aeA
 // DEST PC1.2.1 0x00A18640 XB1.2.1 ? PC1.2 0x00A18360 PC1.1 0x009F0170 PC1.0 0x009DEB20 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B33E00 XB1.2.1 ? PC1.2 0x00B33E00 PC1.1 0x00AEE800 PC1.0 0x00AD7E00 XB1.0 ?. Name src: OR PDB
 BSCriticalSection sPartsCriticalSection;
+#ifdef VIBLIVION
+// Skin instances borrow their bones. Bind before stripping the source nodes:
+// a missing bone would otherwise point into a discarded clone, potentially
+// following an unrelated actor when its node allocation is reused.
+static void BindPartBones(NiNode* skeleton, NiNode* part)
+{
+    for (UInt32 i = 0; i < part->GetArrayCount(); ++i)
+    {
+        NiAVObject* child = part->GetAt(i);
+        if (!child || !child->IsGeometry())
+            continue;
+        NiSkinInstance* skin = static_cast<NiGeometry*>(child)->GetSkinInstance();
+        if (!skin)
+            continue;
+        UInt32 count = skin->GetSkinData()->GetBoneCount();
+        for (UInt32 j = 0; j < count; ++j)
+        {
+            NiAVObject* source = skin->GetBones()[j];
+            const char* name = source ? source->GetName() : 0;
+            NiAVObject* bone = name && *name ? BSUtilities::GetObjectByName(skeleton, name) : 0;
+            if (!bone)
+            {
+                Warning("Skipping skinned geometry '%s': missing skeleton bone '%s'.",
+                    child->GetName() ? child->GetName() : "(unnamed)", name ? name : "(unnamed)");
+                part->DetachChild(child);
+                break;
+            }
+            skin->SetBone(j, bone);
+        }
+    }
+}
+#endif
 // Binds the skinned geometry of a body part to the bones of a skeleton by name and moves it under apAttachTo;
 // non-geometry children are dropped. LOD nodes are walked recursively.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00478EC0 XB1.2.1 0x821A62E0 PC1.2 0x00478D00 PC1.1 0x00471670 PC1.0 0x00471710 XB1.0 ?.
 void BipedAnim::AttachToSkeleton(NiNode* apSkeleton, NiNode* apNode, NiNode* apParentNode)
 {
+#ifdef VIBLIVION
+    BindPartBones(apSkeleton, apNode);
+#endif
     apNode->CompactChildArray();
     bool bbodyPartWarningGiven = false;
     for (SInt32 i = 0; i < apNode->GetArrayCount(); i++)
@@ -357,6 +392,7 @@ void BipedAnim::AttachToSkeleton(NiNode* apSkeleton, NiNode* apNode, NiNode* apP
         NiSkinInstance* pskin = ((NiGeometry*)pobj)->GetSkinInstance();
         if (!pskin)
             continue;
+#ifndef VIBLIVION
         UInt32 ibonecount = pskin->GetSkinData()->GetBoneCount();
         NiAVObject** pbones = (NiAVObject**)pskin->GetBones();
         for (UInt32 j = 0; j < ibonecount; j++)
@@ -378,6 +414,7 @@ void BipedAnim::AttachToSkeleton(NiNode* apSkeleton, NiNode* apNode, NiNode* apP
                         pbones[j]->GetName(), apNode->GetName(), apSkeleton->GetParent()->GetName());
             }
         }
+#endif
         if (apParentNode)
         {
             pskin->SetRootParent(apParentNode);
@@ -519,19 +556,29 @@ void BipedAnim::RemovePart(BIPOBJECT* apObj, bool abClear, SInt32 aiClearValue)
             apObj->pPartClone->GetParent()->DetachChild(apObj->pPartClone);
             SetDeviceThreadMode(2);
         }
-        if (apObj == &pSaved[9] || apObj == &object[9])
+        if (apObj == &pSaved[BO_WEAPON] || apObj == &object[BO_WEAPON])
         {
-            NiAVObject* pNode = bone[4].pParent;
-            if (pNode)
+            // Only a rebuild removing its saved weapon owns the saved torch slot.
+            // DetachChild compares addresses against live children before taking a
+            // reference. Never dereference the shared scratch slot's form or clone.
+            NiNode* pTorch = GetBipedTorchClone();
+            NiAVObject* pSavedTorch = apObj == &pSaved[BO_WEAPON] ? pSaved[BO_TORCH].pPartClone : 0;
+            for (int i = BIPED_BONE_BACK_WEAPON; i <= BIPED_BONE_SIDE_WEAPON; ++i)
             {
+                NiNode* pNode = bone[i].pParent;
+                if (!pNode)
+                    continue;
+                NiPointer<NiAVObject> spTorch, spSavedTorch;
+                if (pTorch)
+                    spTorch = pNode->DetachChild(pTorch);
+                if (pSavedTorch && pSavedTorch != pTorch)
+                    spSavedTorch = pNode->DetachChild(pSavedTorch);
                 bhkNiCollisionObject::EnableCollision(pNode, false);
-                ((NiNode*)pNode)->m_kChildren.RemoveAll();
-            }
-            pNode = bone[5].pParent;
-            if (pNode)
-            {
-                bhkNiCollisionObject::EnableCollision(pNode, false);
-                ((NiNode*)pNode)->m_kChildren.RemoveAll();
+                pNode->m_kChildren.RemoveAll();
+                if (spTorch)
+                    RestoreTorch(spTorch, pNode);
+                if (spSavedTorch)
+                    RestoreTorch(spSavedTorch, pNode);
             }
             if (m_pRequester == pPlayer && this == pPlayer->GetBiped(false))
                 Interface::SetHUDWeaponIcon(sHandToHandIcon.uValue.str);
@@ -1040,6 +1087,48 @@ NiNode* BipedAnim::GetBipedTorchClone()
     return 0;
 }
 
+// Undo the sheath transform only when the torch can return to the hand.
+// On skeletons without a Torch bone the original parent must keep it alive.
+void BipedAnim::RestoreTorch(NiAVObject* apTorch, NiNode* apFallback)
+{
+    NiNode* hand = GetParentBone(BIPED_BONE_TORCH);
+    if (hand)
+    {
+        apTorch->SetTranslate(NiPoint3::ZERO);
+        apTorch->SetRotate(NiMatrix3::IDENTITY);
+    }
+    (hand ? hand : apFallback)->AttachChild(apTorch, true);
+}
+
+static NiAVObject* FindNamedChild(NiNode* apBone, const char* apName)
+{
+    if (apBone)
+    {
+        for (UInt32 i = 0; i < apBone->GetArrayCount(); ++i)
+        {
+            NiAVObject* child = apBone->GetAt(i);
+            if (child && child->GetName() && !strcmp(child->GetName(), apName))
+                return child;
+        }
+    }
+    return 0;
+}
+
+// TESObjectREFR::AttachWeapon names the clone when there is no biped slot.
+NiAVObject* BipedAnim::FindNamedWeapon(NiNode* apBone, TESObjectWEAP* apWeapon)
+{
+    if (apWeapon->GetWeaponType() == WEAPON_MARKSMAN_BOW)
+        return FindAttachedBow(apBone);
+    char name[32];
+    sprintf(name, "Weapon (%08X)", apWeapon->GetFormID());
+    return FindNamedChild(apBone, name);
+}
+
+NiAVObject* BipedAnim::FindAttachedBow(NiNode* apBone)
+{
+    return FindNamedChild(apBone, "Bow");
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00478E80 XB1.2.1 ? PC1.2 0x00478CC0 PC1.1 0x00471D50 PC1.0 0x00471E10 XB1.0 ?.
 void BipedAnim::RemoveBipedRing(bool abLeft)
@@ -1166,6 +1255,12 @@ void BipedAnim::LoadBipedParts()
     if (bBipedAnimUpdateSkins)
         BSFaceGenManager::ClearBodyTexturesFromPalette(m_pRequester->GetObjectReference()->GetFormID());
     BIPOBJECT* pSaved = (BIPOBJECT*)g_aucSavedBipObjects;
+    // (Original Oblivion Bug) Defer ForceWeaponDrawnSheathed until after slot 14
+    // (BO_TORCH) has been restored from g_aucSavedBipObjects or removed. Otherwise,
+    // calling it at n == 9 sees GetBipedTorchClone() == 0 while the saved torch
+    // is still on the Torch bone, reparenting the torch onto BackWeapon where
+    // weapon cleanup later destroys it and leaves object[14].pPartClone dangling.
+    bool bUpdateWeaponDraw = false;
     for (BIPED_OBJECT n = (BIPED_OBJECT)0; n < 16; n = (BIPED_OBJECT)(n + 1))
     {
         if (object[n].pPart && object[n].pPart == pSaved[n].pPart)
@@ -1206,7 +1301,8 @@ void BipedAnim::LoadBipedParts()
             if (!bcreateClone)
                 continue;
         }
-        else if (pSaved[n].pPartClone)
+        else
+            // Also clear the saved form and model when there was no clone.
             RemovePart(&pSaved[n], true, 0);
         if (n >= 6 && n <= 8 && GetSlotHidden(n))
             continue;
@@ -1291,19 +1387,7 @@ void BipedAnim::LoadBipedParts()
 #endif
                 AttachToParent(root, (NiNode*)pClone, 0, this, n, 0);
                 if (!pSaveLoadGame->GetLoading() && n == 9 && ((Actor*)m_pRequester)->GetCurrentAIProcess())
-                {
-                    Actor* pactor = (Actor*)m_pRequester;
-                    if (pactor == pPlayer && pPlayer->GetBiped(true) == this)
-                    {
-                        pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this, pPlayer->GetAnimation(true),
-                            pactor);
-                    }
-                    else
-                    {
-                        pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this,
-                            pactor->TESObjectREFR::GetAnimation(), pactor);
-                    }
-                }
+                    bUpdateWeaponDraw = true;
             }
             {
                 BSStringT<char> newName;
@@ -1355,6 +1439,20 @@ void BipedAnim::LoadBipedParts()
                 }
                 object[n].pPartClone = pobj;
             }
+        }
+    }
+    if (bUpdateWeaponDraw && ((Actor*)m_pRequester)->GetCurrentAIProcess())
+    {
+        Actor* pactor = (Actor*)m_pRequester;
+        if (pactor == pPlayer && pPlayer->GetBiped(true) == this)
+        {
+            pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this, pPlayer->GetAnimation(true),
+                pactor);
+        }
+        else
+        {
+            pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this,
+                pactor->TESObjectREFR::GetAnimation(), pactor);
         }
     }
     m_pRequester->m_spData3D->UpdateProperties();
@@ -1545,6 +1643,9 @@ NiAVObject* BipedAnim::ApplySkinnedObjects(NiNode* apClone, BIPED_OBJECT aeBiped
 void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_OBJECT aeBipedObject, bool abFirstPerson, BSFaceGenModel* apfgModel)
 {
     BSFaceGenModel* pfgmodel = 0;
+#ifdef VIBLIVION
+    BindPartBones(root, apNode);
+#endif
     apNode->CompactChildArray();
     if (aeBipedObject == BO_HAIR)
         pfgmodel = apfgModel ? apfgModel : LoadHelmetFaceGen();
@@ -1565,7 +1666,9 @@ void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_
             continue;
         }
         NiTriBasedGeom* pGeometry = (NiTriBasedGeom*)pobj;
+#ifndef VIBLIVION
         NiSkinInstance* pskin = pGeometry->GetSkinInstance();
+#endif
         if (pGeometry->GetModelData() && pGeometry->GetSkinInstance() && pfgmodel)
         {
             if (m_pRequester)
@@ -1591,8 +1694,13 @@ void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_
             }
         }
         AdjustSkinComplexion(pobj);
+#ifdef VIBLIVION
+        // FaceGen may have replaced the skin with a clone.
+        NiSkinInstance* pskin = pGeometry->GetSkinInstance();
+#endif
         if (pskin)
         {
+#ifndef VIBLIVION
             UInt32 ibonecount = pskin->GetSkinData()->GetBoneCount();
             NiAVObject* const* pbones = pskin->GetBones();
             for (UInt32 j = 0; j < ibonecount; j++)
@@ -1614,6 +1722,7 @@ void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_
                     Warning("Bone '%s' not found for part '%s'.\r\nRequested by '%s' model '%s'.", pBoneName, pNodeName, m_pRequester->GetFullName(), pParentName);
                 }
             }
+#endif
             if (apParentNode)
             {
                 pskin->SetRootParent(apParentNode);

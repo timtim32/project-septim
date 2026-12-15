@@ -10,6 +10,7 @@
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menu.h"
 #include "Oblivion/Interface/MenuConsole.h"
+#include "Repro.h"
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Interface/TileMenu.h"
 #include "TESShared/TESScriptCompiler.h"
@@ -294,7 +295,7 @@ void MenuConsole::PrintLine(const char* apString, va_list axList)
                 pstring++;
             }
         }
-        if (iLastString == xStrings.GetSize())
+        if (IsVisible() && iLastString == xStrings.GetSize())
             RefreshLines();
     }
 }
@@ -476,15 +477,17 @@ void MenuConsole::CopyToClipboard()
         WriteClipboardText(kOut);
 }
 
-void MenuConsole::PasteFromClipboard()
+static const size_t kMaxLineLen = 0x7FD;
+
+void MenuConsole::ParseTextLines(const char* apText, std::vector<std::string>& akLines, bool abKeepLayout, bool abDecodeUtf8)
 {
-    char* pClip = ReadClipboardText();
-    if (!pClip)
+    akLines.clear();
+    if (!apText)
         return;
 
-    const size_t kMaxLineLen = 0x7FD;
-    std::vector<std::string> kLines;
-    const char* p = pClip;
+    const char* p = apText;
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
+        p += 3;
     while (*p)
     {
         std::string kLine;
@@ -493,33 +496,34 @@ void MenuConsole::PasteFromClipboard()
         {
             unsigned char uc = (unsigned char)*p;
             char c = 0;
-#ifdef VIBLIVION_SDL
-            if ((uc == 0xC2 || uc == 0xC3) && (((unsigned char)p[1] & 0xC0) == 0x80))
+            if (abDecodeUtf8)
             {
-                unsigned char uDecoded = (unsigned char)(((uc & 0x03) << 6) | ((unsigned char)p[1] & 0x3F));
-                c = (uDecoded == 0xA0) ? ' ' : (char)uDecoded;   // UTF-8 Latin-1 (incl. NBSP -> space)
-                p += 2;
+                if ((uc == 0xC2 || uc == 0xC3) && (((unsigned char)p[1] & 0xC0) == 0x80))
+                {
+                    unsigned char uDecoded = (unsigned char)(((uc & 0x03) << 6) | ((unsigned char)p[1] & 0x3F));
+                    c = (uDecoded == 0xA0) ? ' ' : (char)uDecoded;   // UTF-8 Latin-1 (incl. NBSP -> space)
+                    p += 2;
+                }
+                else if (uc == 0xE2 && (unsigned char)p[1] == 0x80 && p[2])
+                {
+                    unsigned char uc2 = (unsigned char)p[2];
+                    if (uc2 == 0x9C || uc2 == 0x9D)
+                        c = '"';   // UTF-8 smart double quotes
+                    else if (uc2 == 0x98 || uc2 == 0x99)
+                        c = '\'';  // UTF-8 smart single quotes
+                    else if (uc2 == 0x93 || uc2 == 0x94)
+                        c = '-';   // UTF-8 en/em dashes
+                    if (c)
+                        p += 3;
+                }
             }
-            else if (uc == 0xE2 && (unsigned char)p[1] == 0x80 && p[2])
-            {
-                unsigned char uc2 = (unsigned char)p[2];
-                if (uc2 == 0x9C || uc2 == 0x9D)
-                    c = '"';   // UTF-8 smart double quotes
-                else if (uc2 == 0x98 || uc2 == 0x99)
-                    c = '\'';  // UTF-8 smart single quotes
-                else if (uc2 == 0x93 || uc2 == 0x94)
-                    c = '-';   // UTF-8 en/em dashes
-                if (c)
-                    p += 3;
-            }
-#endif
             if (!c)
             {
                 p++;
                 c = (uc == '\t') ? ' ' : (char)uc;
             }
-            // '|' is the DebugText console cursor sentinel; strip it to avoid dual cursors.
-            if ((unsigned char)c < 0x20 || c == 0x7F || c == '|')
+            // '|' is the DebugText console cursor sentinel; strip it to avoid dual cursors (a script keeps it).
+            if ((unsigned char)c < 0x20 || c == 0x7F || (c == '|' && !abKeepLayout))
                 continue;
             if (kLine.size() < kMaxLineLen)
                 kLine.push_back(c);
@@ -534,11 +538,51 @@ void MenuConsole::PasteFromClipboard()
         }
         else if (*p == '\n')
             p++;
-        if (bHasNonSpace)
-            kLines.push_back(kLine);
+        if (bHasNonSpace || abKeepLayout)
+            akLines.push_back(kLine);
     }
-    ReleaseClipboardText(pClip);
+}
 
+void MenuConsole::ReadClipboardLines(std::vector<std::string>& akLines, bool abKeepLayout)
+{
+    akLines.clear();
+    char* pClip = ReadClipboardText();
+    if (!pClip)
+        return;
+#ifdef VIBLIVION_SDL
+    const bool bDecodeUtf8 = true;
+#else
+    const bool bDecodeUtf8 = false;
+#endif
+    ParseTextLines(pClip, akLines, abKeepLayout, bDecodeUtf8);
+    ReleaseClipboardText(pClip);
+}
+
+void MenuConsole::PasteFromClipboard()
+{
+    char* pClip = ReadClipboardText();
+    if (!pClip)
+        return;
+#ifdef VIBLIVION_SDL
+    const bool bDecodeUtf8 = true;
+#else
+    const bool bDecodeUtf8 = false;
+#endif
+    // A repro script (Repro.h) runs as a whole, not line by line here; its blank lines are kept so the line numbers
+    // in its messages match the text that was copied.
+    std::vector<std::string> kLines;
+    ParseTextLines(pClip, kLines, true, bDecodeUtf8);
+    std::string kText;
+    for (size_t i = 0; i < kLines.size(); ++i)
+        kText += kLines[i] + "\n";
+    if (Repro::IsScriptText(kText.c_str()))
+    {
+        ReleaseClipboardText(pClip);
+        Repro::Start(kText.c_str(), "clipboard");
+        return;
+    }
+    ParseTextLines(pClip, kLines, false, bDecodeUtf8);
+    ReleaseClipboardText(pClip);
     if (kLines.empty())
         return;
 
@@ -685,7 +729,9 @@ bool MenuConsole::Idle(SInt32 aiKey)
         DebugText::Instance(1)->Print("|", (float)iConsoleXPos, (float)iConsoleYPos, 1, -1, -1.0f,
             iConsoleFont.uValue.u);
         char pmenu_name[0x400];
-        if (!_mbsnbicmp((unsigned char*)pubuf, (unsigned char*)"dof", 3))
+        if (Repro::ConsoleCommand(pubuf))
+            ;
+        else if (!_mbsnbicmp((unsigned char*)pubuf, (unsigned char*)"dof", 3))
         {
             float frange = 0.0f;
             sscanf(pubuf, "dof %f", &frange);

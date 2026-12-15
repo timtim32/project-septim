@@ -6,6 +6,8 @@
 #include <stdarg.h>
 #include "TESShared/BSString.h"
 #include "Types.h"
+#include <string>
+#include <vector>
 
 class ScriptCompiler;
 
@@ -63,6 +65,12 @@ private:
     void Init();
     // Pastes clipboard text at the cursor; multi-line pastes run each non-empty line in order.
     void PasteFromClipboard();
+public:
+    // Splits text or the clipboard into console lines, removing characters the console cannot show. Blank lines and
+    // '|' are dropped unless abKeepLayout (a repro script, whose line numbers must match what was copied).
+    static void ParseTextLines(const char* apText, std::vector<std::string>& akLines, bool abKeepLayout, bool abDecodeUtf8);
+    static void ReadClipboardLines(std::vector<std::string>& akLines, bool abKeepLayout);
+private:
     // Copies the current input line (or console output scrollback if the prompt is empty) to the clipboard.
     void CopyToClipboard();
 public:

@@ -52,10 +52,13 @@ protected:
     // FUNCTION PC1.2.1 0x0047B090 XB1.2.1 0x821A5D60 PC1.2 0x0047AED0 PC1.1 0x00473F70 PC1.0 0x00474000 XB1.0 ?.
     void AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_OBJECT aeBipedObject, bool abFirstPerson, BSFaceGenModel* apfgModel);
 public:
-    // Returns the node of the weapon slot if a weapon is worn there.
+    // Returns the node of the torch slot if a light is worn there.
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00478180 XB1.2.1 ? PC1.2 0x00477FF0 PC1.1 0x00470DD0 PC1.0 0x00470E90 XB1.0 ?.
     NiNode* GetBipedTorchClone();
+    void RestoreTorch(NiAVObject* apTorch, NiNode* apFallback);
+    static NiAVObject* FindNamedWeapon(NiNode* apBone, TESObjectWEAP* apWeapon);
+    static NiAVObject* FindAttachedBow(NiNode* apBone);
     // Queues the load of the helmet of this biped, if the slot is filled.
     // Queues the model load of every worn part of an NPC; returns the helmet task.
     // Name & args src: OR PDB.

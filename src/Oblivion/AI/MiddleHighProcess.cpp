@@ -65,10 +65,12 @@
 #include "TESShared/Magic/MagicItem.h"
 #include "TESShared/Magic/MagicSystem.h"
 #include "TESShared/MessageHandler.h"
+#include "TESShared/ModelLoader.h"
 #include "TESShared/Package.h"
 #include "TESShared/PackageLocation.h"
 #include "TESShared/PackageTarget.h"
 #include "TESShared/RagDollData.h"
+#include "TESShared/Renderer.h"
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TESClass.h"
 #include "TESShared/TESCombatStyle.h"
@@ -2849,6 +2851,25 @@ bool MiddleHighProcess::DismountTheHorse(Actor* apActor)
     }
 }
 
+// The hand may also hold a torch, and the sheath may contain a scabbard.
+// Detaching either leaves a hole in NiNode's child array.
+static NiAVObject* FindAttachedWeapon(NiNode* apBone, BipedAnim* apBiped, TESObjectWEAP* apWeapon)
+{
+    if (!apBiped)
+        return BipedAnim::FindNamedWeapon(apBone, apWeapon);
+
+    BIPOBJECT* slot = apBiped->GetBipObject(BO_WEAPON);
+    if (slot->pParent != apWeapon || !slot->pPartClone)
+        return 0;
+    for (UInt32 i = 0; i < apBone->GetArrayCount(); ++i)
+    {
+        NiAVObject* child = apBone->GetAt(i);
+        if (child == slot->pPartClone)
+            return child;
+    }
+    return 0;
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00656270 XB1.2.1 0x823FFF78 PC1.2 0x00655DA0 PC1.1 0x0063FAD0 PC1.0 0x0063FD10 XB1.0 ?.
 void MiddleHighProcess::ForceWeaponDrawnSheathed(bool abDrawn, BipedAnim* apBiped, Animation* apAnim, Actor* apActor)
@@ -2856,47 +2877,31 @@ void MiddleHighProcess::ForceWeaponDrawnSheathed(bool abDrawn, BipedAnim* apBipe
     ForceBoneScale();
     if (pWeapon)
     {
-        NiNode* pweaponBone = (NiNode*)GetWeaponBone(apBiped);
-        NiNode* pweaponLocation = (NiNode*)GetSheathedWeaponBone((BipedAnim*)apBiped);
-        if (bWeaponBow)
-            pweaponBone = (NiNode*)GetTorchBone(apBiped);
-        if (pweaponBone)
+        TESObjectWEAP* weapon = static_cast<TESObjectWEAP*>(pWeapon->GetContainerObject());
+        NiNode* pweaponBone = bWeaponBow ? GetTorchBone(apBiped) : GetWeaponBone(apBiped);
+        NiNode* pweaponLocation = GetSheathedWeaponBone(apBiped);
+        if (pweaponBone && weapon)
         {
             if (pweaponLocation)
             {
-                bool bValid = true;
-                NiAVObject* pobj;
-                if (abDrawn)
-                    pobj = pweaponLocation->GetAt(0);
+                NiNode* source = abDrawn ? pweaponLocation : pweaponBone;
+                NiNode* destination = abDrawn ? pweaponBone : pweaponLocation;
+                NiAVObject* pobj = FindAttachedWeapon(source, apBiped, weapon);
+                if (pobj)
+                    destination->AttachChild(pobj, true);
                 else
-                    pobj = pweaponBone->GetAt(0);
-                if ((!bWeaponBow || !apBiped || pobj != ((BipedAnim*)apBiped)->GetBipedTorchClone()) && pobj)
-                {
-                    if (abDrawn)
-                        pweaponBone->AttachChild(pobj, true);
-                    else
-                        pweaponLocation->AttachChild(pobj, true);
-                }
-                else
-                {
-                    if (!abDrawn)
-                        pobj = pweaponLocation->GetAt(0);
-                    else
-                        pobj = pweaponBone->GetAt(0);
-                    if (!pobj)
-                        bValid = false;
-                }
-                if (bValid)
+                    pobj = FindAttachedWeapon(destination, apBiped, weapon);
+                if (pobj)
                 {
                     NiMatrix3 rot = NiMatrix3::IDENTITY;
                     NiPoint3 pos = NiPoint3::ZERO;
-                    switch ((SInt8)((TESObjectWEAP*)pWeapon->GetContainerObject())->GetWeaponType())
+                    switch (weapon->GetWeaponType())
                     {
-                    case 4:
+                    case WEAPON_STAFF:
                         if (!abDrawn)
                             rot.MakeXRotation(3.1415927f);
                         break;
-                    case 5:
+                    case WEAPON_MARKSMAN_BOW:
                         if (!abDrawn)
                         {
                             rot.MakeXRotation(0.1164658219f);
@@ -2908,11 +2913,28 @@ void MiddleHighProcess::ForceWeaponDrawnSheathed(bool abDrawn, BipedAnim* apBipe
                     pobj->SetTranslate(pos);
                 }
             }
-            else if (!abDrawn && pWeapon)
+            else if (!abDrawn)
             {
-                pweaponBone->DetachChildAt(0);
                 if (!pSaveLoadGame->GetLoading())
-                    apActor->UnEquipObject(pWeapon->GetContainerObject(), 1, 0, false, false, false);
+                {
+                    // Unequipping removes the model through its owner and can be declined.
+                    apActor->UnEquipObject(weapon, 1, 0, false, false, false);
+                }
+                else if (NiAVObject* attached = FindAttachedWeapon(pweaponBone, apBiped, weapon))
+                {
+                    // Inventory retains the worn item. Clear the visual slot so the next
+                    // rebuild can load its model again when a sheath is available.
+                    if (apBiped)
+                        apBiped->RemovePart(apBiped->GetBipObject(BO_WEAPON), true, 0);
+                    else
+                    {
+                        SetDeviceThreadMode(3);
+                        BSShaderManager::GetShadowSceneNode(0)->RemoveObject(attached);
+                        pweaponBone->DetachChild(attached);
+                        SetDeviceThreadMode(2);
+                        pModelLoader->ReleaseFile(weapon->GetModel());
+                    }
+                }
             }
         }
     }

@@ -224,7 +224,7 @@ public:
     bool Run(TESObjectREFR* ownerObject, ScriptLocals* ownerVars, TESObjectREFR* ownerContainer, bool abIsPartialScript);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004FBF00 XB1.2.1 0x82242928 PC1.2 0x004FC050 PC1.1 0x004F1A20 PC1.0 0x004F1F00 XB1.0 ?.
-    void CompileAndRun(class ScriptCompiler* compiler, COMPILER_NAME compilerIndex, TESObjectREFR* ownerObject);
+    bool CompileAndRun(class ScriptCompiler* compiler, COMPILER_NAME compilerIndex, TESObjectREFR* ownerObject);
     // Reference variable of an index; 0 when out of range.
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004FA9C0 XB1.2.1 0x822429C8 PC1.2 0x004FAA70 PC1.1 0x004F0A60 PC1.0 0x004F0EF0 XB1.0 ?.

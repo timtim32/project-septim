@@ -8,6 +8,7 @@
 #endif
 #include "BSShader/GethitShader.h"
 #include "Oblivion/Interface/Interface.h"
+#include "Repro.h"
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkAvoidBox.h"
 #include "BSHavok/bhkBlendController.h"
@@ -542,7 +543,8 @@ bool Script::CenterOnCellFunction(SCRIPT_FUNCTION_ARGS)
         pConsole->ToggleVisible();
         InterfaceManager::Instance(false, true)->PopFromEnterStack(3, 0);
     }
-    pPlayer->CenterOnCell(cellName, 0);
+    if (!pPlayer->CenterOnCell(cellName, 0))
+        Repro::OnCommandFailure(apScript);
     return true;
 }
 
@@ -654,7 +656,10 @@ bool Script::SaveGame(SCRIPT_FUNCTION_ARGS)
     if (pSaveLoadGame->SaveGame(0, szFilename, iflag != 0))
         Interface::PrintLine("Game Saved");
     else
+    {
         Interface::PrintLine("You cannot save right now");
+        Repro::OnCommandFailure(apScript);
+    }
     return true;
 }
 
@@ -1001,7 +1006,10 @@ bool Script::LoadGame(SCRIPT_FUNCTION_ARGS)
     if (pSaveLoadGame->LoadGame(0, szFilename, btemp))
         Interface::PrintLine("Game Loaded");
     else
+    {
         Interface::PrintLine("File not found.");
+        Repro::OnCommandFailure(apScript);
+    }
     return true;
 }
 
@@ -2147,8 +2155,13 @@ bool Script::MoveToFunction(SCRIPT_FUNCTION_ARGS)
     {
         Script::MoveToFunctionBase(apRefObject, pTargRef, fX, fY, fZ);
         if (apRefObject == pPlayer)
+        {
+            Repro::OnPlayerMoved(apScript);
             return false;
+        }
     }
+    else
+        Repro::OnCommandFailure(apScript);
     return true;
 }
 

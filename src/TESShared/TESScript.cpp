@@ -1222,18 +1222,16 @@ bool Script::Run(TESObjectREFR* ownerObject, ScriptLocals* ownerVars, TESObjectR
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004FBF00 XB1.2.1 0x82242928 PC1.2 0x004FC050 PC1.1 0x004F1A20 PC1.0 0x004F1F00 XB1.0 ?.
-void Script::CompileAndRun(ScriptCompiler* compiler, COMPILER_NAME compilerIndex, TESObjectREFR* ownerObject)
+bool Script::CompileAndRun(ScriptCompiler* compiler, COMPILER_NAME compilerIndex, TESObjectREFR* ownerObject)
 {
-    if (compiler->CompilePartialScript(this, ownerObject, compilerIndex) && m_header.dataSize)
-    {
-        if (compilerIndex == SYSTEM_WINDOW_COMPILER)
-            m_bSystemOutput = true;
-        ScriptLocals* ownerVars = 0;
-        if (ownerObject)
-            ownerVars = ownerObject->GetScriptVariables();
-        Run(ownerObject, ownerVars, 0, true);
-        m_bSystemOutput = false;
-    }
+    if (!compiler->CompilePartialScript(this, ownerObject, compilerIndex) || !m_header.dataSize)
+        return false;
+    if (compilerIndex == SYSTEM_WINDOW_COMPILER)
+        m_bSystemOutput = true;
+    ScriptLocals* ownerVars = ownerObject ? ownerObject->GetScriptVariables() : 0;
+    Run(ownerObject, ownerVars, 0, true);
+    m_bSystemOutput = false;
+    return true;
 }
 
 // Returns the variable type ('s' for short/ref, 'f' for float) or 0.

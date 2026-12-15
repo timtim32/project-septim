@@ -523,6 +523,8 @@ public:
     static float QFixedStep() { return fMaxStepTime; }
     static UInt32 QUpdateType() { return iUpdateType; }
     static UInt32 QSteps() { return iSteps; }
+    // Repro.cpp: the next physics step starts a whole step from now, so a script's lines land on the same phase.
+    static void ResetTimeRemainder() { fTimeRemainder = 0.0f; }
 #endif
     // Adds a world object to the Havok world.
     // Name & args src: OR PDB.

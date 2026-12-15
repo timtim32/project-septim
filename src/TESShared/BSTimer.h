@@ -25,13 +25,14 @@ public:
 #ifdef VIBLIVION
     // Update() timed by QueryPerformanceCounter, not 15.6 ms GetTickCount. GetTime() still uses GetTickCount.
     void UpdateHiRes();
-    // iFPSClamp (Main.cpp InitTES).
-    void SetClampMs(float afMs) { fClamp = afMs; }
     // The development tools' world hold (vibctl freeze world): while held the frame delta is 0 and GetTime() and the
     // FaceGen times stand still; the release moves iFirstTime on by the held time, so nothing jumps.
     void SetHold(bool abHold);
     bool QHeld() const { return bHold; }
 #endif
+    // iFPSClamp (Main.cpp InitTES) and Repro.cpp (@fps).
+    void SetClampMs(float afMs) { fClamp = afMs; }
+    float QClampMs() const { return fClamp; }
     // Name & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0047D120 XB1.2.1 0x821A8E58 PC1.2 0x0047CF50 PC1.1 0x00475F20 PC1.0 0x00475FB0 XB1.0 ?.
     void Disable();

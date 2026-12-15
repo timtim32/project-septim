@@ -888,7 +888,7 @@ public:
     // Moves the player into a cell.
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0066FD90 XB1.2.1 0x8240E0D0 PC1.2 0x0066F850 PC1.1 0x00658F20 PC1.0 0x00659180 XB1.0 ?.
-    void CenterOnCell(char* apCellID, TESObjectCELL* apCellIn);
+    bool CenterOnCell(char* apCellID, TESObjectCELL* apCellIn);
     // Adds skill experience.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00668B30 XB1.2.1 0x824166B8 PC1.2 0x006685E0 PC1.1 0x006516B0 PC1.0 0x00651930 XB1.0 ?.

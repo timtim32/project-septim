@@ -180,6 +180,7 @@
 #include "Oblivion/Interface/Menus/MainMenu.h"
 #include "Oblivion/Interface/Menus/MapMenu.h"
 #include "Oblivion/Interface/MenuConsole.h"
+#include "Repro.h"
 #include "Oblivion/Interface/Menus/MessageMenu.h"
 #include "Oblivion/Interface/Menus/NegotiateMenu.h"
 #include "Oblivion/Interface/Menus/OptionsMenu.h"
@@ -1883,11 +1884,12 @@ void Interface::PrintLine(BSStringT<char> aFormat, ...)
     if (InterfaceManager::Instance(false, true) && InterfaceManager::Instance(false, true)->GetCursor())
     {
         if ((MenuConsole::Instance(false) && MenuConsole::Instance(true)->IsVisible())
-            || CombatController::GetShowVerboseMessages())
+            || CombatController::GetShowVerboseMessages() || Repro::bActive)
         {
             va_list xlist;
             va_start(xlist, aFormat);
             MenuConsole::Instance(true)->PrintLine(aFormat.m_data, xlist);
+            va_end(xlist);
         }
     }
 }
@@ -2029,11 +2031,12 @@ void Interface::PrintLine(const char* apString, ...)
 #else
     if (InterfaceManager::Instance(false, true) && InterfaceManager::Instance(false, true)->GetCursor())
     {
-        if (MenuConsole::Instance(true)->IsVisible() || CombatController::GetShowVerboseMessages())
+        if (MenuConsole::Instance(true)->IsVisible() || CombatController::GetShowVerboseMessages() || Repro::bActive)
         {
             va_list args;
             va_start(args, apString);
             MenuConsole::Instance(true)->PrintLine(apString, args);
+            va_end(args);
         }
     }
 #endif

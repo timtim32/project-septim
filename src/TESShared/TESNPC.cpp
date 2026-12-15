@@ -954,6 +954,15 @@ void TESNPC::InitItem()
     TESContainer::InitItem(this);
     TESAIForm::InitItem(this);
     TESRaceForm::InitItem(this);
+#ifdef VIBLIVION
+    // A race override can leave the stock human skeleton on a tailed NPC.
+    // Match the race menu's choice, but preserve explicit custom skeletons.
+    extern SettingT<GameSettingCollection> sNPCModelBeast;
+    if (GetFormRace() && GetFormRace()->GetTailModel(SEX_MALE) &&
+        !_stricmp(GetModel(), "Characters\\_Male\\Skeleton.NIF") &&
+        sNPCModelBeast.uValue.str && *sNPCModelBeast.uValue.str)
+        TESModel::SetModel(sNPCModelBeast.uValue.str);
+#endif
     TESActorBaseData::InitItem(this);
     TESSpellList::InitItem(this);
     if (pCl)

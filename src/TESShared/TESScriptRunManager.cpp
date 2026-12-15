@@ -3,6 +3,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "TESShared/TESScriptCompiler.h"
 #include "OblivionVersion.h"
+#include "Repro.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"
@@ -136,6 +137,8 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
         SInt32 iLineSize = 0;
         if (!GetNextLine(apScript, eNextExp, uiDataOffset, iLineSize, &pRefObject, iSkipLines != 0))
         {
+            if (abIsPartialScript)
+                Repro::OnCommandFailure(apScript);
             apScript->GetHeader()->dataSize = 0;
             break;
         }
@@ -149,6 +152,8 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
                 pRefObject = apOwnerObject;
             if (!EvaluateLine(apScript, eNextExp, pRefObject, iLineSize, uiDataOffset, iSkipLines, iCurrentLine, 0, 0))
             {
+                if (abIsPartialScript)
+                    Repro::OnCommandFailure(apScript);
                 bbadscript = true;
                 break;
             }

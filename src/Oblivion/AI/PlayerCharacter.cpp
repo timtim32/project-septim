@@ -6663,7 +6663,7 @@ UInt32 g_auiWornEnchantmentSlots[10] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 13 };
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0066FD90 XB1.2.1 0x8240E0D0 PC1.2 0x0066F850 PC1.1 0x00658F20 PC1.0 0x00659180 XB1.0 ?.
-void PlayerCharacter::CenterOnCell(char* apCellID, TESObjectCELL* apCellIn)
+bool PlayerCharacter::CenterOnCell(char* apCellID, TESObjectCELL* apCellIn)
 {
     Interface::AboutToChangeCells();
     if (!apCellIn)
@@ -6678,7 +6678,7 @@ void PlayerCharacter::CenterOnCell(char* apCellID, TESObjectCELL* apCellIn)
         SInt32 iy = 0;
         TESWorldSpace* pworld = pDataHandler->GetExtCellDataFromFileByEditorID(apCellID, ix, iy);
         if (!pworld)
-            return;
+            return false;
         apCellIn = pworld->LoadCell(ix, iy);
     }
     else if (!apCellIn->GetInterior())
@@ -6688,7 +6688,7 @@ void PlayerCharacter::CenterOnCell(char* apCellID, TESObjectCELL* apCellIn)
             pworld->LoadCell(apCellIn->GetDataX(), apCellIn->GetDataY());
     }
     if (!apCellIn)
-        return;
+        return false;
     NiPoint3 pos;
     NiPoint3 rot = NiPoint3::ZERO;
     apCellIn->GetCOCPlacementInfo(pos, rot);
@@ -6700,6 +6700,7 @@ void PlayerCharacter::CenterOnCell(char* apCellID, TESObjectCELL* apCellIn)
         pos.z = z >= 0.0f ? z : 0.0f;
         SetPosition(pos);
     }
+    return true;
 }
 
 // Name & args src: OR PDB.

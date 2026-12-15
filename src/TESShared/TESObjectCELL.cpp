@@ -3425,9 +3425,16 @@ void TESObjectCELL::Detach()
     proot->DetachAllEffects();
     tes->GetRoot()->DetachChild(proot);
     SetState(CS_LOADED);
+#ifdef VIBLIVION
+    // Demotion can delete a fading summon. During teardown its destructor leaves
+    // it in the persistent cell's list, so let that cell delete it instead.
+    if (!pDataHandler->GetClearingData())
+        ChangeProcessLevel(true);
+#else
     CellRefLockEnter();
     g_processManager.ChangeProcessLevel(&listReferences, true);
     CellRefLockLeave();
+#endif
     SetDetachTime();
     AttachSounds(false);
     tes->SetUpdateGridString();

@@ -7,6 +7,20 @@ extern "C"
 #include <libavutil/mem.h>
 #include <libswscale/swscale.h>
 }
+
+// FFmpeg 5.1 moved the channel count from the old channels field to AVChannelLayout.
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 28, 100)
+#define VIBLIVION_AV_FRAME_CHANNELS(frame) ((frame)->ch_layout.nb_channels)
+#else
+#define VIBLIVION_AV_FRAME_CHANNELS(frame) ((frame)->channels)
+#endif
+
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 37, 100)
+#define VIBLIVION_AV_CODEC_CHANNELS(par) ((par)->ch_layout.nb_channels)
+#else
+#define VIBLIVION_AV_CODEC_CHANNELS(par) ((par)->channels)
+#endif
+
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -347,7 +361,7 @@ void MovieDecoder::Impl::DecodeAudio(AVPacket* apPacket)
 void MovieDecoder::Impl::AppendPcm(const AVFrame* apFrame)
 {
     int iN = apFrame->nb_samples;
-    int iSrcCh = apFrame->ch_layout.nb_channels;
+    int iSrcCh = VIBLIVION_AV_FRAME_CHANNELS(apFrame);
     int iCh = (int)uiAudioChannels;
     if (iN <= 0 || iSrcCh < iCh)
         return;
@@ -442,10 +456,12 @@ MovieDecoder* MovieDecoder::Open(const char* apPath, MovieSinkFactory apSinkFact
         AVCodecParameters* pPar = p->pFormat->streams[i]->codecpar;
         if (pPar->codec_type != AVMEDIA_TYPE_AUDIO)
             continue;
-        if (pPar->sample_rate > 0 && pPar->ch_layout.nb_channels > 0 && (p->pAudio = Impl::OpenCodec(p->pFormat->streams[i])))
+        if (pPar->sample_rate > 0 && VIBLIVION_AV_CODEC_CHANNELS(pPar) > 0 &&
+            (p->pAudio = Impl::OpenCodec(p->pFormat->streams[i])))
         {
             p->uiAudioRate = (uint32_t)pPar->sample_rate;
-            p->uiAudioChannels = pPar->ch_layout.nb_channels > 2 ? 2 : (uint32_t)pPar->ch_layout.nb_channels;
+            p->uiAudioChannels =
+                VIBLIVION_AV_CODEC_CHANNELS(pPar) > 2 ? 2 : (uint32_t)VIBLIVION_AV_CODEC_CHANNELS(pPar);
             p->pSink = apSinkFactory(apSinkContext, p->uiAudioRate, p->uiAudioChannels);
             if (p->pSink)
                 p->iAudio = (int)i;

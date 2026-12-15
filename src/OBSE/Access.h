@@ -208,6 +208,9 @@ struct OBSEAccess
 	OBSE_FIELD(Animation_pCurrentSequence, Animation, pCurrentSequence)
 	OBSE_FIELD(PlayerCharacter_p1stPersonAnimation, PlayerCharacter, p1stPersonAnimation)
 	OBSE_FIELD(bhkCharacterListener_eSupportMaterial, bhkCharacterListener, eSupportMaterial)
+	// Repro.cpp (toggle snapshot)
+	OBSE_FIELD(PlayerCharacter_bUFOMode, PlayerCharacter, bUFOMode)
+	template <class C> static auto& CombatController_bProcessCombat() { return C::bProcessCombat; }
 };
 
 #define PRIV(obj, Name) OBSEAccess::Name(obj)

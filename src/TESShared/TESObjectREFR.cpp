@@ -6770,87 +6770,62 @@ void TESObjectREFR::RemoveWeapon()
     BaseProcess* pprocess = pactor->GetCurrentAIProcess();
     if (pbiped)
         pbiped->RemoveBipedWeapon();
-    else
+    else if (pprocess)
     {
-        bool bhas3D = false;
-        if (pprocess)
-        {
-            NiNode* pbone = pprocess->GetRightWeaponBone(0);
-            if (pbone && pbone->GetChildCount())
-                bhas3D = true;
-            else
-            {
-                NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
-                bool bFound = false;
-                if (pbone2)
-                {
-                    UInt32 uiCount = pbone2->GetArrayCount();
-                    for (UInt32 i = 0; i < uiCount; i++)
-                    {
-                        NiAVObject* pobj = pbone2->GetAt(i);
-                        if (pobj && pobj->GetName() && !strcmp(pobj->GetName(), "Bow"))
-                        {
-                            if (pbone2->GetChildCount())
-                                bFound = true;
-                            break;
-                        }
-                    }
-                }
-                if (bFound)
-                    bhas3D = true;
-                else
-                {
-                    NiNode* pSheath = pprocess->GetSheathedWeaponBone(0);
-                    bhas3D = pSheath && pSheath->GetChildCount();
-                }
-            }
-        }
         InventoryChanges* pinventoryChanges = m_Extra.GetContainerChanges();
         if (pinventoryChanges)
         {
             ItemChange* pitem = pinventoryChanges->GetWornItem(BO_WEAPON, false);
             if (pitem)
             {
-                TESModel* pmodel = dynamic_cast<TESModel*>(pitem->GetContainerObject());
-                if (pmodel && bhas3D)
-                    pModelLoader->ReleaseFile(pmodel->GetModel());
+                // The missing-sheath path may already have released the model.
+                // A remaining scabbard or other sibling does not own that reference.
+                TESObjectWEAP* weapon = dynamic_cast<TESObjectWEAP*>(pitem->GetContainerObject());
+                if (weapon)
+                {
+                    NiNode* hand = weapon->GetWeaponType() == WEAPON_MARKSMAN_BOW
+                        ? pprocess->GetLeftWeaponBone(0) : pprocess->GetRightWeaponBone(0);
+                    if (BipedAnim::FindNamedWeapon(hand, weapon)
+                        || BipedAnim::FindNamedWeapon(pprocess->GetSheathedWeaponBone(0), weapon))
+                        pModelLoader->ReleaseFile(weapon->GetModel());
+                }
                 delete pitem;
             }
         }
     }
     if (pprocess)
     {
+        // The process caches the third-person bones independently of the active camera.
+        BipedAnim* processBiped = this == pPlayer ? pPlayer->GetBiped(false) : pbiped;
+        NiNode* pTorch = processBiped ? processBiped->GetBipedTorchClone() : 0;
         NiNode* pbone = pprocess->GetRightWeaponBone(0);
         if (pbone)
         {
             SetDeviceThreadMode(3);
+            NiPointer<NiAVObject> spTorch = pTorch ? pbone->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
             BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pbone);
             pbone->m_kChildren.RemoveAll();
+            if (spTorch)
+                processBiped->RestoreTorch(spTorch, pbone);
             SetDeviceThreadMode(2);
         }
         NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
-        if (pbone2)
+        if (NiAVObject* bow = BipedAnim::FindAttachedBow(pbone2))
         {
-            UInt32 uiCount = pbone2->GetArrayCount();
-            for (UInt32 i = 0; i < uiCount; i++)
-            {
-                NiAVObject* pobj = pbone2->GetAt(i);
-                if (pobj && pobj->GetName() && !strcmp(pobj->GetName(), "Bow"))
-                {
-                    SetDeviceThreadMode(3);
-                    BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pbone2);
-                    pbone2->m_kChildren.RemoveAll();
-                    SetDeviceThreadMode(2);
-                    break;
-                }
-            }
+            SetDeviceThreadMode(3);
+            BSShaderManager::GetShadowSceneNode(0)->RemoveObject(bow);
+            pbone2->DetachChild(bow);
+            SetDeviceThreadMode(2);
         }
         NiNode* pSheath = pprocess->GetSheathedWeaponBone(0);
         if (pSheath)
         {
             SetDeviceThreadMode(3);
+            NiPointer<NiAVObject> spTorch = pTorch ? pSheath->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
             BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pSheath);
             pSheath->m_kChildren.RemoveAll();
+            if (spTorch)
+                processBiped->RestoreTorch(spTorch, pSheath);
             SetDeviceThreadMode(2);
         }
     }
