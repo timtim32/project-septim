@@ -32,6 +32,28 @@ Build steps for every platform, plus debugging and lint, are in the wiki's
 [Building the project](https://github.com/new-coke/viblivion/wiki/Building-the-project). Code conventions are in the
 [Developer Style Guide](https://github.com/new-coke/viblivion/wiki/Developer-Style-Guide).
 
+The CMake option VIBLIVION_DEV_TOOLS (default ON) builds the development tools: the live control channel (vibctl) and
+shader reload. Release packages are built with -DVIBLIVION_DEV_TOOLS=OFF; package_release.py refuses a Linux or macOS
+build that has them, and the Switch and the Windows build (build_x64.py) never do.
+
+### Shader sources
+
+The renderer's hand-written GLSL is in src/RHI/Vulkan/shaders/, one file per source, in folders by pass
+(post/fxaa.glsl, replacement/adts_ps.glsl, ...); the code reads them with shaders::Source("post/fxaa"). Every build
+embeds the files (toolchain/tools/embed_shaders.py, run by CMake), so a release reads none. A development build reads
+them from the source tree it was built from first, so a shader edit needs no rebuild. The shaders the renderer
+generates (the D3D9 translation, fixed function) stay in C++.
+
+A branch that still holds shaders as C++ strings: rebase it, then run
+
+    python3 -I toolchain/tools/extract_shaders.py
+
+which moves every remaining shader constant into a file and replaces it with a lookup (--check lists them first). A
+constant whose initialiser is more than string literals stays in C++. A moved constant returns a std::string, so a
+table that kept it as const char* no longer compiles: hold a std::string there, or (as VkReplacement's entries do) the
+source's name, read with shaders::Source when it is compiled, so a reload picks up an edit. With VIBLIVION_LOG_SHADER_HASHES=1 the RHI log
+lists every compiled source's name, hash and size; two builds that compile the same text give the same list.
+
 ## Running
 
 Download your platform's archive from [Releases](https://github.com/new-coke/viblivion/releases). Each has a
@@ -284,6 +306,126 @@ On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 - [Switch] bAutoResolution=1: 720p handheld, 1080p docked
 - [Switch] iRenderScale=100: percent of that resolution
 - [Switch] iHandheldGpuMHz=460: handheld GPU clock
+
+## Live control (development builds)
+
+A development build (CMake option VIBLIVION_DEV_TOOLS, on by default) listens on 127.0.0.1, never on the network, on
+a port the OS picks, and writes `{"pid","port","started"}` to vibctl.port in its user folder. There is no setting to
+turn it on: every development game can be reached, release builds have none of it. Requests and replies are one JSON
+object per line (`{"id","cmd","args"}`, `{"id","ok","frame","result"|"error","code"}`); commands run on the main
+thread at the frame's safe point, after the F10 overlay's buttons, and the reply carries that frame's number.
+
+toolchain/tools/vibctl/vibctl is the client (Python 3, standard library). Without options it talks to the current
+run (below); `--attach user` talks to your own game, `--port N` to any. It prints one compact line per reply,
+`--json` the reply itself. Exit codes: 0 ok, 1 the command failed, 2 no game, 3 a time-out.
+
+    vibctl start --save "Save 9" [--mark NAME] [--set Display:iMaxFPS=30] [--label NAME] [--no-wait] [--menu]
+    vibctl state                        # place, player, camera (position, heading, pitch, fov, free), hour, weather, fps
+    vibctl get Display:iSSAOStrength    # value and how it applies: live, apply (Video menu) or restart
+    vibctl set Display:iSSAOStrength 0  # replies once a frame with the new value has been drawn
+    vibctl rows                         # every F10 setting row: section, label, Section:Key, kind, range, value
+    vibctl sweep-settings [--only TEXT] # every row to its extremes and back; see "Settings sweep" below
+    vibctl console "player.GetPos z"    # as the console, harness commands too (FlyCam, RunScriptFile ...); returns its lines
+    vibctl cam 47448 82900 400 90 10    # free camera at x y z heading pitch (degrees, pitch positive looks down); cam off
+    vibctl mark Hair-shadow             # a spot from Viblivion-marks.txt (F10 Cheats > Teleport > Mark spot), its hour too
+    vibctl focus 14 --angle 45          # a reference (form ID in hex) fills the view: front, side, top or 45
+    vibctl wait in-world | frames 30 | seconds 2 | shaders-idle [--timeout 60]
+    vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
+    vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
+    vibctl overlay on|off               # the F10 panel
+    vibctl reload-shaders               # see "Shader reload" below
+    vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
+    vibctl runs | ping
+    vibctl check toolchain/tools/checks/smoke.chk
+
+`set` replies once the value has been drawn: the frame it ran in has been presented, and, for a value that builds a
+shader, pipeline or resource on its next draw, no shader or pipeline event came for 2 frames (at most 1 s; then
+`still_building`). The reply names that frame, so a `shot` sent after it shows the change:
+
+    $ vibctl --json set Display:iSunShadowQuality 0
+    {"id": "1", "ok": true, "frame": 408, "result": {"name": "Display:iSunShadowQuality", "old": "2", "value": "0",
+     "applies": "live", "active": true, "applied_frame": 406}}
+
+Some rows have an effect only while another setting is on: Tonemapping and Bloom need HDR (Video menu), Point-light
+shadows need Enhanced Lighting (the SLS exterior lighting and Terrain replacement shaders). While that is off, F10
+draws the row greyed out with "(needs HDR)", the row still takes edits, and `get`, `set` and `rows` say so; the
+status line ends with "(inactive: needs HDR)":
+
+    $ vibctl get Display:iTonemap
+    Display:iTonemap = 0 (live) (inactive: needs HDR)
+    $ vibctl rows
+    Image/Tonemapping (HDR) / Curve: Display:iTonemap choice Original|ACES|AgX = 0 (inactive: needs HDR)
+    ...
+    88 setting rows
+
+`vibctl start` makes a run of its own in build/<platform>/runs/<time>-<label>/: links to the game folder's entries,
+a copy of your Oblivion.ini with the run keys and a copy of the one save. The game runs there with that folder as
+working and user folder, so its logs, ini and saves stay in the run and your own are never written, also when the
+game is killed. Without --save it loads your newest save (not the quick or auto save). Runs mute the sound, cap at
+60 fps, stay active in the background, skip the intro and logo movies, load the save as soon as the menu's loader
+tasks are done (fHarnessLoadDelay=0; about 1.5 s to the world) and quit after 600 s (fHarnessMaxRunTime, also a
+--set); a watchdog kills a hung game 30 s later. A run opens behind the app you work in (VIBLIVION_BACKGROUND=1):
+it takes neither the focus nor the mouse until you click into its window. `start` returns once the game is in the world (--menu: once it
+listens) and lists the load phases.
+
+One run at a time per game folder: the watchdog holds viblivion-run.lock there, and bench.py takes the same lock, so a
+second start or benchmark waits and names the run it waits for (--no-wait: fails at once). The OS frees the lock when
+its holder dies. Your own game takes no lock.
+
+### Check files
+
+A check file is a list of vibctl commands with expectations, run by `vibctl check FILE...`
+(toolchain/tools/checks/smoke.chk is the example):
+
+    start --save "Save 9" --label smoke    # optional: a run of its own, quit at the end, also after a failure
+    wait shaders-idle
+    state
+    expect state.worldspace == Tamriel     # a path into the last reply's result; its command name may lead
+    expect camera.fov ~= 97 +- 5            # == != < <= > >= contains, and ~= value +- tolerance
+    focus 14 --angle front
+    expect focus.camera.free == true
+
+toolchain/tools/checks/settings-live.chk runs the settings sweep at City Isle and expects no failures; run it after
+adding or changing an F10 row.
+
+`#` starts a comment. Each command prints ok, each expectation PASS or FAIL with the value it found (`<missing>` for
+a path the reply does not have). A failed expectation does not stop the check; a failed command does. The exit code
+is 1 when anything failed. Without a start line the check talks to the game vibctl would pick (--attach user: yours).
+
+Events (`vibctl events`) are recorded in a ring of 4096: load phases (main menu, load started, in world, shaders
+idle), setting changes, shader compiles and failures, pipelines created, cells attached, renderer warnings, and with
+VK_RHI_VALIDATION Vulkan validation messages. While commands come in, a status line at the bottom left names the
+last one for whoever watches the game; it hides a minute after the last command and is never in a shot.
+
+### Settings sweep
+
+`vibctl sweep-settings` proves that every F10 setting row applies while the game runs. It reads the rows from the game
+(`rows`), so a new row is swept without changing anything, and sets each in turn: a checkbox to its other value and
+back, a slider to its minimum, maximum and original value, a choice list through every choice and back. Each step is
+a `set` (which waits for the drawn frame) and a `get` that must read the value back. A step fails on a validation or
+warning event, or a shader event that starts with "failed", in the events since it started; the row then goes back to
+its original value before the next row. Inactive rows are swept too (their value must still be kept) and listed.
+
+    $ vibctl sweep-settings
+    swept 88 rows in 255 steps, 21.4 s: 0 failures
+    $ vibctl sweep-settings --only "Post processing"     # with a syntax error in post/fxaa.glsl
+    FAIL Image/Post processing / Anti-aliasing = 1: shader failed post/fxaa.glsl:83: 'this' : Reserved word. (post_ps); the previous version is kept
+    ...
+
+`--json` gives `rows`, `steps`, `failures[]`, `inactive[]` and `seconds`; the exit code is 1 when a step failed.
+
+### Shader reload
+
+In a development build the hand-written shaders (src/RHI/Vulkan/shaders/) reload while the game runs. Saving a file
+there reloads it within a second or two: the game checks the files every 500 ms. `vibctl reload-shaders` does the
+same at once and reports the changed files, the passes and replacement shaders rebuilt, the modules compiled and any
+compile error; it exits 1 when one failed. A pass gives up its pipelines and shader modules and builds them again
+from the new text on its next draw (post processing, SSAO, contact shadows, height fog, sun shafts, SSR, volumetrics,
+the depth pyramid, the overlay); a change under replacement/ rebuilds every replacement shader at once (about 0.4 s).
+A file that does not compile keeps its previous text: the image does not change, and a shader event and the status
+line name the file and line (`failed post/cas.glsl:18: syntax error ...`). Not reloaded: the C++ code, the shaders
+the renderer generates from the game's own (the D3D9 translation, fixed function), and the draw/ sources that go into
+every one of those: a change there needs a restart, and the reply says so.
 
 ## Render benchmarks (macOS)
 

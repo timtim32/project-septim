@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <math.h>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -20,46 +21,14 @@ namespace vk
 {
 
 // Push constants of both pyramid passes: a = P22, P32, 1 / far, 0; b = source width, height, target width, height.
-static const char kPyrCommon[] =
-    "#version 450\n"
-    "layout(local_size_x = 8, local_size_y = 8) in;\n"
-    "layout(push_constant) uniform PC { vec4 a; vec4 b; } pc;\n"
-    "layout(set = 0, binding = 0) uniform sampler2D uDepth;\n"
-    "layout(set = 0, binding = 1, r16f) uniform writeonly image2D uLinear;\n"
-    "layout(set = 0, binding = 2, rg16f) uniform writeonly image2D uDst;\n"
-    "layout(set = 0, binding = 3, rg16f) uniform readonly image2D uSrc;\n";
+static std::string kPyrCommon() { return shaders::Source("framedata/pyr_common"); }
 
 // Depth buffer -> linear depth (the texel at 2x, 2y) and min/max level 0 (over the 2x2 block).
-static const char kPyrFirst[] =
-    "float Lin(ivec2 p) {\n"
-    "    float d = texelFetch(uDepth, min(p, ivec2(pc.b.xy) - 1), 0).r;\n"
-    "    return clamp(pc.a.y / (d - pc.a.x) * pc.a.z, 0.0, 1.0);\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 o = ivec2(gl_GlobalInvocationID.xy);\n"
-    "    if (any(greaterThanEqual(o, ivec2(pc.b.zw)))) return;\n"
-    "    ivec2 s = o * 2;\n"
-    "    float z0 = Lin(s), z1 = Lin(s + ivec2(1, 0)), z2 = Lin(s + ivec2(0, 1)), z3 = Lin(s + ivec2(1, 1));\n"
-    "    imageStore(uLinear, o, vec4(z0));\n"
-    "    imageStore(uDst, o, vec4(min(min(z0, z1), min(z2, z3)), max(max(z0, z1), max(z2, z3)), 0.0, 0.0));\n"
-    "}\n";
+static std::string kPyrFirst() { return shaders::Source("framedata/pyr_first"); }
 
 // Min/max level n-1 -> level n (mip sizes round down: the last texel of a row or column also takes the odd source
 // texel past its 2x2 block, so every source texel is covered).
-static const char kPyrDown[] =
-    "void main() {\n"
-    "    ivec2 o = ivec2(gl_GlobalInvocationID.xy), dst = ivec2(pc.b.zw), src = ivec2(pc.b.xy);\n"
-    "    if (any(greaterThanEqual(o, dst))) return;\n"
-    "    ivec2 s = o * 2, hi = src - 1;\n"
-    "    ivec2 e = ivec2(o.x == dst.x - 1 && (src.x & 1) != 0 ? 2 : 1, o.y == dst.y - 1 && (src.y & 1) != 0 ? 2 : 1);\n"
-    "    vec2 r = vec2(1.0, 0.0);\n"
-    "    for (int y = 0; y <= e.y; y++)\n"
-    "        for (int x = 0; x <= e.x; x++) {\n"
-    "            vec2 v = imageLoad(uSrc, min(s + ivec2(x, y), hi)).rg;\n"
-    "            r = vec2(min(r.x, v.x), max(r.y, v.y));\n"
-    "        }\n"
-    "    imageStore(uDst, o, vec4(r, 0.0, 0.0));\n"
-    "}\n";
+static std::string kPyrDown() { return shaders::Source("framedata/pyr_down"); }
 
 // Debug view push constants (96 bytes; 256 with SKY):
 //   vp   = back buffer width, height, pyramid mode (1 linear, 2 min, 3 max), level
@@ -71,77 +40,7 @@ static const char kPyrDown[] =
 //   sky  = the flat ambient (rgb) and the sky ambient's strength; col1.z (float bits) the exaggeration, 0 none;
 //          col1.w (float bits) the contrast
 //   sh   = the sky ambient's nine coefficients (SkyAmbientParams.afSH)
-static const char kDbgPS[] =
-    "#version 450\n"
-    "#ifdef SKY\n"
-    "layout(push_constant) uniform PC { vec4 vp; vec4 pyr; vec4 pyr2; vec4 mark; uvec4 col0; uvec4 col1;\n"
-    "                                   vec4 sky; vec4 sh[9]; } pc;\n"
-    "vec3 SkyF(vec3 n) {\n"
-    "    return pc.sh[0].rgb * 0.282095 + pc.sh[1].rgb * (0.488603 * n.y) + pc.sh[2].rgb * (0.488603 * n.z)\n"
-    "         + pc.sh[3].rgb * (0.488603 * n.x) + pc.sh[4].rgb * (1.092548 * n.x * n.y)\n"
-    "         + pc.sh[5].rgb * (1.092548 * n.y * n.z) + pc.sh[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))\n"
-    "         + pc.sh[7].rgb * (1.092548 * n.x * n.z) + pc.sh[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));\n"
-    "}\n"
-    "#else\n"
-    "layout(push_constant) uniform PC { vec4 vp; vec4 pyr; vec4 pyr2; vec4 mark; uvec4 col0; uvec4 col1; } pc;\n"
-    "#endif\n"
-    "layout(set = 0, binding = 0) uniform sampler2D uLinear;\n"
-    "layout(set = 0, binding = 1) uniform sampler2D uMinMax;\n"
-    "layout(location = 0) out vec4 outColor;\n"
-    "vec3 Unpack(uint c) { return vec3(float(c & 255u), float((c >> 8) & 255u), float((c >> 16) & 255u)) / 255.0; }\n"
-    "float Ring(vec2 p, vec2 c, float r) { return 1.0 - smoothstep(1.0, 3.0, abs(length(p - c) - r)); }\n"
-    "void main() {\n"
-    "    vec2 p = gl_FragCoord.xy;\n"
-    "    vec4 res = vec4(0.0);\n"
-    "#ifdef PYRAMID\n"
-    "    int mode = int(pc.vp.z), lvl = mode == 1 ? 0 : int(pc.vp.w);\n"
-    "    vec2 dp = pc.pyr.xy + p / pc.vp.xy * pc.pyr.zw;\n"
-    "    ivec2 sz = mode == 1 ? textureSize(uLinear, 0) : textureSize(uMinMax, lvl);\n"
-    "    ivec2 t = clamp(ivec2(dp / pc.pyr2.xy * vec2(sz)), ivec2(0), sz - 1);\n"
-    "    vec2 mm = texelFetch(uMinMax, t, lvl).rg;\n"
-    "    float z = mode == 1 ? texelFetch(uLinear, t, 0).r : mode == 2 ? mm.x : mm.y;\n"
-    // Log scale from the near plane (black) to the far plane (white).
-    "    float n = max(pc.pyr2.z, 1e-6);\n"
-    "    float v = clamp(log(max(z, n) / n) / log(1.0 / n), 0.0, 1.0);\n"
-    "    res = vec4(v, v, v, 1.0);\n"
-    "#endif\n"
-    "    uint flags = uint(pc.pyr2.w);\n"
-    "    if ((flags & 1u) != 0u) {\n"
-    "        float s = max(24.0, floor(pc.vp.y / 28.0)), stride = s * 1.25;\n"
-    "        vec2 q = p - vec2(pc.vp.x - 6.0 * stride - s * 0.5, s * 0.5);\n"
-    "        int i = int(floor(q.x / stride));\n"
-    "        if (q.y >= 0.0 && q.y < s && i >= 0 && i < 6 && q.x - float(i) * stride < s)\n"
-    "            res = vec4(Unpack(i < 4 ? pc.col0[i] : pc.col1[i - 4]), 1.0);\n"
-    "        if ((flags & 2u) != 0u) res = mix(res, vec4(1.0, 0.85, 0.1, 1.0), Ring(p, pc.mark.xy, s * 0.7));\n"
-    "        if ((flags & 4u) != 0u) res = mix(res, vec4(0.1, 0.9, 1.0, 1.0), Ring(p, pc.mark.zw, s * 1.1));\n"
-    "    }\n"
-    "#ifdef SKY\n"
-    // Two spheres under the swatches seen from the south (screen x = east, up = z): flat ambient, sky ambient.
-    "    if ((flags & 8u) != 0u) {\n"
-    "        float s = max(24.0, floor(pc.vp.y / 28.0)), r = s * 2.0;\n"
-    "        vec3 flatAmb = pc.sky.rgb;\n"
-    "        float lum = dot(flatAmb, vec3(0.2126, 0.7152, 0.0722)), expo = 0.5 / max(lum, 1e-3);\n"
-    "        float exag = uintBitsToFloat(pc.col1.z);\n"
-    "        for (int k = 0; k < 2; k++) {\n"
-    "            vec2 c = vec2(pc.vp.x - s * 0.5 - r - (k == 0 ? 2.0 * r + s * 0.5 : 0.0), s * 2.0 + r);\n"
-    "            vec2 d = (p - c) / r;\n"
-    "            float q = dot(d, d);\n"
-    "            if (q < 1.0) {\n"
-    "                vec3 n = vec3(d.x, -sqrt(1.0 - q), -d.y);\n"
-    "                vec3 a = flatAmb;\n"
-    // Exaggerated (exag > 0): strength 1, no floor, the difference to the flat ambient times exag.
-    "                float ct = uintBitsToFloat(pc.col1.w);\n"
-    "                vec3 F = max(1.0 + (SkyF(n) - 1.0) * (1.0 + 2.0 * ct), 0.0);\n"
-    "                if (k == 1) a = exag > 0.0 ? max(flatAmb + (lum * SkyF(n) - flatAmb) * exag, 0.0)\n"
-    "                                           : max(flatAmb * (1.0 - 0.5 * ct), mix(flatAmb, lum * F, pc.sky.w));\n"
-    "                res = vec4(a * expo, 1.0);\n"
-    "            }\n"
-    "        }\n"
-    "    }\n"
-    "#endif\n"
-    "    if (res.a <= 0.0) discard;\n"
-    "    outColor = res;\n"
-    "}\n";
+static std::string kDbgPS() { return shaders::Source("framedata/dbg_ps"); }
 
 static uint32_t PackColor(const float* c)
 {
@@ -284,16 +183,16 @@ bool VulkanDevice::EnsurePyramidPass()
     struct
     {
         VkPipeline* p;
-        const char* body;
+        std::string body;
         const char* name;
-    } akCS[2] = {{&m_hPyrFirstPipe, kPyrFirst, "depth_pyramid_first_cs"},
-                 {&m_hPyrDownPipe, kPyrDown, "depth_pyramid_down_cs"}};
+    } akCS[2] = {{&m_hPyrFirstPipe, kPyrFirst(), "depth_pyramid_first_cs"},
+                 {&m_hPyrDownPipe, kPyrDown(), "depth_pyramid_down_cs"}};
     for (auto& c : akCS)
     {
         if (*c.p)
             continue;
         ShaderModule kMod;
-        if (!CompileModule(std::string(kPyrCommon) + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod, false))
+        if (!CompileModule(std::string(kPyrCommon()) + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod, false))
             return false;
         VkComputePipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         kInfo.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT,
@@ -561,12 +460,7 @@ VkPipeline VulkanDevice::DebugViewPipeline(VkFormat eFormat, bool bPyramid)
     }
     if (!m_hDbgVS)
     {
-        static const char kVs[] =
-            "#version 450\n"
-            "void main() {\n"
-            "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
-            "    gl_Position = vec4(p, 0.0, 1.0);\n"
-            "}\n";
+        const std::string kVs = shaders::Source("framedata/vs");
         ShaderModule kMod;
         if (!CompileModule(kVs, false, "debug_view_vs", kMod, false))
             return VK_NULL_HANDLE;
@@ -575,7 +469,7 @@ VkPipeline VulkanDevice::DebugViewPipeline(VkFormat eFormat, bool bPyramid)
     VkShaderModule& hPS = m_ahDbgPS[bPyramid ? 1 : 0];
     if (!hPS)
     {
-        std::string kSrc = kDbgPS;
+        std::string kSrc = kDbgPS();
         if (bPyramid)
             kSrc.insert(kSrc.find('\n') + 1, "#define PYRAMID 1\n");
         if (m_bDbgSky)

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -388,14 +389,7 @@ bool VulkanDevice::EnsureGammaPass()
     }
     if (!m_hGammaVS)
     {
-        static const char kVsGlsl[] =
-            "#version 450\n"
-            "layout(location = 0) out vec2 vUV;\n"
-            "void main() {\n"
-            "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
-            "    gl_Position = vec4(p, 0.0, 1.0);\n"
-            "    vUV = p * 0.5 + 0.5;\n"
-            "}\n";
+        const std::string kVsGlsl = shaders::Source("draw/vs_glsl");
         ShaderModule kMod;
         if (!CompileModule(kVsGlsl, false, "gamma_vs", kMod, false))
             return false;
@@ -403,21 +397,7 @@ bool VulkanDevice::EnsureGammaPass()
     }
     if (!m_hGammaPS)
     {
-        static const char kPsGlsl[] =
-            "#version 450\n"
-            "layout(set = 0, binding = 0) uniform sampler2D uTex;\n"
-            "layout(set = 0, binding = 1, std140) uniform GammaLut { vec4 lut[256]; } g;\n"
-            "layout(location = 0) in vec2 vUV;\n"
-            "layout(location = 0) out vec4 outColor;\n"
-            "void main() {\n"
-            "    vec3 c = clamp(texture(uTex, vUV).rgb, 0.0, 1.0) * 255.0;\n"
-            "    ivec3 i0 = clamp(ivec3(floor(c)), 0, 255);\n"
-            "    ivec3 i1 = min(i0 + 1, ivec3(255));\n"
-            "    vec3 f = c - vec3(i0);\n"
-            "    vec3 r0 = vec3(g.lut[i0.r].r, g.lut[i0.g].g, g.lut[i0.b].b);\n"
-            "    vec3 r1 = vec3(g.lut[i1.r].r, g.lut[i1.g].g, g.lut[i1.b].b);\n"
-            "    outColor = vec4(mix(r0, r1, f), 1.0);\n"
-            "}\n";
+        const std::string kPsGlsl = shaders::Source("draw/ps_glsl");
         ShaderModule kMod;
         if (!CompileModule(kPsGlsl, true, "gamma_ps", kMod, false))
             return false;

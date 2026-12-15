@@ -624,7 +624,9 @@ public:
     HRESULT CreateVolumeTextureFromFileInMemory(const void* pSrcData, UINT SrcDataSize,
                                                 VolumeTexture** ppVolumeTexture) override;
     HRESULT SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface) override;
-    HRESULT W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface);
+    // pRegion: a crop and box-filter scale (vibctl shot); *pOutW/*pOutH get the written size.
+    HRESULT W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSurface, const ShotRegion* pRegion = nullptr,
+                                int* pOutW = nullptr, int* pOutH = nullptr);
 
     // ---- worker side of the command stream: the state and draw implementations (run on the CS thread)
     HRESULT W_SetRenderTarget(DWORD RenderTargetIndex, Surface* pRenderTarget);
@@ -953,7 +955,13 @@ public:
     VkPipelineLayout m_hCsPipeLayout = VK_NULL_HANDLE;
     VkSampler m_hCsSampler = VK_NULL_HANDLE;
     VkShaderModule m_hCsCompositePS = VK_NULL_HANDLE;
-    std::vector<std::pair<int, VkPipeline>> m_kCsMarch;               // samples per pixel -> pipeline
+    struct CsMarch
+    {
+        int iSamples;
+        VkPipeline hPipe;
+        uint64_t uiLastUse;  // m_uiSerial of the last frame that used it
+    };
+    std::vector<CsMarch> m_kCsMarch;  // one per samples-per-pixel value (the Length row), the 4 used last
     std::vector<std::pair<uint64_t, VkPipeline>> m_kCsComposite;      // (target format << 1 | debug) -> pipeline
     GpuImage m_kCsImage;                                              // the shadow term, R8 (R16F where R8 cannot be stored)
     bool m_bCsFailed = false;
@@ -1301,6 +1309,13 @@ public:
     bool CompileModule(const std::string& glsl, bool bPixel, const char* pName, ShaderModule& kOut, bool bCount = true);
     bool CompileModule(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName, ShaderModule& kOut,
                        bool bCount = true);
+    bool CompileWithPreviousSources(const std::string& glsl, ShaderCompiler::Stage eStage, const char* pName,
+                                    const std::string& kLog, std::vector<uint32_t>& kSpirv);
+    // Shader reload (VkReload.cpp): re-reads the shader files and rebuilds what used a changed one.
+    void ReloadShaders() override;
+    void W_ReloadShaders();
+    void ReleasePassShaders(const std::string& kGroup, int& iReleased);
+    int RebuildReplacements();
     // Shader workers: translate + compile + pipeline library of engine shaders off the render thread.
     std::mutex m_kShaderJobMutex;
     std::condition_variable m_kShaderJobCv, m_kShaderDoneCv;

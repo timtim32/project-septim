@@ -158,8 +158,14 @@ THIRD_PARTY = os.path.join(ROOT, 'src', 'ThirdParty')
 
 
 def rhi_units(flags_base, inc, file_filter):
+    # The hand-written GLSL (src\RHI\Vulkan\shaders) embedded as byte arrays for ShaderSources.cpp, as CMakeLists.txt
+    # does; the script rewrites the include only when a shader changed, so the dependency check sees an edit.
+    generated = os.path.join(OUT, 'RHI', 'generated')
+    subprocess.check_call([sys.executable, '-I', os.path.join(ROOT, 'toolchain', 'tools', 'embed_shaders.py'),
+                           os.path.join(RHI_DIR, 'Vulkan', 'shaders'),
+                           os.path.join(generated, 'ShaderSourcesEmbedded.inc')])
     extra_inc = [os.path.join(THIRD_PARTY, 'vulkan-headers', 'include'), os.path.join(THIRD_PARTY, 'volk'),
-                 os.path.join(THIRD_PARTY, 'vma'), os.path.join(THIRD_PARTY, 'shaderc', 'include')]
+                 os.path.join(THIRD_PARTY, 'vma'), os.path.join(THIRD_PARTY, 'shaderc', 'include'), generated]
     srcs = []
     for d, _, fs in os.walk(RHI_DIR):
         srcs += [os.path.join(d, f) for f in fs if f.endswith(('.cpp', '.c'))]

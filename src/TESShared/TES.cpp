@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TES.cpp).
 #include <assert.h>
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCharacterListener.h"
@@ -3440,6 +3441,7 @@ void TES::GridArrayLoad()
             if (pcell->GetState() == 5)
             {
                 pcell->AttachModels(!bFirstLoad);
+                devtools::Event(devtools::EV_CELL, "attached %d,%d", (int)(icellX + x), (int)(icellY + y));
                 AddToBuffer(pcell);
                 NiNode* pRoot = (NiNode*)pcell->Load3D();
                 pRoot->UpdateProperties();

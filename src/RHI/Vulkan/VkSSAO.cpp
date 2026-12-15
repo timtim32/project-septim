@@ -9,6 +9,7 @@
 #include "RHI/Vulkan/VkDevice.h"
 
 #include <algorithm>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -33,186 +34,19 @@ namespace vk
 // (the mark: sky ambient receivers that applied the occlusion to their ambient themselves, VkSkyAmbient.cpp; the
 // composite leaves the pixels whose depth matches it; stride 0: none)
 //   view = full pixel centre -> view x, y per unit depth: (x, y) * view.xy + view.zw
-static const char kGtaoCommon[] =
-    "#version 450\n"
-    "layout(push_constant) uniform PC {\n"
-    "    vec4 proj; vec4 proj2; vec4 vp; vec4 prm; vec4 misc; vec4 misc2; vec4 view;\n"
-    "} pc;\n"
-    "layout(set = 0, binding = 0) uniform sampler2D uDepth;\n"
-    "layout(set = 0, binding = 1) uniform sampler2D uLinear;\n"
-    "layout(set = 0, binding = 2) uniform sampler2D uMinMax;\n"
-    "layout(set = 0, binding = 4) uniform sampler2D uAO;\n"
-    "float ViewZ(float d) { return pc.proj2.y / (d - pc.proj2.x); }\n"
-    "vec3 ViewPosAt(vec2 fp, float z) { return vec3(z * (fp * pc.view.xy + pc.view.zw), z); }\n"
-    "vec3 ViewPos(ivec2 p) { return ViewPosAt(vec2(p) + 0.5, ViewZ(texelFetch(uDepth, p, 0).r)); }\n"
-    // The world viewport in full and in half pixels (half pixel o stands for full pixel 2o).
-    "void Bounds(out ivec2 lo, out ivec2 hi, out ivec2 loH, out ivec2 hiH) {\n"
-    "    lo = ivec2(pc.vp.xy);\n"
-    "    hi = ivec2(pc.vp.xy + pc.vp.zw) - 1;\n"
-    "    loH = (lo + 1) / 2;\n"
-    "    hiH = hi / 2;\n"
-    "}\n"
-    // Depth-aware weight between two linear depths (view depth / far): within 5% of the depth plus one unit.
-    "float DepthWeight(float zq, float z) { return max(0.0, 1.0 - abs(zq - z) / (0.05 * z + pc.misc2.y)); }\n";
+static std::string kGtaoCommon() { return shaders::Source("ssao/gtao_common"); }
 
-static const char kGtaoCS[] =
-    "layout(local_size_x = 8, local_size_y = 8) in;\n"
-    "layout(set = 0, binding = 3, rg16f) uniform writeonly image2D uDst;\n";
+static std::string kGtaoCS() { return shaders::Source("ssao/gtao_cs"); }
 
-static const char kGtaoMain[] =
-    "const float PI = 3.14159265, HALF_PI = 1.57079633;\n"
-    "float FastAcos(float x) {\n"
-    "    float a = abs(x), r = (-0.156583 * a + HALF_PI) * sqrt(1.0 - a);\n"
-    "    return x >= 0.0 ? r : PI - r;\n"
-    "}\n"
-    "float Bayer(ivec2 p) {\n"
-    "    const int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);\n"
-    "    return (float(b[(p.y & 3) * 4 + (p.x & 3)]) + 0.5) / 16.0;\n"
-    "}\n"
-    // The nearest samples from the depth buffer (full precision: the half-float steps of the linear depth would make
-    // false horizons there), the rest from the linear depth and, further out, the pyramid's minimum (nearest) depth.
-    "vec3 SamplePos(ivec2 q, int m, bool bNear) {\n"
-    "    float z = bNear ? ViewZ(texelFetch(uDepth, q * 2, 0).r)\n"
-    "                    : (m == 0 ? texelFetch(uLinear, q, 0).r : texelFetch(uMinMax, q >> m, m).r) * pc.proj2.z;\n"
-    "    return ViewPosAt(vec2(q * 2) + 0.5, z);\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 o = ivec2(gl_GlobalInvocationID.xy), lo, hi, loH, hiH;\n"
-    "    if (any(greaterThanEqual(o, ivec2(pc.misc.zw)))) return;\n"
-    "    Bounds(lo, hi, loH, hiH);\n"
-    "    ivec2 s = o * 2;\n"
-    // Stored with the occlusion: the linear depth the denoise and the composite weigh by.
-    "    float lin = texelFetch(uLinear, o, 0).r;\n"
-    "    float d = texelFetch(uDepth, min(s, hi), 0).r;\n"
-    "    if (any(lessThan(s, lo)) || any(greaterThan(s, hi)) || d >= 0.999999) {\n"
-    "        imageStore(uDst, o, vec4(1.0, lin, 0.0, 0.0));\n"
-    "        return;\n"
-    "    }\n"
-    "    float z = ViewZ(d);\n"
-    "    if (z <= 0.0 || z >= pc.prm.w) { imageStore(uDst, o, vec4(1.0, lin, 0.0, 0.0)); return; }\n"
-    "    vec3 P = ViewPosAt(vec2(s) + 0.5, z);\n"
-    // The normal from the neighbour on the flatter side, so silhouettes do not bend it.
-    "    vec3 pr = ViewPos(min(s + ivec2(1, 0), hi)), pl = ViewPos(max(s - ivec2(1, 0), lo));\n"
-    "    vec3 pd = ViewPos(min(s + ivec2(0, 1), hi)), pu = ViewPos(max(s - ivec2(0, 1), lo));\n"
-    "    vec3 dx = abs(pr.z - P.z) < abs(P.z - pl.z) ? pr - P : P - pl;\n"
-    "    vec3 dy = abs(pd.z - P.z) < abs(P.z - pu.z) ? pd - P : P - pu;\n"
-    "    vec3 N = normalize(cross(dx, dy));\n"
-    "    if (dot(N, P) > 0.0) N = -N;\n"
-    "    vec3 V = normalize(-P);\n"
-    // View units per half pixel at this depth; the radius in half pixels, capped.
-    "    float pix = 4.0 * z / (pc.proj.x * pc.vp.z);\n"
-    "    float radius = pc.prm.x, rPix = min(radius / pix, pc.misc2.x);\n"
-    "    if (rPix < 1.3) { imageStore(uDst, o, vec4(1.0, lin, 0.0, 0.0)); return; }\n"
-    "    float fRange = 0.615 * radius, fMul = -1.0 / fRange, fAdd = radius * (1.0 - 0.615) / fRange + 1.0;\n"
-    "    int slices = int(pc.misc.x), steps = clamp(int(ceil(rPix / 6.0)), 2, int(pc.misc.y));\n"
-    "    int lastMip = int(pc.proj2.w);\n"
-    "    float noiseSlice = Bayer(o), noiseSample = Bayer(o.yx + ivec2(1, 2)), minS = 1.3 / rPix;\n"
-    "    float vis = 0.0, da = PI / float(slices);\n"
-    // The slice angle (sl + noise) * PI / slices as a direction, rotated by PI / slices per slice.
-    "    vec2 cs = vec2(cos(noiseSlice * da), sin(noiseSlice * da)), rot = vec2(cos(da), sin(da));\n"
-    "    for (int sl = 0; sl < slices; sl++) {\n"
-    "        vec2 omega = vec2(cs.x, -cs.y);\n"
-    "        vec3 dirV = vec3(cs, 0.0);\n"
-    "        cs = vec2(cs.x * rot.x - cs.y * rot.y, cs.x * rot.y + cs.y * rot.x);\n"
-    "        vec3 ortho = dirV - dot(dirV, V) * V;\n"
-    "        vec3 axis = normalize(cross(ortho, V));\n"
-    "        vec3 pN = N - axis * dot(N, axis);\n"
-    "        float pNLen = length(pN);\n"
-    "        float cosN = clamp(dot(pN, V) / max(pNLen, 1e-4), 0.0, 1.0);\n"
-    "        float n = sign(dot(ortho, pN)) * FastAcos(cosN);\n"
-    "        float sinN = sin(n), low0 = -sinN, low1 = sinN;\n"
-    "        float hc0 = low0, hc1 = low1;\n"
-    "        for (int st = 0; st < steps; st++) {\n"
-    "            float t = (float(st) + fract(noiseSample + float(sl + st * steps) * 0.6180339887)) / float(steps);\n"
-    "            vec2 off = (t * t + minS) * rPix * omega;\n"
-    "            float len = length(off);\n"
-    "            int m = clamp(int(log2(len) - 2.3), 0, lastMip);\n"
-    "            ivec2 io = ivec2(round(off));\n"
-    "            bool bNear = len < 4.0;\n"
-    "            vec3 d0 = SamplePos(clamp(o + io, loH, hiH), m, bNear) - P;\n"
-    "            vec3 d1 = SamplePos(clamp(o - io, loH, hiH), m, bNear) - P;\n"
-    "            float q0 = dot(d0, d0) + 1e-8, q1 = dot(d1, d1) + 1e-8;\n"
-    "            float i0 = inversesqrt(q0), i1 = inversesqrt(q1), l0 = q0 * i0, l1 = q1 * i1;\n"
-    "            float c0 = dot(d0, V) * i0, c1 = dot(d1, V) * i1;\n"
-    "            hc0 = max(hc0, mix(low0, c0, clamp(l0 * fMul + fAdd, 0.0, 1.0)));\n"
-    "            hc1 = max(hc1, mix(low1, c1, clamp(l1 * fMul + fAdd, 0.0, 1.0)));\n"
-    "        }\n"
-    "        pNLen = mix(pNLen, 1.0, 0.05);\n"
-    "        float h0 = -FastAcos(hc1), h1 = FastAcos(hc0);\n"
-    "        h0 = n + clamp(h0 - n, -HALF_PI, HALF_PI);\n"
-    "        h1 = n + clamp(h1 - n, -HALF_PI, HALF_PI);\n"
-    "        float arc0 = cosN + 2.0 * h0 * sinN - cos(2.0 * h0 - n);\n"
-    "        float arc1 = cosN + 2.0 * h1 * sinN - cos(2.0 * h1 - n);\n"
-    "        vis += pNLen * 0.25 * (arc0 + arc1);\n"
-    "    }\n"
-    "    vis = max(pow(clamp(vis / float(slices), 0.0, 1.0), pc.prm.y), 0.03);\n"
-    "    imageStore(uDst, o, vec4(mix(vis, 1.0, smoothstep(pc.prm.z, pc.prm.w, z)), lin, 0.0, 0.0));\n"
-    "}\n";
+static std::string kGtaoMain() { return shaders::Source("ssao/gtao_main"); }
 
 // 5x5 depth-aware average at half size (covers the 4x4 noise period), over a 12x12 tile of (occlusion, linear depth)
 // loaded once per 8x8 group.
-static const char kGtaoDenoise[] =
-    "shared vec2 sTile[12][12];\n"
-    "void main() {\n"
-    "    ivec2 lo, hi, loH, hiH;\n"
-    "    Bounds(lo, hi, loH, hiH);\n"
-    "    ivec2 g = ivec2(gl_WorkGroupID.xy) * 8, l = ivec2(gl_LocalInvocationID.xy), o = g + l;\n"
-    "    for (int i = int(gl_LocalInvocationIndex); i < 144; i += 64) {\n"
-    "        ivec2 t = ivec2(i % 12, i / 12);\n"
-    "        sTile[t.y][t.x] = texelFetch(uAO, clamp(g + t - 2, loH, hiH), 0).rg;\n"
-    "    }\n"
-    "    barrier();\n"
-    "    if (any(greaterThanEqual(o, ivec2(pc.misc.zw)))) return;\n"
-    "    vec2 c = sTile[l.y + 2][l.x + 2];\n"
-    "    if (any(lessThan(o, loH)) || any(greaterThan(o, hiH))) {\n"
-    "        imageStore(uDst, o, vec4(1.0, c.y, 0.0, 0.0));\n"
-    "        return;\n"
-    "    }\n"
-    "    float total = 0.0, wsum = 0.0;\n"
-    "    for (int y = 0; y < 5; y++)\n"
-    "        for (int x = 0; x < 5; x++) {\n"
-    "            vec2 v = sTile[l.y + y][l.x + x];\n"
-    "            float w = DepthWeight(v.y, c.y);\n"
-    "            total += v.x * w;\n"
-    "            wsum += w;\n"
-    "        }\n"
-    "    imageStore(uDst, o, vec4(wsum > 1e-4 ? total / wsum : c.x, c.y, 0.0, 0.0));\n"
-    "}\n";
+static std::string kGtaoDenoise() { return shaders::Source("ssao/gtao_denoise"); }
 
 // Full size: the four nearest half-size texels, bilinear weights times depth similarity (the closest depth when none
 // is similar); the sky and everything past the fade distance stay exactly 1.
-static const char kGtaoComposite[] =
-    "layout(location = 0) out vec4 outColor;\n"
-    "layout(set = 0, binding = 5) uniform usampler2D uMark;\n"   // the receiver tag (r: the sky ambient mark)
-    "bool Marked(ivec2 p, float z) {\n"
-    "    if (pc.misc2.z <= 0.0 || p.x >= int(pc.misc2.z) || p.y >= int(pc.misc2.w)) return false;\n"
-    "    uint m = texelFetch(uMark, p, 0).r;\n"
-    "    return m != 0xFFFFFFFFu && abs(uintBitsToFloat(m) - z) <= 0.002 * z;\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy), lo, hi, loH, hiH;\n"
-    "    Bounds(lo, hi, loH, hiH);\n"
-    "    float d = texelFetch(uDepth, p, 0).r, ao = 1.0;\n"
-    "    float z = ViewZ(d);\n"
-    "    if (d < 0.999999 && z > 0.0 && z < pc.prm.w && !Marked(p, z)) {\n"
-    "        float zl = z * pc.misc2.y, total = 0.0, wsum = 0.0, best = 1e9, bestAO = 1.0;\n"
-    "        ivec2 b = p >> 1;\n"
-    "        vec2 f = vec2(p & 1) * 0.5;\n"
-    "        for (int i = 0; i < 4; i++) {\n"
-    "            ivec2 e = ivec2(i & 1, i >> 1);\n"
-    "            ivec2 q = clamp(b + e, loH, hiH);\n"
-    "            float bw = (e.x != 0 ? f.x : 1.0 - f.x) * (e.y != 0 ? f.y : 1.0 - f.y);\n"
-    "            vec2 v = texelFetch(uAO, q, 0).rg;\n"
-    "            float aq = v.x, zq = v.y;\n"
-    "            float w = bw * DepthWeight(zq, zl);\n"
-    "            total += aq * w;\n"
-    "            wsum += w;\n"
-    "            if (bw > 0.0 && abs(zq - zl) < best) { best = abs(zq - zl); bestAO = aq; }\n"
-    "        }\n"
-    "        ao = wsum > 1e-4 ? total / wsum : bestAO;\n"
-    "    }\n"
-    "    outColor = vec4(ao, ao, ao, 1.0);\n"
-    "}\n";
+static std::string kGtaoComposite() { return shaders::Source("ssao/gtao_composite"); }
 
 void VulkanDevice::DestroyAOPass()
 {
@@ -352,12 +186,7 @@ bool VulkanDevice::EnsureAOVertexShader()
 {
     if (m_hAOVS)
         return true;
-    static const char kVs[] =
-        "#version 450\n"
-        "void main() {\n"
-        "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
-        "    gl_Position = vec4(p, 0.0, 1.0);\n"
-        "}\n";
+    const std::string kVs = shaders::Source("ssao/vs");
     ShaderModule kMod;
     if (!CompileModule(kVs, false, "ssao_vs", kMod, false))
         return false;
@@ -415,22 +244,23 @@ bool VulkanDevice::EnsureGtaoPass()
     if (!m_hGtaoCompositePS)
     {
         ShaderModule kMod;
-        if (!CompileModule(std::string(kGtaoCommon) + kGtaoComposite, true, "gtao_composite_ps", kMod, false))
+        if (!CompileModule(std::string(kGtaoCommon()) + kGtaoComposite(), true, "gtao_composite_ps", kMod, false))
             return false;
         m_hGtaoCompositePS = kMod.module;
     }
     struct
     {
         VkPipeline* p;
-        const char* body;
+        std::string body;
         const char* name;
-    } akCS[2] = {{&m_hGtaoMainPipe, kGtaoMain, "gtao_main_cs"}, {&m_hGtaoDenoisePipe, kGtaoDenoise, "gtao_denoise_cs"}};
+    } akCS[2] = {{&m_hGtaoMainPipe, kGtaoMain(), "gtao_main_cs"},
+                 {&m_hGtaoDenoisePipe, kGtaoDenoise(), "gtao_denoise_cs"}};
     for (auto& c : akCS)
     {
         if (*c.p)
             continue;
         ShaderModule kMod;
-        if (!CompileModule(std::string(kGtaoCommon) + kGtaoCS + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod,
+        if (!CompileModule(std::string(kGtaoCommon()) + kGtaoCS() + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod,
                            false))
             return false;
         VkComputePipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};

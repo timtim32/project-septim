@@ -19,6 +19,7 @@
 #include <math.h>
 #include <string.h>
 #include <string>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -44,31 +45,7 @@ struct HfPushConstants
 };
 static_assert(sizeof(HfPushConstants) <= 128, "push constants beyond the guaranteed 128 bytes");
 
-const char kHfFragment[] =
-    "#version 450\n"
-    "layout(push_constant) uniform PC { vec4 view; vec4 r0; vec4 r1; vec4 r2; vec4 fog; vec4 prm; } pc;\n"
-    "layout(binding = 0) uniform sampler2D uDepth;\n"
-    "layout(location = 0) out vec4 outColor;\n"
-    "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
-    "    float d = texelFetch(uDepth, p, 0).r;\n"
-    "    bool sky = d >= 0.999999;\n"
-    "    if (sky && pc.prm.w <= 0.0) discard;\n"   // sky share 0: the dome keeps its own horizon colours
-    "    vec3 v = vec3((vec2(p) + 0.5) * pc.view.xy + pc.view.zw, 1.0);\n"
-    // Sky: the ray to fog far; otherwise the pixel's view position.
-    "    v *= sky ? pc.prm.z / length(v) : pc.r1.w / (d - pc.r0.w);\n"
-    "    float L = length(v);\n"
-    // The ray's total change in world height, and the closed form of the integral of a * exp(-b * h) along it:
-    // a * exp(-b * h0) * L * (1 - exp(-x)) / x with x = b * dz (1 - x / 2 near 0).
-    "    float dz = v.x * pc.r0.z + v.y * pc.r1.z + v.z * pc.r2.z;\n"
-    "    float b = pc.prm.x;\n"
-    "    float h0 = clamp(b * pc.r2.w, -20.0, 80.0);\n"
-    "    float x = max(b * dz, -40.0);\n"
-    "    float g = abs(x) < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;\n"
-    "    float F = 1.0 - exp(-pc.fog.a * exp(-h0) * L * g * (sky ? pc.prm.w : 1.0));\n"
-    "    float fe = sky ? 0.0 : clamp((L - pc.prm.y) / max(pc.prm.z - pc.prm.y, 1.0), 0.0, 1.0);\n"
-    "    outColor = vec4(pc.fog.rgb, max(F - fe, 0.0) / max(1.0 - fe, 1e-4));\n"
-    "}\n";
+static std::string kHfFragment() { return shaders::Source("heightfog/hf_fragment"); }
 
 }   // namespace
 
@@ -129,7 +106,7 @@ bool VulkanDevice::EnsureHeightFogPass()
     if (!m_hHfPS)
     {
         ShaderModule kMod;
-        if (!CompileModule(kHfFragment, true, "height_fog_ps", kMod, false))
+        if (!CompileModule(kHfFragment(), true, "height_fog_ps", kMod, false))
             return false;
         m_hHfPS = kMod.module;
     }

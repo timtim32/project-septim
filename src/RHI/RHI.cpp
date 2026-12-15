@@ -1,5 +1,6 @@
 // Backend selection, logging and the screenshot request shared by all RHI backends.
 #include "RHI/RHI.h"
+#include "DevTools/DevTools.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -47,6 +48,13 @@ void Log(const char* pFormat, ...)
     }
     LeaveCriticalSection(LogLock());
     OutputDebugStringA(acLine);
+    // Problems the renderer logs, as vibctl warning events.
+    if (strstr(acLine, "FAILED") || strstr(acLine, "failed") || strstr(acLine, "error") || strstr(acLine, "Error") ||
+        strstr(acLine, "warning") || strstr(acLine, "WARNING"))
+    {
+        acLine[uiLen - 1] = 0;
+        devtools::Event(devtools::EV_WARNING, "%s", acLine);
+    }
 }
 
 Instance* CreateInstance(Backend eBackend)
@@ -62,27 +70,79 @@ Instance* CreateInstance(Backend eBackend)
 Device* g_pActiveDevice;
 
 static char s_acScreenshot[MAX_PATH];
+static ShotRegion s_kScreenshotRegion;
 static volatile LONG s_lScreenshotPending;
+static volatile LONG s_lScreenshotsDone;
+static bool s_bScreenshotOk;
+static int s_iScreenshotW, s_iScreenshotH;
 
-void RequestScreenshot(const char* pPath)
+void RequestScreenshot(const char* pPath, const ShotRegion* pRegion)
 {
     EnterCriticalSection(LogLock());
     strncpy(s_acScreenshot, pPath, sizeof(s_acScreenshot) - 1);
     s_acScreenshot[sizeof(s_acScreenshot) - 1] = 0;
+    s_kScreenshotRegion = pRegion ? *pRegion : ShotRegion{0, 0, 0, 0, 1.0f};
     InterlockedExchange(&s_lScreenshotPending, 1);
     LeaveCriticalSection(LogLock());
 }
 
-const char* TakeScreenshotRequest()
+const char* TakeScreenshotRequest(ShotRegion* pRegion)
 {
     static char s_acTaken[MAX_PATH];
     if (!s_lScreenshotPending)
         return 0;
     EnterCriticalSection(LogLock());
     strcpy(s_acTaken, s_acScreenshot);
+    if (pRegion)
+        *pRegion = s_kScreenshotRegion;
     InterlockedExchange(&s_lScreenshotPending, 0);
     LeaveCriticalSection(LogLock());
     return s_acTaken;
+}
+
+static ShaderReloadReport s_kReload;
+static volatile LONG s_lReloadsDone;
+
+void ShaderReloadDone(const ShaderReloadReport& akReport)
+{
+    EnterCriticalSection(LogLock());
+    s_kReload = akReport;
+    InterlockedIncrement(&s_lReloadsDone);
+    LeaveCriticalSection(LogLock());
+}
+
+uint32_t ShaderReloadsDone(ShaderReloadReport* apReport)
+{
+    EnterCriticalSection(LogLock());
+    uint32_t n = (uint32_t)s_lReloadsDone;
+    if (apReport)
+        *apReport = s_kReload;
+    LeaveCriticalSection(LogLock());
+    return n;
+}
+
+void ScreenshotWritten(bool abOk, int aiWidth, int aiHeight)
+{
+    EnterCriticalSection(LogLock());
+    s_bScreenshotOk = abOk;
+    s_iScreenshotW = aiWidth;
+    s_iScreenshotH = aiHeight;
+    InterlockedIncrement(&s_lScreenshotsDone);
+    LeaveCriticalSection(LogLock());
+}
+
+uint32_t ScreenshotsDone(bool* apOk, int* apWidth, int* apHeight)
+{
+    EnterCriticalSection(LogLock());
+    uint32_t n = (uint32_t)s_lScreenshotsDone;
+    if (apOk)
+        *apOk = s_bScreenshotOk;
+    if (apWidth)
+        *apWidth = s_iScreenshotW;
+    if (apHeight)
+        *apHeight = s_iScreenshotH;
+    LeaveCriticalSection(LogLock());
+    return n;
 }
 
 static volatile LONG s_lVSync = -1, s_lVSyncSerial;

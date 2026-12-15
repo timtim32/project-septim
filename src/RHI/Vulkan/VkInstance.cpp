@@ -13,6 +13,7 @@
 //   2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the
 //   original software. 3. This notice may not be removed or altered from any source distribution.
 #include "RHI/Vulkan/VkBaseline.h"
+#include "DevTools/DevTools.h"
 #include "RHI/Vulkan/VkFormats.h"
 #include "RHI/Vulkan/VkDevice.h"
 #include "RHI/Vulkan/VkPlatform.h"
@@ -94,6 +95,9 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityF
     std::lock_guard<std::mutex> kLock(s_kValidationMutex);
     if (!s_pValidationLog)
         s_pValidationLog = fopen("VkValidation.log", "w");
+    devtools::Event(devtools::EV_VALIDATION, "%s %s: %s",
+                    eSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "error" : "warning",
+                    pData->pMessageIdName ? pData->pMessageIdName : "?", pData->pMessage ? pData->pMessage : "");
     std::pair<int, int>& c = s_kValidationCounts[pData->pMessageIdName ? pData->pMessageIdName : "?"];
     c.second = eSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? 1 : 0;
     if (s_pValidationLog && c.first++ < 3)

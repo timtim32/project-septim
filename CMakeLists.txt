@@ -39,6 +39,18 @@ set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)
 set(VIBLIVION_DEFINES VIBLIVION VIBLIVION_OBSE VIBLIVION_SDL)
 set(VIBLIVION_INCLUDES ${SRC} ${DEPS}/minimp3-48e3a08)
 
+# Development tools (src/DevTools): the vibctl control channel, events, shader reload, the status line. Release
+# packages are built without them (package_release.py refuses a build that has them); the Switch never has them.
+option(VIBLIVION_DEV_TOOLS "Live control channel (vibctl), events and shader reload" ON)
+if(NX)
+    set(VIBLIVION_DEV_TOOLS OFF CACHE BOOL "" FORCE)
+endif()
+if(VIBLIVION_DEV_TOOLS)
+    list(APPEND VIBLIVION_DEFINES VIBLIVION_DEV_TOOLS)
+    file(GLOB VIBLIVION_DEVTOOLS_SOURCES CONFIGURE_DEPENDS ${SRC}/DevTools/*.cpp)
+    list(APPEND Oblivion_SOURCES ${VIBLIVION_DEVTOOLS_SOURCES})
+endif()
+
 if(WIN32)
     set(SDL_DIR ${DEPS}/SDL2-2.30.12)
     set(OAL_DIR ${DEPS}/openal-soft-1.25.2-bin)
@@ -204,8 +216,23 @@ file(GLOB_RECURSE RHI_SOURCES CONFIGURE_DEPENDS ${SRC}/RHI/*.cpp)
 # Dear ImGui for the in-game debug overlay (RHI/DebugOverlay.cpp).
 set(TES4_IMGUI_SOURCES ${TP}/imgui/imgui.cpp ${TP}/imgui/imgui_draw.cpp ${TP}/imgui/imgui_tables.cpp
     ${TP}/imgui/imgui_widgets.cpp)
-add_library(RHI STATIC ${RHI_SOURCES} ${TES4_IMGUI_SOURCES} ${TP}/volk/volk.c)
+# The hand-written GLSL (src/RHI/Vulkan/shaders/) embedded as byte arrays (ShaderSources.cpp); development builds also
+# read the files from this tree first, so an edit applies without a rebuild (shader reload).
+file(GLOB_RECURSE VIBLIVION_SHADER_FILES CONFIGURE_DEPENDS ${SRC}/RHI/Vulkan/shaders/*.glsl)
+set(VIBLIVION_SHADERS_INC ${CMAKE_BINARY_DIR}/generated/ShaderSourcesEmbedded.inc)
+add_custom_command(OUTPUT ${VIBLIVION_SHADERS_INC}
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_shaders.py
+            ${SRC}/RHI/Vulkan/shaders ${VIBLIVION_SHADERS_INC}
+    DEPENDS ${VIBLIVION_SHADER_FILES} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_shaders.py
+    COMMENT "Embedding shader sources")
+set_source_files_properties(${SRC}/RHI/Vulkan/ShaderSources.cpp PROPERTIES OBJECT_DEPENDS ${VIBLIVION_SHADERS_INC})
+if(VIBLIVION_DEV_TOOLS)
+    set_property(SOURCE ${SRC}/RHI/Vulkan/ShaderSources.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+                 "VIBLIVION_SHADER_SOURCE_DIR=\"${SRC}/RHI/Vulkan/shaders\"")
+endif()
+add_library(RHI STATIC ${RHI_SOURCES} ${TES4_IMGUI_SOURCES} ${TP}/volk/volk.c ${VIBLIVION_SHADERS_INC})
 set_target_properties(RHI PROPERTIES CXX_STANDARD 17)
+target_include_directories(RHI PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(RHI PRIVATE ${VIBLIVION_DEFINES} ${Oblivion_DEFINES} VK_NO_PROTOTYPES NOMINMAX
                            $<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR> $<$<BOOL:${NX}>:VK_USE_PLATFORM_VI_NN>)
 target_include_directories(RHI PRIVATE ${Oblivion_INCLUDES} ${VIBLIVION_INCLUDES} ${TP}/vulkan-headers/include
@@ -274,6 +301,7 @@ elseif(APPLE)
     file(WRITE ${CMAKE_BINARY_DIR}/macho_aliases.txt "${VIBLIVION_MACHO_ALIASES}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SRC}/Port/Posix/elf_aliases.rsp)
     target_link_libraries(Oblivion PRIVATE ${VIBLIVION_LIBS} ${SDL2_LIBRARIES} ${OPENAL_LIBRARY} ${FFMPEG_LIBRARIES})
+    target_link_libraries(Oblivion PRIVATE objc)   # PlatformSDL.cpp's background start (NSApp activation policy)
     if(VIBLIVION_STATIC_DEPS)
         target_link_libraries(Oblivion PRIVATE ${VIBLIVION_STATIC_DEPS}/lib/libglslang-all.a)
     endif()

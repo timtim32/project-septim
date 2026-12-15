@@ -1,6 +1,7 @@
 // See FpsUnlock.h.
 #ifdef VIBLIVION
 #include "FpsUnlock.h"
+#include "DevTools/DevTools.h"
 #include "TESShared/Settings/XINISetting.h"
 #include <windows.h>
 #include <intrin.h>
@@ -23,6 +24,8 @@ static LONGLONG Now()
 #include "BSShader/BSShaderManager.h"
 #include "BSHavok/bhkWorld.h"
 #include "TESShared/TESSaveLoadGame.h"
+#include "TESShared/IOManager.h"
+#include "TESShared/ModelLoader.h"
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
@@ -68,6 +71,7 @@ SettingT<INISettingCollection> fHarnessQuitAfter("fHarnessQuitAfter:General", 0.
 SettingT<INISettingCollection> bHarnessAlwaysActive("bHarnessAlwaysActive:General", false);
 SettingT<INISettingCollection> fHarnessTurnRate("fHarnessTurnRate:General", 0.0f);
 SettingT<INISettingCollection> fHarnessLoadDelay("fHarnessLoadDelay:General", 1.5f);
+SettingT<INISettingCollection> fHarnessMaxRunTime("fHarnessMaxRunTime:General", 0.0f);
 SettingT<INISettingCollection> bFPSLogFrames("bFPSLogFrames:General", false);
 SettingT<INISettingCollection> bProfilePhases("bProfilePhases:General", false);
 SettingT<INISettingCollection> fHarnessMoveSpeed("fHarnessMoveSpeed:General", 0.0f);
@@ -114,10 +118,22 @@ static void HarnessSetHour()
 
 static int s_bHarnessInWorld;     // 0 = not in the world, else the tour stop (1 = where the save loads)
 
+static LONGLONG s_iProcessStart;  // FpsUnlock::Init, for fHarnessMaxRunTime
+
 void FpsUnlock::Init()
 {
     timeBeginPeriod(1);
     QueryPerformanceFrequency(&s_kFreq);
+    LARGE_INTEGER k;
+    QueryPerformanceCounter(&k);
+    s_iProcessStart = k.QuadPart;
+}
+
+// fHarnessLoadDelay 0: the startup loader tasks are done (no IO task queued or post-processing, no clone running).
+static bool HarnessLoaderIdle()
+{
+    return pIOManager && !pIOManager->GetCount() && !pIOManager->GetPostProcessingCount() &&
+           (!pModelLoader || !pModelLoader->GetBackgroundCloningCount());
 }
 
 void FpsUnlock::ApplyPhysicsSettings()
@@ -260,6 +276,12 @@ SettingT<INISettingCollection> bHarnessConsoleLog("bHarnessConsoleLog:General", 
 
 void FpsUnlock::HarnessConsoleLine(const char* apFormat, va_list aArgs)
 {
+    {
+        va_list kCopy;
+        va_copy(kCopy, aArgs);
+        devtools::ConsoleLine(apFormat, kCopy);  // vibctl console: the lines its command printed
+        va_end(kCopy);
+    }
     if (!bHarnessConsoleLog.uValue.b)
         return;
     char acLine[0x400] = "con: ";
@@ -387,6 +409,8 @@ static void HarnessQuit()
     PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);  // WM_DESTROY sets Main::bQuitGame
 #endif
 }
+
+void FpsUnlock::Quit() { HarnessQuit(); }
 
 static LONGLONG s_aiSub[FpsUnlock::SUB_COUNT], s_iSubLast;
 static UInt32 s_auiSubCount[FpsUnlock::SUBC_COUNTERS];
@@ -1129,6 +1153,134 @@ bool FpsUnlock::QHarnessAutoAnswer(const char* apText)
     return true;
 }
 
+// One harness command: the extra commands below (FlyCam, Heading, VideoMenu, RunScriptFile, ...) or any console
+// command, compiled and run as the console does. Used by the sHarnessConsole timeline and by vibctl's console
+// command (src/DevTools); logged to Harness.log as "console: <command>".
+void FpsUnlock::RunCommand(const char* acCmd)
+{
+    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+    if (!_stricmp(acCmd, "OpenInventory"))  // no console command for it: the Tab key path
+    {
+        if (pIM && !Interface::GetMenuMode())
+        {
+            pIM->GetMenusRoot()->Set(0x1771, 1002.0f);
+            pPlayer->EnteringMenuMode();
+            pIM->AddToEnterStack(1);
+            Interface::ShowMenus();
+        }
+    }
+    else if (!_strnicmp(acCmd, "Heading ", 8) && pPlayer)
+    {
+        pPlayer->SetHeading((float)atof(acCmd + 8) * 0.017453292f);
+        HarnessLogPos();
+    }
+    else if (!_strnicmp(acCmd, "FlyCam ", 7) && pPlayer)
+    {
+        // FlyCam x y z heading pitch (degrees): the free camera (tfc) at that spot, as F10 Cheats >
+        // Teleport > Mark spot records it with tfc on.
+        float fX = 0.0f, fY = 0.0f, fZ = 0.0f, fHeading = 0.0f, fPitch = 0.0f;
+        sscanf(acCmd + 7, "%f %f %f %f %f", &fX, &fY, &fZ, &fHeading, &fPitch);
+        pPlayer->SetFlyCam(NiPoint3(fX, fY, fZ), fHeading * 0.017453292f, fPitch * 0.017453292f);
+    }
+    else if (!_strnicmp(acCmd, "Face ", 5) && pPlayer)
+    {
+        float fX = 0.0f, fY = 0.0f;
+        sscanf(acCmd + 5, "%f %f", &fX, &fY);
+        NiPoint3 kPos = pPlayer->GetLocationOnReference();
+        pPlayer->SetHeading(atan2f(fX - kPos.x, fY - kPos.y));
+        HarnessLogPos();
+    }
+#ifdef __SWITCH__
+    else if (!_strnicmp(acCmd, "Profile ", 8))  // limits the sampling profiler to part of a run
+        port::nx::ProfilerGate(atoi(acCmd + 8) != 0);
+#endif
+    else if (!_strnicmp(acCmd, "Mark ", 5))  // A/B tests: labels the stats that follow
+        fprintf(stderr, "stats: mark %s\n", acCmd + 5);
+    else if (!_strnicmp(acCmd, "Bloom ", 6))  // A/B tests: the blur shader on or off, mid-run
+    {
+        BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
+        fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
+    }
+    else if (!_stricmp(acCmd, "OpenVideoMenu"))
+    {
+        if (VideoMenu::Create())
+            VideoMenu::Show();
+    }
+    else if (!_strnicmp(acCmd, "ScrollVideoMenu ", 16))
+        VideoMenu::HarnessScroll(atoi(acCmd + 16));
+    else if (!_strnicmp(acCmd, "VideoMenu ", 10))
+        VideoMenu::HarnessCommand(acCmd + 10);
+    else if (!_strnicmp(acCmd, "WindowMode ", 11))
+        Renderer::HarnessWindowMode(atoi(acCmd + 11) != 0);
+    else if (!_stricmp(acCmd, "LogDisplay"))
+    {
+        char acDisplay[200];
+        Renderer::HarnessDescribeDisplay(acDisplay, sizeof(acDisplay));
+        HarnessLog(acDisplay);
+    }
+    else if (!_stricmp(acCmd, "CloseMenus"))
+    {
+        if (Interface::GetMenuMode())
+            Interface::EmergencyCloseAllMenusAndBreakStuff();
+    }
+    else if (!_strnicmp(acCmd, "RunScriptFile ", 14))
+        HarnessRunScriptFile(acCmd + 14);
+    else if (!_strnicmp(acCmd, "RunScriptEach ", 14))
+        HarnessRunScriptFile(acCmd + 14, true);
+    else if (!_strnicmp(acCmd, "RunScriptLoop ", 14))
+        HarnessRunScriptFile(acCmd + 14, false, true);
+    else if (!_stricmp(acCmd, "LogPlayerStats"))
+    {
+        char acStats[160];
+        _snprintf(acStats, sizeof(acStats) - 1, "player: run speed %.2f walk %.2f magic effectiveness %.3f",
+                  pPlayer->GetRunSpeed(), pPlayer->GetWalkSpeed(), pPlayer->GetMagicEffectivenessModifier(false, 0.0f));
+        acStats[sizeof(acStats) - 1] = 0;
+        HarnessLog(acStats);
+    }
+#ifdef VIBLIVION_OBSE
+    else if (!_strnicmp(acCmd, "TestCondition ", 14))
+    {
+        // a condition item on the named function, evaluated on the player as the game does
+        SCRIPT_FUNCTION* pFunc = OBSEHooks::GetFunctionByName(acCmd + 14);
+        char acRes[160];
+        if (pFunc)
+        {
+            TESConditionItem kItem;
+            kItem.SetConditionFunction(pFunc->eOutput);
+            double fValue = -1.0;
+            bool bHas = pFunc->pConditionFunction != 0;
+            if (bHas)
+                pFunc->pConditionFunction(pPlayer, 0, 0, fValue);
+            bool bDisposition = false;
+            bool bTrue = kItem.IsTrue(pPlayer, pPlayer, bDisposition);
+            _snprintf(acRes, sizeof(acRes) - 1, "condition %s: opcode %04X index %u eval %d value %g IsTrue(==0) %d",
+                      acCmd + 14, pFunc->eOutput, kItem.GetConditionFunction(), bHas, fValue, bTrue);
+        }
+        else
+            _snprintf(acRes, sizeof(acRes) - 1, "condition %s: no such function", acCmd + 14);
+        acRes[sizeof(acRes) - 1] = 0;
+        HarnessLog(acRes);
+    }
+#endif
+#ifdef VIBLIVION_OBSE
+    else if (!_strnicmp(acCmd, "DumpObseCommands ", 17))
+        OBSEHooks::DumpCommands(acCmd + 17);
+#endif
+    else
+    {
+        if (!s_pHarnessCompiler)
+            s_pHarnessCompiler = new ScriptCompiler;
+        Script kScript;
+        kScript.SetTemporary();
+        kScript.SetText(acCmd);
+        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, 0);
+    }
+    char acMsg[240];
+    _snprintf(acMsg, sizeof(acMsg) - 1, "console: %s", acCmd);
+    acMsg[sizeof(acMsg) - 1] = 0;
+    HarnessLog(acMsg);
+}
+
 void FpsUnlock::HarnessTick()
 {
     enum { WAIT_MENU, WAIT_WORLD, RUNNING, TOUR_WAIT, DONE };
@@ -1138,6 +1290,21 @@ void FpsUnlock::HarnessTick()
     static char s_acTourCell[128];
     static bool s_bTourSawLoad;
     static TESObjectCELL* s_pTourFromCell;
+    if (fHarnessMaxRunTime.uValue.f > 0.0f && s_kFreq.QuadPart && s_iState != DONE)
+    {
+        // A hard limit on the run's length (vibctl runs: 600 s), whatever the harness is doing.
+        double fUp = (double)(Now() - s_iProcessStart) / (double)s_kFreq.QuadPart;
+        if (fUp >= fHarnessMaxRunTime.uValue.f)
+        {
+            char acMsg[120];
+            sprintf(acMsg, "fHarnessMaxRunTime: quitting after %.0f s", fUp);
+            HarnessLog(acMsg);
+            devtools::Event(devtools::EV_LOAD, "%s", acMsg);
+            HarnessQuit();
+            s_iState = DONE;
+            return;
+        }
+    }
     const char* pSave = sHarnessLoadSave.uValue.str;
     bool bHasSave = pSave && *pSave;
     bool bTour = sHarnessTour.uValue.str && *sHarnessTour.uValue.str;
@@ -1158,11 +1325,13 @@ void FpsUnlock::HarnessTick()
             HarnessLog("main menu up");
             return;
         }
-        if (fsince < fHarnessLoadDelay.uValue.f)   // let the menu and startup loader tasks finish
+        if (fHarnessLoadDelay.uValue.f > 0.0f ? fsince < fHarnessLoadDelay.uValue.f  // let the menu and startup
+                                              : !HarnessLoaderIdle())  // loader tasks finish
             return;
         if (bHasSave)
         {
             char acMsg[300];
+            devtools::Event(devtools::EV_LOAD, "load started: %s", pSave);
             bool bok = pSaveLoadGame->LoadGame(0, pSave, false);
             _snprintf(acMsg, sizeof(acMsg) - 1, "load '%s': %s", pSave, bok ? "started" : "FAILED");
             acMsg[sizeof(acMsg) - 1] = 0;
@@ -1224,127 +1393,7 @@ void FpsUnlock::HarnessTick()
                     size_t uiLen = (size_t)(p + n - pColon - 1) < sizeof(acCmd) - 1 ? (size_t)(p + n - pColon - 1) : sizeof(acCmd) - 1;
                     memcpy(acCmd, pColon + 1, uiLen);
                     acCmd[uiLen] = 0;
-                    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
-                    if (!_stricmp(acCmd, "OpenInventory"))   // no console command for it: the Tab key path
-                    {
-                        if (pIM && !Interface::GetMenuMode())
-                        {
-                            pIM->GetMenusRoot()->Set(0x1771, 1002.0f);
-                            pPlayer->EnteringMenuMode();
-                            pIM->AddToEnterStack(1);
-                            Interface::ShowMenus();
-                        }
-                    }
-                    else if (!_strnicmp(acCmd, "Heading ", 8) && pPlayer)
-                    {
-                        pPlayer->SetHeading((float)atof(acCmd + 8) * 0.017453292f);
-                        HarnessLogPos();
-                    }
-                    else if (!_strnicmp(acCmd, "FlyCam ", 7) && pPlayer)
-                    {
-                        // FlyCam x y z heading pitch (degrees): the free camera (tfc) at that spot, as F10 Cheats >
-                        // Teleport > Mark spot records it with tfc on.
-                        float fX = 0.0f, fY = 0.0f, fZ = 0.0f, fHeading = 0.0f, fPitch = 0.0f;
-                        sscanf(acCmd + 7, "%f %f %f %f %f", &fX, &fY, &fZ, &fHeading, &fPitch);
-                        pPlayer->SetFlyCam(NiPoint3(fX, fY, fZ), fHeading * 0.017453292f, fPitch * 0.017453292f);
-                    }
-                    else if (!_strnicmp(acCmd, "Face ", 5) && pPlayer)
-                    {
-                        float fX = 0.0f, fY = 0.0f;
-                        sscanf(acCmd + 5, "%f %f", &fX, &fY);
-                        NiPoint3 kPos = pPlayer->GetLocationOnReference();
-                        pPlayer->SetHeading(atan2f(fX - kPos.x, fY - kPos.y));
-                        HarnessLogPos();
-                    }
-#ifdef __SWITCH__
-                    else if (!_strnicmp(acCmd, "Profile ", 8))   // limits the sampling profiler to part of a run
-                        port::nx::ProfilerGate(atoi(acCmd + 8) != 0);
-#endif
-                    else if (!_strnicmp(acCmd, "Mark ", 5))   // A/B tests: labels the stats that follow
-                        fprintf(stderr, "stats: mark %s\n", acCmd + 5);
-                    else if (!_strnicmp(acCmd, "Bloom ", 6))   // A/B tests: the blur shader on or off, mid-run
-                    {
-                        BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
-                        fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
-                    }
-                    else if (!_stricmp(acCmd, "OpenVideoMenu"))
-                    {
-                        if (VideoMenu::Create())
-                            VideoMenu::Show();
-                    }
-                    else if (!_strnicmp(acCmd, "ScrollVideoMenu ", 16))
-                        VideoMenu::HarnessScroll(atoi(acCmd + 16));
-                    else if (!_strnicmp(acCmd, "VideoMenu ", 10))
-                        VideoMenu::HarnessCommand(acCmd + 10);
-                    else if (!_strnicmp(acCmd, "WindowMode ", 11))
-                        Renderer::HarnessWindowMode(atoi(acCmd + 11) != 0);
-                    else if (!_stricmp(acCmd, "LogDisplay"))
-                    {
-                        char acDisplay[200];
-                        Renderer::HarnessDescribeDisplay(acDisplay, sizeof(acDisplay));
-                        HarnessLog(acDisplay);
-                    }
-                    else if (!_stricmp(acCmd, "CloseMenus"))
-                    {
-                        if (Interface::GetMenuMode())
-                            Interface::EmergencyCloseAllMenusAndBreakStuff();
-                    }
-                    else if (!_strnicmp(acCmd, "RunScriptFile ", 14))
-                        HarnessRunScriptFile(acCmd + 14);
-                    else if (!_strnicmp(acCmd, "RunScriptEach ", 14))
-                        HarnessRunScriptFile(acCmd + 14, true);
-                    else if (!_strnicmp(acCmd, "RunScriptLoop ", 14))
-                        HarnessRunScriptFile(acCmd + 14, false, true);
-                    else if (!_stricmp(acCmd, "LogPlayerStats"))
-                    {
-                        char acStats[160];
-                        _snprintf(acStats, sizeof(acStats) - 1, "player: run speed %.2f walk %.2f magic effectiveness %.3f",
-                            pPlayer->GetRunSpeed(), pPlayer->GetWalkSpeed(), pPlayer->GetMagicEffectivenessModifier(false, 0.0f));
-                        acStats[sizeof(acStats) - 1] = 0;
-                        HarnessLog(acStats);
-                    }
-#ifdef VIBLIVION_OBSE
-                    else if (!_strnicmp(acCmd, "TestCondition ", 14))
-                    {
-                        // a condition item on the named function, evaluated on the player as the game does
-                        SCRIPT_FUNCTION* pFunc = OBSEHooks::GetFunctionByName(acCmd + 14);
-                        char acRes[160];
-                        if (pFunc)
-                        {
-                            TESConditionItem kItem;
-                            kItem.SetConditionFunction(pFunc->eOutput);
-                            double fValue = -1.0;
-                            bool bHas = pFunc->pConditionFunction != 0;
-                            if (bHas)
-                                pFunc->pConditionFunction(pPlayer, 0, 0, fValue);
-                            bool bDisposition = false;
-                            bool bTrue = kItem.IsTrue(pPlayer, pPlayer, bDisposition);
-                            _snprintf(acRes, sizeof(acRes) - 1, "condition %s: opcode %04X index %u eval %d value %g IsTrue(==0) %d",
-                                acCmd + 14, pFunc->eOutput, kItem.GetConditionFunction(), bHas, fValue, bTrue);
-                        }
-                        else
-                            _snprintf(acRes, sizeof(acRes) - 1, "condition %s: no such function", acCmd + 14);
-                        acRes[sizeof(acRes) - 1] = 0;
-                        HarnessLog(acRes);
-                    }
-#endif
-#ifdef VIBLIVION_OBSE
-                    else if (!_strnicmp(acCmd, "DumpObseCommands ", 17))
-                        OBSEHooks::DumpCommands(acCmd + 17);
-#endif
-                    else
-                    {
-                        if (!s_pHarnessCompiler)
-                            s_pHarnessCompiler = new ScriptCompiler;
-                        Script kScript;
-                        kScript.SetTemporary();
-                        kScript.SetText(acCmd);
-                        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, 0);
-                    }
-                    char acMsg[240];
-                    _snprintf(acMsg, sizeof(acMsg) - 1, "console: %s", acCmd);
-                    acMsg[sizeof(acMsg) - 1] = 0;
-                    HarnessLog(acMsg);
+                    RunCommand(acCmd);
                     s_iConsoleDone++;
                     break;
                 }

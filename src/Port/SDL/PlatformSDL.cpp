@@ -12,6 +12,14 @@
 #include <pthread.h>
 #endif
 #include <SDL_syswm.h>
+#ifdef __APPLE__
+// The Objective-C runtime by hand: its headers' BOOL clashes with the game's.
+extern "C" void* objc_getClass(const char* apName);
+extern "C" void* sel_registerName(const char* apName);
+extern "C" void objc_msgSend(void);
+#endif
+#include <stdlib.h>
+#include <string.h>
 #include <SDL_vulkan.h>
 
 #ifdef _WIN32
@@ -101,10 +109,19 @@ namespace port
         return 0;
     }
 
+    bool BackgroundStart()
+    {
+        static const bool s_bBackground =
+            getenv("VIBLIVION_BACKGROUND") && !strcmp(getenv("VIBLIVION_BACKGROUND"), "1");
+        return s_bBackground;
+    }
+
     void* CreateMainWindow(const char* apTitle, void* ahInstance, const WindowCallbacks& akCallbacks)
     {
         s_kCallbacks = akCallbacks;
         SDL_SetMainReady();
+        if (BackgroundStart())
+            SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");   // SDL_Init does not activate the app
         SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "101");   // the exe's icon resource, as retail
         SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "101");
         SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
@@ -125,6 +142,16 @@ namespace port
             PortLog("SDL_Init: %s\n", SDL_GetError());
             return 0;
         }
+#ifdef __APPLE__
+        if (BackgroundStart())
+        {
+            // A normal app with a Dock icon whose window the user can click into, but not brought to the front:
+            // NSApplicationActivationPolicyRegular (0) without activateIgnoringOtherApps.
+            void* pApp = ((void* (*)(void*, void*))objc_msgSend)(objc_getClass("NSApplication"),
+                                                                 sel_registerName("sharedApplication"));
+            ((signed char (*)(void*, void*, long))objc_msgSend)(pApp, sel_registerName("setActivationPolicy:"), 0);
+        }
+#endif
 #ifdef __SWITCH__
         // SDL's Switch video has no Vulkan: the linked driver renders to the default NWindow; SDL keeps focus and events.
         s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 1280, 720, SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN);
@@ -161,7 +188,9 @@ namespace port
         PrimaryOrigin(iOriginX, iOriginY);
         SDL_SetWindowPosition(s_pWindow, iOriginX + iLeft, iOriginY + iTop);
 #ifdef __APPLE__
-        SDL_RaiseWindow(s_pWindow);   // a process started from a shell is not activated; Windows focuses a new window
+        // A process started from a shell is not activated; Windows focuses a new window.
+        if (!BackgroundStart())
+            SDL_RaiseWindow(s_pWindow);
 #endif
         SDL_StopTextInput();   // keys come as scancodes; no IME
         SDL_ShowCursor(SDL_DISABLE);   // hidden over the client area only, as WinProc's WM_NCHITTEST did
@@ -397,6 +426,12 @@ namespace port
                 switch (e.window.event)
                 {
                 case SDL_WINDOWEVENT_FOCUS_GAINED:
+                    if (g_bRelativeMousePending)   // a background start: the user clicked into the window
+                    {
+                        g_bRelativeMousePending = false;
+                        if (!overlay::WantsInput())
+                            SDL_SetRelativeMouseMode(SDL_TRUE);
+                    }
 #ifdef __APPLE__
                     // Cocoa captures a relative mouse only with the cursor over the window: bring it in.
                     if (SDL_GetRelativeMouseMode() && !(SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_MOUSE_FOCUS))

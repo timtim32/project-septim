@@ -2,6 +2,7 @@
 // image-space effects and before the interface. The back buffer is copied to a scratch image, which the passes read.
 // Effects run in a fixed order here: anti-aliasing first (FXAA or SMAA).
 #include "RHI/Vulkan/VkDevice.h"
+#include "RHI/Vulkan/ShaderSources.h"
 
 #include <algorithm>
 #include <cstring>
@@ -31,239 +32,41 @@ enum PostShader : uint32_t
     POST_BLOOM_UP,
 };
 
-static const char kPostVs[] =
-    "#version 450\n"
-    "layout(location = 0) out vec2 vUV;\n"
-    "void main() {\n"
-    "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
-    "    vUV = p * 0.5 + 0.5;\n"
-    "    gl_Position = vec4(p, 0.0, 1.0);\n"
-    "}\n";
+static std::string kPostVs() { return shaders::Source("post/post_vs"); }
 
 // Bindings 0-2 sample linear, 3 point; push constants: rcpFrame.xy, frame size.zw, then per-pass values.
-static const char kPostCommon[] =
-    "#version 450\n"
-    "layout(set = 0, binding = 0) uniform sampler2D uTex0;\n"
-    "layout(set = 0, binding = 1) uniform sampler2D uTex1;\n"
-    "layout(set = 0, binding = 2) uniform sampler2D uTex2;\n"
-    "layout(set = 0, binding = 3) uniform sampler2D uTex3;\n"
-    "layout(push_constant) uniform PC { vec4 frame; vec4 a; vec4 b; vec4 c; } pc;\n"
-    "layout(location = 0) in vec2 vUV;\n"
-    "layout(location = 0) out vec4 outColor;\n";
+static std::string kPostCommon() { return shaders::Source("post/post_common"); }
 
 // FXAA 3.11 (Timothy Lottes, NVIDIA, public domain), PC quality path with the steps of preset 29.
-static const char kFxaa[] =
-    "float Luma(vec2 p) { return dot(textureLod(uTex0, p, 0.0).rgb, vec3(0.299, 0.587, 0.114)); }\n"
-    "#define LumaO(p, o) dot(textureLodOffset(uTex0, p, 0.0, o).rgb, vec3(0.299, 0.587, 0.114))\n"
-    "const float kSteps[8] = float[8](1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0);\n"
-    "void main() {\n"
-    "    const float subpix = 0.75, edgeThreshold = 0.166, edgeThresholdMin = 0.0833;\n"
-    "    vec2 rcp = pc.frame.xy;\n"
-    "    vec2 posM = vUV;\n"
-    "    vec4 rgbyM = textureLod(uTex0, posM, 0.0);\n"
-    "    float lumaM = dot(rgbyM.rgb, vec3(0.299, 0.587, 0.114));\n"
-    "    float lumaS = LumaO(posM, ivec2(0, 1)), lumaE = LumaO(posM, ivec2(1, 0));\n"
-    "    float lumaN = LumaO(posM, ivec2(0, -1)), lumaW = LumaO(posM, ivec2(-1, 0));\n"
-    "    float rangeMax = max(max(lumaN, lumaW), max(lumaE, max(lumaS, lumaM)));\n"
-    "    float rangeMin = min(min(lumaN, lumaW), min(lumaE, min(lumaS, lumaM)));\n"
-    "    float range = rangeMax - rangeMin;\n"
-    "    if (range < max(edgeThresholdMin, rangeMax * edgeThreshold)) { outColor = vec4(rgbyM.rgb, 1.0); return; }\n"
-    "    float lumaNW = LumaO(posM, ivec2(-1, -1)), lumaSE = LumaO(posM, ivec2(1, 1));\n"
-    "    float lumaNE = LumaO(posM, ivec2(1, -1)), lumaSW = LumaO(posM, ivec2(-1, 1));\n"
-    "    float lumaNS = lumaN + lumaS, lumaWE = lumaW + lumaE;\n"
-    "    float subpixRcpRange = 1.0 / range;\n"
-    "    float subpixNSWE = lumaNS + lumaWE;\n"
-    "    float edgeHorz1 = -2.0 * lumaM + lumaNS, edgeVert1 = -2.0 * lumaM + lumaWE;\n"
-    "    float lumaNESE = lumaNE + lumaSE, lumaNWNE = lumaNW + lumaNE;\n"
-    "    float edgeHorz2 = -2.0 * lumaE + lumaNESE, edgeVert2 = -2.0 * lumaN + lumaNWNE;\n"
-    "    float lumaNWSW = lumaNW + lumaSW, lumaSWSE = lumaSW + lumaSE;\n"
-    "    float edgeHorz4 = abs(edgeHorz1) * 2.0 + abs(edgeHorz2), edgeVert4 = abs(edgeVert1) * 2.0 + abs(edgeVert2);\n"
-    "    float edgeHorz3 = -2.0 * lumaW + lumaNWSW, edgeVert3 = -2.0 * lumaS + lumaSWSE;\n"
-    "    float edgeHorz = abs(edgeHorz3) + edgeHorz4, edgeVert = abs(edgeVert3) + edgeVert4;\n"
-    "    float subpixNWSWNESE = lumaNWSW + lumaNESE;\n"
-    "    float lengthSign = rcp.x;\n"
-    "    bool horzSpan = edgeHorz >= edgeVert;\n"
-    "    float subpixA = subpixNSWE * 2.0 + subpixNWSWNESE;\n"
-    "    if (!horzSpan) { lumaN = lumaW; lumaS = lumaE; }\n"
-    "    if (horzSpan) lengthSign = rcp.y;\n"
-    "    float subpixB = subpixA * (1.0 / 12.0) - lumaM;\n"
-    "    float gradientN = lumaN - lumaM, gradientS = lumaS - lumaM;\n"
-    "    float lumaNN = lumaN + lumaM, lumaSS = lumaS + lumaM;\n"
-    "    bool pairN = abs(gradientN) >= abs(gradientS);\n"
-    "    float gradient = max(abs(gradientN), abs(gradientS));\n"
-    "    if (pairN) lengthSign = -lengthSign;\n"
-    "    float subpixC = clamp(abs(subpixB) * subpixRcpRange, 0.0, 1.0);\n"
-    "    vec2 posB = posM;\n"
-    "    vec2 offNP = vec2(horzSpan ? rcp.x : 0.0, horzSpan ? 0.0 : rcp.y);\n"
-    "    if (!horzSpan) posB.x += lengthSign * 0.5;\n"
-    "    if (horzSpan) posB.y += lengthSign * 0.5;\n"
-    "    vec2 posN = posB - offNP * kSteps[0], posP = posB + offNP * kSteps[0];\n"
-    "    float subpixD = -2.0 * subpixC + 3.0;\n"
-    "    float lumaEndN = Luma(posN), lumaEndP = Luma(posP);\n"
-    "    float subpixE = subpixC * subpixC;\n"
-    "    if (!pairN) lumaNN = lumaSS;\n"
-    "    float gradientScaled = gradient * 0.25;\n"
-    "    float lumaMM = lumaM - lumaNN * 0.5;\n"
-    "    float subpixF = subpixD * subpixE;\n"
-    "    bool lumaMLTZero = lumaMM < 0.0;\n"
-    "    lumaEndN -= lumaNN * 0.5;\n"
-    "    lumaEndP -= lumaNN * 0.5;\n"
-    "    bool doneN = abs(lumaEndN) >= gradientScaled, doneP = abs(lumaEndP) >= gradientScaled;\n"
-    "    if (!doneN) posN -= offNP * kSteps[1];\n"
-    "    if (!doneP) posP += offNP * kSteps[1];\n"
-    "    for (int i = 2; i < 8 && !(doneN && doneP); i++) {\n"
-    "        if (!doneN) lumaEndN = Luma(posN) - lumaNN * 0.5;\n"
-    "        if (!doneP) lumaEndP = Luma(posP) - lumaNN * 0.5;\n"
-    "        doneN = abs(lumaEndN) >= gradientScaled;\n"
-    "        doneP = abs(lumaEndP) >= gradientScaled;\n"
-    "        if (!doneN) posN -= offNP * kSteps[i];\n"
-    "        if (!doneP) posP += offNP * kSteps[i];\n"
-    "    }\n"
-    "    float dstN = horzSpan ? posM.x - posN.x : posM.y - posN.y;\n"
-    "    float dstP = horzSpan ? posP.x - posM.x : posP.y - posM.y;\n"
-    "    bool goodSpanN = (lumaEndN < 0.0) != lumaMLTZero, goodSpanP = (lumaEndP < 0.0) != lumaMLTZero;\n"
-    "    float spanLengthRcp = 1.0 / (dstP + dstN);\n"
-    "    bool directionN = dstN < dstP;\n"
-    "    float dst = min(dstN, dstP);\n"
-    "    bool goodSpan = directionN ? goodSpanN : goodSpanP;\n"
-    "    float subpixG = subpixF * subpixF;\n"
-    "    float pixelOffset = dst * -spanLengthRcp + 0.5;\n"
-    "    float subpixH = subpixG * subpix;\n"
-    "    float pixelOffsetSubpix = max(goodSpan ? pixelOffset : 0.0, subpixH);\n"
-    "    if (!horzSpan) posM.x += pixelOffsetSubpix * lengthSign;\n"
-    "    if (horzSpan) posM.y += pixelOffsetSubpix * lengthSign;\n"
-    "    outColor = vec4(textureLod(uTex0, posM, 0.0).rgb, 1.0);\n"
-    "}\n";
+static std::string kFxaa() { return shaders::Source("post/fxaa"); }
 
 // SMAA 1x (Jorge Jimenez et al., MIT), from src/ThirdParty/smaa/SMAA.hlsl in its GLSL mode. The vertex shader
 // offsets are computed per pixel (they are affine in the texture coordinate). The area texture is A8L8 (R8G8 seen as
 // luminance and alpha), so its two channels are .r and .a; the search texture is sampled through binding 3 (point).
-static const char kSmaaPrefix[] =
-    "#define SMAA_GLSL_4 1\n"
-    "#define SMAA_PRESET_HIGH 1\n"
-    "#define SMAA_RT_METRICS pc.frame\n"
-    "#define SMAA_INCLUDE_VS 1\n"
-    "#define SMAA_INCLUDE_PS 1\n"
-    "#define SMAA_AREATEX_SELECT(sample) vec2(sample.r, sample.a)\n"
-    "#define SMAA_SEARCHTEX_SELECT(sample) sample.r\n";
+static std::string kSmaaPrefix() { return shaders::Source("post/smaa_prefix"); }
 static const char kSmaaLibrary[] =
 #include "ThirdParty/smaa/SMAAShader.inc"
     ;
-static const char kSmaaEdges[] =
-    "void main() {\n"
-    "    vec4 offset[3];\n"
-    "    SMAAEdgeDetectionVS(vUV, offset);\n"
-    "    outColor = vec4(SMAALumaEdgeDetectionPS(vUV, offset, uTex0), 0.0, 0.0);\n"
-    "}\n";
-static const char kSmaaWeights[] =
-    "void main() {\n"
-    "    vec2 pixcoord;\n"
-    "    vec4 offset[3];\n"
-    "    SMAABlendingWeightCalculationVS(vUV, pixcoord, offset);\n"
-    "    outColor = SMAABlendingWeightCalculationPS(vUV, pixcoord, offset, uTex0, uTex1, uTex3, vec4(0.0));\n"
-    "}\n";
-static const char kSmaaBlend[] =
-    "void main() {\n"
-    "    vec4 offset;\n"
-    "    SMAANeighborhoodBlendingVS(vUV, offset);\n"
-    "    outColor = vec4(SMAANeighborhoodBlendingPS(vUV, offset, uTex0, uTex1).rgb, 1.0);\n"
-    "}\n";
+static std::string kSmaaEdges() { return shaders::Source("post/smaa_edges"); }
+static std::string kSmaaWeights() { return shaders::Source("post/smaa_weights"); }
+static std::string kSmaaBlend() { return shaders::Source("post/smaa_blend"); }
 
 // AMD FidelityFX CAS (MIT), the no-scaling filter of ffx_cas.h: a 3x3 cross whose negative lobe weight comes from the
 // local min/max, so flat areas and strong edges get little sharpening and nothing rings. pc.a.x is the sharpness 0..1.
-static const char kCas[] =
-    "vec3 Tap(ivec2 p, int x, int y) {\n"
-    "    ivec2 q = clamp(p + ivec2(x, y), ivec2(0), ivec2(pc.frame.zw) - 1);\n"
-    "    return texelFetch(uTex0, q, 0).rgb;\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
-    "    vec3 a = Tap(p, -1, -1), b = Tap(p, 0, -1), c = Tap(p, 1, -1);\n"
-    "    vec3 d = Tap(p, -1, 0), e = Tap(p, 0, 0), f = Tap(p, 1, 0);\n"
-    "    vec3 g = Tap(p, -1, 1), h = Tap(p, 0, 1), i = Tap(p, 1, 1);\n"
-    "    vec3 mnRGB = min(min(min(d, e), min(f, b)), h);\n"
-    "    vec3 mnRGB2 = min(mnRGB, min(min(a, c), min(g, i)));\n"
-    "    mnRGB += mnRGB2;\n"
-    "    vec3 mxRGB = max(max(max(d, e), max(f, b)), h);\n"
-    "    vec3 mxRGB2 = max(mxRGB, max(max(a, c), max(g, i)));\n"
-    "    mxRGB += mxRGB2;\n"
-    "    vec3 ampRGB = sqrt(clamp(min(mnRGB, 2.0 - mxRGB) / max(mxRGB, vec3(1e-5)), 0.0, 1.0));\n"
-    "    float peak = -1.0 / mix(8.0, 5.0, clamp(pc.a.x, 0.0, 1.0));\n"
-    "    vec3 wRGB = ampRGB * peak;\n"
-    "    vec3 rcpWeightRGB = 1.0 / (1.0 + 4.0 * wRGB);\n"
-    "    outColor = vec4(clamp((b * wRGB + d * wRGB + f * wRGB + h * wRGB + e) * rcpWeightRGB, 0.0, 1.0), 1.0);\n"
-    "}\n";
+static std::string kCas() { return shaders::Source("post/cas"); }
 
 // Color grading. White balance, lift and gain in (approximately) linear light, gamma, then contrast, saturation and
 // vibrance on the display-encoded value, then the LUT strip (n^2 x n, blue picks the tile) with a manual blend
 // between the two nearest blue tiles. The output is dithered against 8-bit banding.
 // pc.a = (contrast, saturation, vibrance, -), pc.b = (temperature, tint, lift, gain), pc.c = (gamma, lut size, -, lut amount)
-static const char kGrade[] =
-    "vec3 Luma3(vec3 c) { return vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))); }\n"
-    "vec3 Lut(vec3 c) {\n"
-    "    float n = pc.c.y;\n"
-    "    c = clamp(c, 0.0, 1.0) * (n - 1.0);\n"
-    "    float b0 = floor(c.b);\n"
-    "    float b1 = min(b0 + 1.0, n - 1.0);\n"
-    "    vec2 uv = vec2((c.r + 0.5) / (n * n), (c.g + 0.5) / n);\n"
-    "    vec3 l0 = textureLod(uTex1, uv + vec2(b0 / n, 0.0), 0.0).rgb;\n"
-    "    vec3 l1 = textureLod(uTex1, uv + vec2(b1 / n, 0.0), 0.0).rgb;\n"
-    "    return mix(l0, l1, c.b - b0);\n"
-    "}\n"
-    "void main() {\n"
-    "    vec3 c = texelFetch(uTex0, ivec2(gl_FragCoord.xy), 0).rgb;\n"
-    "    vec3 lin = pow(c, vec3(2.2));\n"
-    "    lin *= vec3(1.0 + 0.1 * pc.b.x, 1.0, 1.0 - 0.1 * pc.b.x);\n"
-    "    lin *= vec3(1.0 + 0.05 * pc.b.y, 1.0 - 0.1 * pc.b.y, 1.0 + 0.05 * pc.b.y);\n"
-    "    lin = pc.b.w * (lin + pc.b.z * (1.0 - lin));\n"
-    "    lin = pow(max(lin, 0.0), vec3(1.0 / pc.c.x));\n"
-    "    c = pow(lin, vec3(1.0 / 2.2));\n"
-    "    c = (c - 0.5) * pc.a.x + 0.5;\n"
-    "    c = mix(Luma3(c), c, pc.a.y);\n"
-    "    float sat = clamp(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.0, 1.0);\n"
-    "    c = clamp(mix(Luma3(c), c, 1.0 + pc.a.z * (1.0 - sat)), 0.0, 1.0);\n"
-    "    if (pc.c.w > 0.0)\n"
-    "        c = mix(c, Lut(c), pc.c.w);\n"
-    "    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n"
-    "    outColor = vec4(c + (noise - 0.5) / 255.0, 1.0);\n"
-    "}\n";
+static std::string kGrade() { return shaders::Source("post/grade"); }
 
 // Lens effects in one pass: chromatic aberration (red and blue fetched along the radius, apart), a vignette whose
 // corners match a 16:9 screen on wider ones (the falloff is an ellipse there, not darker corners), and film grain on
 // luma, strongest in the midtones, from an integer hash (PCG) of pixel and frame, so it moves and stays exact on any
 // GPU (a sin() hash loses precision at large pixel coordinates).
 // pc.a = (vignette, vignette radius, grain, chromatic), pc.b.x = frame seed
-static const char kLens[] =
-    "uint Pcg(uint v) {\n"
-    "    uint s = v * 747796405u + 2891336453u;\n"
-    "    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;\n"
-    "    return (w >> 22u) ^ w;\n"
-    "}\n"
-    "void main() {\n"
-    "    vec2 d = vUV - 0.5;\n"
-    "    vec3 c;\n"
-    "    if (pc.a.w > 0.0) {\n"
-    "        vec2 o = d * (pc.a.w * 0.012);\n"
-    "        c = vec3(textureLod(uTex0, vUV + o, 0.0).r, textureLod(uTex0, vUV, 0.0).g, textureLod(uTex0, vUV - o, 0.0).b);\n"
-    "    } else {\n"
-    "        c = texelFetch(uTex0, ivec2(gl_FragCoord.xy), 0).rgb;\n"
-    "    }\n"
-    "    if (pc.a.x > 0.0) {\n"
-    "        float k = min(pc.frame.z / pc.frame.w, 16.0 / 9.0);\n"
-    "        float r = length(vec2(d.x * k, d.y)) / length(vec2(0.5 * k, 0.5));\n"
-    "        float inner = mix(0.15, 0.85, pc.a.y);\n"
-    "        float f = smoothstep(inner, 1.1, r);\n"
-    "        c *= 1.0 - 0.75 * pc.a.x * f;\n"
-    "    }\n"
-    "    if (pc.a.z > 0.0) {\n"
-    "        uvec2 q = uvec2(gl_FragCoord.xy);\n"
-    "        uint h = Pcg(q.x + Pcg(q.y + Pcg(uint(pc.b.x))));\n"
-    "        float n = float(h & 0xffffu) / 65535.0 + float(h >> 16u) / 65535.0 - 1.0;\n"
-    "        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
-    "        c += n * pc.a.z * 0.10 * (0.35 + 2.6 * l * (1.0 - l));\n"
-    "    }\n"
-    "    outColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
-    "}\n";
+static std::string kLens() { return shaders::Source("post/lens"); }
 
 // Filmic tonemapping of the HDR final combine (scene * target/adapted luminance + bloom, unclipped). That value is
 // display-encoded (1 = the old clip point), so it is linearised with 2.2, mapped and encoded again. The white point W
@@ -271,100 +74,34 @@ static const char kLens[] =
 // whose shadows the curves' toes would crush (0.1 became 0.04), so below 0.3 (brightest channel) the original value
 // is kept and up to 0.8 it blends into the curve: only the highlights roll off. The exposure scales the whole image.
 // pc.frame = (viewport x, y, 1/w, 1/h), pc.a = (mode, exposure, W, -).
-static const char kTonemap[] =
-    "vec3 Aces(vec3 x) { return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); }\n"
-    "vec3 AgxContrast(vec3 x) {\n"
-    "    vec3 x2 = x * x, x4 = x2 * x2;\n"
-    "    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;\n"
-    "}\n"
-    "vec3 Agx(vec3 v) {\n"
-    "    const mat3 kIn = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,\n"
-    "                          0.0784335999999992, 0.878468636469772, 0.0784336,\n"
-    "                          0.0792237451477643, 0.0791661274605434, 0.879142973793104);\n"
-    "    const mat3 kOut = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,\n"
-    "                           -0.0980208811401368, 1.15190312990417, -0.0980434501171241,\n"
-    "                           -0.0990297440797205, -0.0989611768448433, 1.15107367264116);\n"
-    "    const float kMinEv = -12.47393, kMaxEv = 4.026069;\n"
-    "    v = clamp(log2(max(kIn * v, vec3(1e-10))), kMinEv, kMaxEv);\n"
-    "    v = AgxContrast((v - kMinEv) / (kMaxEv - kMinEv));\n"
-    "    return kOut * v;\n"
-    "}\n"
-    "void main() {\n"
-    "    vec2 uv = (gl_FragCoord.xy - pc.frame.xy) * pc.frame.zw;\n"
-    "    vec3 x = max(textureLod(uTex0, uv, 0.0).rgb, vec3(0.0)) * pow(pc.a.y, 1.0 / 2.2);\n"
-    "    float w = pow(clamp(pc.a.z, 2.0, 6.0), 2.2);\n"
-    "    vec3 lin = pow(x, vec3(2.2));\n"
-    "    vec3 c;\n"
-    "    if (pc.a.x < 1.5)\n"
-    "        c = pow(clamp(Aces(0.6 * lin) / Aces(vec3(0.6 * w)), 0.0, 1.0), vec3(1.0 / 2.2));\n"
-    "    else\n"
-    "        c = clamp(Agx(lin * (16.29 / w)), 0.0, 1.0);\n"
-    "    float k = smoothstep(0.3, 0.8, max(x.r, max(x.g, x.b)));\n"
-    "    outColor = vec4(mix(min(x, vec3(1.0)), c, k), 1.0);\n"
-    "}\n";
+static std::string kTonemap() { return shaders::Source("post/tonemap"); }
 
 // Mip-chain bloom (Jimenez, "Next generation post processing in Call of Duty: Advanced Warfare"): a thresholded copy,
 // 13-tap downsamples (the first with Karis averaging against fireflies) and 3x3 tent upsamples, each level blended
 // with the wider one below it by the scatter factor, so the result keeps the input's energy.
 // Prefilter: pc.a = (threshold, knee, -, -).
-static const char kBloomPrefilter[] =
-    "void main() {\n"
-    "    vec3 c = min(textureLod(uTex0, vUV, 0.0).rgb, vec3(256.0));\n"
-    "    float t = pc.a.x, k = pc.a.y;\n"
-    "    if (t > 0.0) {\n"
-    "        float br = max(c.r, max(c.g, c.b));\n"
-    "        float rq = clamp(br - t + k, 0.0, 2.0 * k);\n"
-    "        rq = rq * rq / (4.0 * k + 1e-5);\n"
-    "        c *= max(rq, br - t) / max(br, 1e-4);\n"
-    "    }\n"
-    "    outColor = vec4(max(c, vec3(0.0)), 1.0);\n"
-    "}\n";
+static std::string kBloomPrefilter() { return shaders::Source("post/bloom_prefilter"); }
 // Down: pc.b = (input texel w, h, karis, -).
-static const char kBloomDown[] =
-    "vec3 S(vec2 o) { return textureLod(uTex0, vUV + o * pc.b.xy, 0.0).rgb; }\n"
-    "float W(vec3 c) { return 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))); }\n"
-    "void main() {\n"
-    "    vec3 a = S(vec2(-2, -2)), b = S(vec2(0, -2)), c = S(vec2(2, -2));\n"
-    "    vec3 d = S(vec2(-2, 0)), e = S(vec2(0, 0)), f = S(vec2(2, 0));\n"
-    "    vec3 g = S(vec2(-2, 2)), h = S(vec2(0, 2)), i = S(vec2(2, 2));\n"
-    "    vec3 j = S(vec2(-1, -1)), k = S(vec2(1, -1)), l = S(vec2(-1, 1)), m = S(vec2(1, 1));\n"
-    "    vec3 r;\n"
-    "    if (pc.b.z > 0.5) {\n"
-    "        vec3 g0 = (j + k + l + m) * 0.25, g1 = (a + b + d + e) * 0.25, g2 = (b + c + e + f) * 0.25;\n"
-    "        vec3 g3 = (d + e + g + h) * 0.25, g4 = (e + f + h + i) * 0.25;\n"
-    "        float w0 = 0.5 * W(g0), w1 = 0.125 * W(g1), w2 = 0.125 * W(g2), w3 = 0.125 * W(g3), w4 = 0.125 * W(g4);\n"
-    "        r = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);\n"
-    "    } else {\n"
-    "        r = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;\n"
-    "    }\n"
-    "    outColor = vec4(r, 1.0);\n"
-    "}\n";
+static std::string kBloomDown() { return shaders::Source("post/bloom_down"); }
 // Up: uTex0 = this level, uTex1 = the wider level below; pc.b = (wider level's texel w, h, scatter, intensity).
-static const char kBloomUp[] =
-    "vec3 T(vec2 o) { return textureLod(uTex1, vUV + o * pc.b.xy, 0.0).rgb; }\n"
-    "void main() {\n"
-    "    vec3 wide = (T(vec2(-1, -1)) + T(vec2(1, -1)) + T(vec2(-1, 1)) + T(vec2(1, 1))\n"
-    "               + 2.0 * (T(vec2(0, -1)) + T(vec2(-1, 0)) + T(vec2(1, 0)) + T(vec2(0, 1))) + 4.0 * T(vec2(0, 0))) / 16.0;\n"
-    "    vec3 here = textureLod(uTex0, vUV, 0.0).rgb;\n"
-    "    outColor = vec4(mix(here, wide, pc.b.z) * pc.b.w, 1.0);\n"
-    "}\n";
+static std::string kBloomUp() { return shaders::Source("post/bloom_up"); }
 
 static std::string PostShaderSource(uint32_t uiShader)
 {
     switch (uiShader)
     {
-    case POST_FXAA: return kFxaa;
-    case POST_CAS: return kCas;
-    case POST_GRADE: return kGrade;
-    case POST_LENS: return kLens;
-    case POST_TONEMAP: return kTonemap;
-    case POST_BLOOM_PREFILTER: return kBloomPrefilter;
-    case POST_BLOOM_DOWN: return kBloomDown;
-    case POST_BLOOM_UP: return kBloomUp;
-    case POST_SMAA_EDGES: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaEdges;
-    case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaWeights;
-    case POST_SMAA_BLEND: return std::string(kSmaaPrefix) + kSmaaLibrary + kSmaaBlend;
-    default: return std::string();
+        case POST_FXAA: return kFxaa();
+        case POST_CAS: return kCas();
+        case POST_GRADE: return kGrade();
+        case POST_LENS: return kLens();
+        case POST_TONEMAP: return kTonemap();
+        case POST_BLOOM_PREFILTER: return kBloomPrefilter();
+        case POST_BLOOM_DOWN: return kBloomDown();
+        case POST_BLOOM_UP: return kBloomUp();
+        case POST_SMAA_EDGES: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaEdges();
+        case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaWeights();
+        case POST_SMAA_BLEND: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaBlend();
+        default: return std::string();
     }
 }
 
@@ -439,7 +176,7 @@ bool VulkanDevice::EnsurePostPass()
     if (!m_hPostVS)
     {
         ShaderModule kMod;
-        if (!CompileModule(kPostVs, false, "post_vs", kMod, false))
+        if (!CompileModule(kPostVs(), false, "post_vs", kMod, false))
             return false;
         m_hPostVS = kMod.module;
     }
@@ -460,7 +197,7 @@ VkPipeline VulkanDevice::PostPipeline(uint32_t uiShader, VkFormat eFormat, uint3
     {
         std::string kBody = PostShaderSource(uiShader);
         ShaderModule kMod;
-        if (kBody.empty() || !CompileModule(std::string(kPostCommon) + kBody, true, "post_ps", kMod, false))
+        if (kBody.empty() || !CompileModule(std::string(kPostCommon()) + kBody, true, "post_ps", kMod, false))
             return VK_NULL_HANDLE;
         hPS = kMod.module;
         m_kPostPS.push_back(std::make_pair((uint64_t)uiShader, hPS));

@@ -4,35 +4,16 @@
 
 #include <algorithm>
 #include <cstring>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
 namespace vk
 {
 
-static const char kOverlayVs[] =
-    "#version 450\n"
-    "layout(push_constant) uniform PC { vec2 scale; vec2 translate; } pc;\n"
-    "layout(location = 0) in vec2 aPos;\n"
-    "layout(location = 1) in vec2 aUV;\n"
-    "layout(location = 2) in vec4 aColor;\n"
-    "layout(location = 0) out vec4 vColor;\n"
-    "layout(location = 1) out vec2 vUV;\n"
-    "void main() {\n"
-    "    vColor = aColor;\n"
-    "    vUV = aUV;\n"
-    "    gl_Position = vec4(aPos * pc.scale + pc.translate, 0.0, 1.0);\n"
-    "}\n";
+static std::string kOverlayVs() { return shaders::Source("overlay/overlay_vs"); }
 
-static const char kOverlayPs[] =
-    "#version 450\n"
-    "layout(set = 0, binding = 0) uniform sampler2D uFont;\n"
-    "layout(location = 0) in vec4 vColor;\n"
-    "layout(location = 1) in vec2 vUV;\n"
-    "layout(location = 0) out vec4 outColor;\n"
-    "void main() {\n"
-    "    outColor = vec4(vColor.rgb, vColor.a * texture(uFont, vUV).a);\n"
-    "}\n";
+static std::string kOverlayPs() { return shaders::Source("overlay/overlay_ps"); }
 
 void VulkanDevice::W_DrawOverlay(TexStorage* pFont, std::vector<uint8_t>& kFrame)
 {
@@ -99,14 +80,14 @@ bool VulkanDevice::EnsureOverlayPass()
     if (!m_hOvVS)
     {
         ShaderModule kMod;
-        if (!CompileModule(kOverlayVs, false, "overlay_vs", kMod, false))
+        if (!CompileModule(kOverlayVs(), false, "overlay_vs", kMod, false))
             return false;
         m_hOvVS = kMod.module;
     }
     if (!m_hOvPS)
     {
         ShaderModule kMod;
-        if (!CompileModule(kOverlayPs, true, "overlay_ps", kMod, false))
+        if (!CompileModule(kOverlayPs(), true, "overlay_ps", kMod, false))
             return false;
         m_hOvPS = kMod.module;
     }

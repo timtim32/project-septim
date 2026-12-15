@@ -37,6 +37,7 @@
 #include <math.h>
 #include <string.h>
 #include <string>
+#include "RHI/Vulkan/ShaderSources.h"
 
 namespace rhi
 {
@@ -82,188 +83,15 @@ struct VolBlock
     float aafLights[VolumetricParams::kMaxLights][8];   // xyz camera-relative, w 1 / radius^2; rgb colour
 };
 
-const char kVolCommon[] =
-    "#version 450\n"
-    "layout(set = 0, binding = 0, std140) uniform Vol {\n"
-    "    mat4 toShadow[4];\n"
-    "    vec4 splitFar, ray, r0, r1, r2, sun, sunColor, medium, slices, grid, depth, pix, misc, fog;\n"
-    "    mat4 prevVP;\n"
-    "    vec4 temporal;\n"
-    "    vec4 haze;\n"
-    "    vec4 ambient;\n"
-    "    vec4 lightInfo;\n"
-    "    vec4 lights[16];\n"
-    "} vol;\n"
-    // View depth of slice boundary s (0 .. slices).
-    "float SliceZ(float s) { return vol.slices.x * exp2(s / vol.slices.w * vol.slices.z); }\n"
-    // Light per unit extinction of lit air along view direction d: fog colour x phase below the phase's mean (1),
-    // fog colour + (phase - 1) x sun colour toward the sun. Henyey-Greenstein times 4 pi with a 30% isotropic share,
-    // so that air away from the sun still shows its shadows.
-    "vec3 Source(vec3 d) {\n"
-    "    float gg = vol.sunColor.w, cs = dot(normalize(d), vol.sun.xyz);\n"
-    "    float hg = (1.0 - gg * gg) / pow(max(1.0 + gg * gg - 2.0 * gg * cs, 1e-4), 1.5);\n"
-    "    float phase = 0.3 + 0.7 * hg;\n"
-    "    return vol.misc.w * (phase <= 1.0 ? vol.fog.rgb * phase : vol.fog.rgb + (phase - 1.0) * vol.sunColor.rgb);\n"
-    "}\n";
+static std::string kVolCommon() { return shaders::Source("volumetric/vol_common"); }
 
-const char kVolInject[] =
-    "layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n"
-    "layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D uInject;\n"
-    "layout(set = 0, binding = 5) uniform sampler2DShadow uCascade0;\n"
-    "layout(set = 0, binding = 6) uniform sampler2DShadow uCascade1;\n"
-    "layout(set = 0, binding = 7) uniform sampler2DShadow uCascade2;\n"
-    "layout(set = 0, binding = 8) uniform sampler2DShadow uCascade3;\n"
-    "float CascadeVis(int c, vec3 v) {\n"
-    "    vec4 s = vol.toShadow[c] * vec4(v, 1.0);\n"
-    "    vec3 t = vec3(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5, s.z);\n"
-    "    if (any(lessThan(t.xy, vec2(0.0))) || any(greaterThan(t.xy, vec2(1.0))) || t.z >= 1.0) return 1.0;\n"
-    "    t.z -= 1e-4;\n"
-    "    return c == 0 ? texture(uCascade0, t) : c == 1 ? texture(uCascade1, t)\n"
-    "         : c == 2 ? texture(uCascade2, t) : texture(uCascade3, t);\n"
-    "}\n"
-    "void main() {\n"
-    "    ivec3 g = ivec3(gl_GlobalInvocationID);\n"
-    "    if (g.x >= int(vol.grid.x) || g.y >= int(vol.grid.y) || g.z >= int(vol.slices.w)) return;\n"
-    "    vec2 uv = (vec2(g.xy) + 0.5 + vol.temporal.yz) / vol.grid.xy;\n"
-    "    float z = SliceZ(float(g.z) + 0.5 + vol.temporal.x);\n"
-    "    vec3 dir = vec3(uv * vol.ray.xy + vol.ray.zw, 1.0);\n"
-    "    vec3 v = dir * z;\n"
-    // The medium: haze everywhere plus the height fog's exponential layer.
-    "    float h = vol.r2.w + v.x * vol.r0.z + v.y * vol.r1.z + v.z * vol.r2.z;\n"
-    // The haze fades with distance (the game's own fog is the distant haze); the height layer does not.
-    "    float ext = vol.medium.z * exp(-length(v) * vol.haze.x) + vol.medium.x * exp(-clamp(vol.medium.y * h, -20.0, 80.0));\n"
-    // The sun through the cascades (beyond the last: lit).
-    "    float vis = 1.0;\n"
-    "    int n = int(vol.medium.w);\n"
-    "    if (n > 0 && z < vol.splitFar[n - 1]) {\n"
-    "        int c = 0;\n"
-    "        while (c < n - 1 && z > vol.splitFar[c]) c++;\n"
-    "        vis = mix(1.0, CascadeVis(c, v), vol.sun.w);\n"
-    "    }\n"
-    "    vec3 c = vol.ambient.rgb + Source(dir) * (vol.ambient.w * vis);\n"
-    "    int nl = int(vol.lightInfo.x);\n"
-    "    if (nl > 0) {\n"
-    "        vec3 p = v.x * vol.r0.xyz + v.y * vol.r1.xyz + v.z * vol.r2.xyz;\n"
-    "        vec3 l = vec3(0.0);\n"
-    "        for (int i = 0; i < nl; i++) {\n"
-    "            vec3 d = vol.lights[2 * i].xyz - p;\n"
-    "            float x = dot(d, d) * vol.lights[2 * i].w;\n"
-    "            if (x < 1.0) l += vol.lights[2 * i + 1].rgb * ((1.0 - x) * (1.0 - x));\n"
-    "        }\n"
-    "        c += l * vol.lightInfo.y;\n"
-    "    }\n"
-    "    imageStore(uInject, g, vec4(c * ext, ext));\n"
-    "}\n";
+static std::string kVolInject() { return shaders::Source("volumetric/vol_inject"); }
 
-const char kVolTemporal[] =
-    "layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n"
-    "layout(set = 0, binding = 10) uniform sampler3D uInjectT;\n"
-    "layout(set = 0, binding = 11) uniform sampler3D uHistPrev;\n"
-    "layout(set = 0, binding = 12, rgba16f) uniform writeonly image3D uHistCur;\n"
-    "void main() {\n"
-    "    ivec3 g = ivec3(gl_GlobalInvocationID);\n"
-    "    ivec3 n = ivec3(vol.grid.xy, vol.slices.w);\n"
-    "    if (any(greaterThanEqual(g, n))) return;\n"
-    "    vec4 cur = texelFetch(uInjectT, g, 0);\n"
-    "    vec4 o = cur;\n"
-    "    if (vol.temporal.w < 1.0) {\n"
-    "        vec2 uv = (vec2(g.xy) + 0.5) / vol.grid.xy;\n"
-    "        vec3 v = vec3(uv * vol.ray.xy + vol.ray.zw, 1.0) * SliceZ(float(g.z) + 0.5);\n"
-    "        vec3 p = v.x * vol.r0.xyz + v.y * vol.r1.xyz + v.z * vol.r2.xyz;\n"
-    "        vec4 c = vol.prevVP * vec4(p, 1.0);\n"
-    "        if (c.w > vol.slices.x) {\n"
-    "            vec3 q = vec3(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5, log2(c.w / vol.slices.x) / vol.slices.z);\n"
-    "            if (all(greaterThanEqual(q, vec3(0.0))) && all(lessThanEqual(q, vec3(1.0)))) {\n"
-    // The history clamped to the six neighbours' range (the jitter spans half a froxel each way).
-    "                vec4 lo = cur, hi = cur;\n"
-    "                for (int i = 0; i < 6; i++) {\n"
-    "                    ivec3 d = ivec3(0); d[i >> 1] = (i & 1) == 0 ? -1 : 1;\n"
-    "                    vec4 a = texelFetch(uInjectT, clamp(g + d, ivec3(0), n - 1), 0);\n"
-    "                    lo = min(lo, a); hi = max(hi, a);\n"
-    "                }\n"
-    "                vec4 h = clamp(texture(uHistPrev, q), lo, hi);\n"
-    "                o = mix(h, cur, vol.temporal.w);\n"
-    "            }\n"
-    "        }\n"
-    "    }\n"
-    "    imageStore(uHistCur, g, o);\n"
-    "}\n";
+static std::string kVolTemporal() { return shaders::Source("volumetric/vol_temporal"); }
 
-const char kVolIntegrate[] =
-    "layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n"
-    "layout(set = 0, binding = 2) uniform sampler3D uInjectRead;\n"
-    "layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D uInteg;\n"
-    "void main() {\n"
-    "    ivec2 g = ivec2(gl_GlobalInvocationID.xy);\n"
-    "    if (g.x >= int(vol.grid.x) || g.y >= int(vol.grid.y)) return;\n"
-    "    vec3 L = vec3(0.0);\n"
-    "    float T = 1.0, zPrev = SliceZ(0.0);\n"
-    "    int n = int(vol.slices.w);\n"
-    "    for (int s = 0; s < n; s++) {\n"
-    "        float z = SliceZ(float(s + 1));\n"
-    "        vec4 a = texelFetch(uInjectRead, ivec3(g, s), 0);\n"
-    // Distance along the ray, not view depth: the ray through this column is longer by |dir|.
-    "        vec2 uv = (vec2(g) + 0.5) / vol.grid.xy;\n"
-    "        float dl = (z - zPrev) * length(vec3(uv * vol.ray.xy + vol.ray.zw, 1.0));\n"
-    "        float e = max(a.a, 1e-9), ts = exp(-e * dl);\n"
-    "        L += T * a.rgb / e * (1.0 - ts);\n"
-    "        T *= ts;\n"
-    "        imageStore(uInteg, ivec3(g, s), vec4(L, T));\n"
-    "        zPrev = z;\n"
-    "    }\n"
-    "}\n";
+static std::string kVolIntegrate() { return shaders::Source("volumetric/vol_integrate"); }
 
-const char kVolApply[] =
-    "layout(set = 0, binding = 2) uniform sampler3D uInjectRead;\n"
-    "layout(set = 0, binding = 4) uniform sampler3D uIntegRead;\n"
-    "layout(set = 0, binding = 9) uniform sampler2D uDepth;\n"
-    "layout(location = 0) out vec4 outColor;\n"
-    "void main() {\n"
-    "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
-    "    vec2 uv = (vec2(p) + 0.5 - vol.depth.zw) * vol.pix.zw;\n"
-    "    float d = texelFetch(uDepth, p, 0).r;\n"
-    "    bool sky = d >= 0.999999;\n"
-    "    if (sky && vol.misc.x <= 0.0) discard;\n"  // the sky: see the file's comment
-    "    float zr = sky ? 1e30 : vol.depth.y / (d - vol.depth.x);\n"
-    "    float z = min(zr, vol.slices.y);\n"
-    "    float n = vol.slices.w;\n"
-    "    vec3 dir = vec3(uv * vol.ray.xy + vol.ray.zw, 1.0);\n"
-    // Slice boundary k holds the integral up to it in texel k - 1.
-    "    float k = log2(max(z, vol.slices.x) / vol.slices.x) / vol.slices.z * n;\n"
-    "    vec4 v = texture(uIntegRead, vec3(uv, clamp((k - 0.5) / n, 0.5 / n, 1.0 - 0.5 / n)));\n"
-    "    if (z <= vol.slices.x) v = vec4(0.0, 0.0, 0.0, 1.0);\n"
-    "    if (sky) {\n"
-    "        float s = vol.misc.x;\n"
-    "        float t = pow(max(v.a, 0.0), s);\n"
-    "        v.rgb *= 1.0 - v.a > 1e-4 ? (1.0 - t) / (1.0 - v.a) : s;\n"
-    "        v.a = t;\n"
-    // Behind the volume: the height layer from its far end to fog far, in the fog colour (the colour the game gives
-    // terrain at its fog wall), closed form as in the analytic height fog. At full strength, four times the volume's
-    // share: the volume carries a quarter of the layer because the game's own fog is the distant haze on terrain, and
-    // the sky has none. No haze: it fades with distance.
-    "        float zf = vol.slices.y, zb = clamp(vol.misc.z / length(dir), zf, 1e6);\n"
-    "        vec3 pa = dir * zf;\n"
-    "        float ha = vol.r2.w + pa.x * vol.r0.z + pa.y * vol.r1.z + pa.z * vol.r2.z;\n"
-    "        float dh = (zb - zf) * (dir.x * vol.r0.z + dir.y * vol.r1.z + dir.z * vol.r2.z);\n"
-    "        float x = max(vol.medium.y * dh, -40.0);\n"
-    "        float g = abs(x) < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;\n"
-    "        float ext = 4.0 * s * vol.medium.x * exp(-clamp(vol.medium.y * ha, -20.0, 80.0));\n"
-    "        float tb = exp(-ext * (zb - zf) * length(dir) * g);\n"
-    // Where that layer is thick, the sky lies behind the game's fog wall, which drops the volume's light (f = 1): the
-    // sky's light converges to the fog colour as the wall's does; where the ray leaves the layer the lit air and its
-    // sun glow stay.
-    "        v.rgb = mix(v.rgb, vol.fog.rgb * (1.0 - v.a), 1.0 - tb) + v.a * (1.0 - tb) * vol.fog.rgb;\n"
-    "        v.a *= tb;\n"
-    "    }\n"
-    "    float f = sky ? 0.0 : clamp((zr * length(dir) - vol.misc.y) / max(vol.misc.z - vol.misc.y, 1.0), 0.0, 1.0);\n"
-    "    vec4 o = vec4((1.0 - f) * v.rgb + f * vol.fog.rgb * (1.0 - v.a), v.a);\n"
-    "    int dbg = int(vol.grid.z);\n"
-    "    if (dbg == 1) outColor = vec4(o.rgb, 0.0);\n"  // the in-scattered light alone
-    "    else if (dbg == 2) {\n"  // one slice of the inject volume: light per extinction
-    "        vec4 a = texture(uInjectRead, vec3(uv, (vol.grid.w + 0.5) / n));\n"
-    "        outColor = vec4(a.rgb / max(a.a, 1e-9) * 0.25, 0.0);\n"
-    "    } else outColor = o;\n"
-    "}\n";
+static std::string kVolApply() { return shaders::Source("volumetric/vol_apply"); }
 
 }   // namespace
 
@@ -344,17 +172,17 @@ bool VulkanDevice::EnsureVolumetricPass()
     struct
     {
         VkPipeline* p;
-        const char* body;
+        std::string body;
         const char* name;
-    } akCS[3] = {{&m_hVolInjectPipe, kVolInject, "volumetric_inject_cs"},
-                 {&m_hVolTemporalPipe, kVolTemporal, "volumetric_temporal_cs"},
-                 {&m_hVolIntegratePipe, kVolIntegrate, "volumetric_integrate_cs"}};
+    } akCS[3] = {{&m_hVolInjectPipe, kVolInject(), "volumetric_inject_cs"},
+                 {&m_hVolTemporalPipe, kVolTemporal(), "volumetric_temporal_cs"},
+                 {&m_hVolIntegratePipe, kVolIntegrate(), "volumetric_integrate_cs"}};
     for (auto& c : akCS)
     {
         if (*c.p)
             continue;
         ShaderModule kMod;
-        if (!CompileModule(std::string(kVolCommon) + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod, false))
+        if (!CompileModule(std::string(kVolCommon()) + c.body, ShaderCompiler::STAGE_COMPUTE, c.name, kMod, false))
             return false;
         VkComputePipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         kInfo.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT,
@@ -373,7 +201,7 @@ bool VulkanDevice::EnsureVolumetricPass()
     if (!m_hVolApplyPS)
     {
         ShaderModule kMod;
-        if (!CompileModule(std::string(kVolCommon) + kVolApply, true, "volumetric_apply_ps", kMod, false))
+        if (!CompileModule(std::string(kVolCommon()) + kVolApply(), true, "volumetric_apply_ps", kMod, false))
             return false;
         m_hVolApplyPS = kMod.module;
     }

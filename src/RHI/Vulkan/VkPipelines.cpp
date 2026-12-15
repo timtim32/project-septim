@@ -6,6 +6,7 @@
 // then builds the link-time-optimised pipeline and the draw path swaps it in. Without the extension pipelines are
 // created whole, on the render thread.
 #include "RHI/Vulkan/VkDevice.h"
+#include "DevTools/DevTools.h"
 
 #include <algorithm>
 
@@ -160,6 +161,7 @@ VkPipeline VulkanDevice::CreateMonolithicPipeline(const PipelineKey& k)
         ReportVkError("vkCreateGraphicsPipelines", r, __FILE__, __LINE__);
         return VK_NULL_HANDLE;
     }
+    devtools::Event(devtools::EV_PIPELINE, "created monolithic");
     return h;
 }
 
@@ -214,6 +216,7 @@ VkPipeline VulkanDevice::CreateLibrary(const PipelineKey& k, VkGraphicsPipelineL
         ReportVkError("vkCreateGraphicsPipelines(library)", r, __FILE__, __LINE__);
         return VK_NULL_HANDLE;
     }
+    devtools::Event(devtools::EV_PIPELINE, "created library");
     return h;
 }
 
@@ -320,6 +323,7 @@ VkPipeline VulkanDevice::CreatePipeline(const PipelineKey& k)
         ReportVkError("vkCreateGraphicsPipelines(link)", r, __FILE__, __LINE__);
         return CreateMonolithicPipeline(k);
     }
+    devtools::Event(devtools::EV_PIPELINE, "created linked");
     // Build the optimised version in the background.
     {
         std::lock_guard<std::mutex> kLock(m_kOptimizeMutex);
