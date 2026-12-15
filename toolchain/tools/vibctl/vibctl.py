@@ -297,8 +297,12 @@ def fmt_probe(cmd, r):
                 return f'region {box} {r["buffer"]}: no values ({r.get("absent_reason", "")}) | {head}'
             line = (f'region {box} {r["buffer"]}: mean {r["mean"]:.4g} min {r["min"]:.4g} max {r["max"]:.4g} '
                     f'p5 {r["p5"]:.4g} p50 {r["p50"]:.4g} p95 {r["p95"]:.4g} | {r["with_value"]}/{r["pixels"]} px')
+            if 'mean_rgb' in r:
+                line += ' | rgb ' + ' '.join(f'{c:.3f}' for c in r['mean_rgb']) + f' b/r {r["blue_red"]}'
             if 'clipped_pct' in r:
                 line += f' | clipped {r["clipped_pct"]}%'
+            if r.get('where'):
+                line += f' | where {r["where"]} ({r["excluded"]} left out)'
             if r.get('absent'):
                 line += f' | {r["absent"]} absent: {r["absent_reason"]}'
             return line + f' | {head}'
@@ -625,9 +629,13 @@ def parse_command(words):
         p.add_argument('where', nargs='*')
         if cmd == 'temporal':
             p.add_argument('--frames', type=int, default=30)
+        if cmd == 'region':
+            p.add_argument('--where', dest='filter')
         o = parse_args(p, rest)
         words = list(o.where)
         args = {}
+        if getattr(o, 'filter', None):
+            args['where'] = o.filter
         if cmd != 'coverage':
             if not words:
                 raise Failed(f'vibctl {cmd} NAME|X0 Y0 X1 Y1 BUFFER' + (' --frames N' if cmd == 'temporal' else ''))

@@ -547,7 +547,9 @@ centre (the crosshair).
     vibctl view BUFFER|off              # one buffer full screen (F10 Debug > Render probes > Buffer view)
 
 Region names: `full`, `center` (the middle 10% of each side), `crosshair` (9x9 around the centre). A region partly
-off screen fails. The buffers:
+off screen fails. For `world` and `final` a region also gives the mean colour (`mean_rgb`) and its blue-to-red ratio
+(`blue_red`, above 1 bluer). `--where sunVis<0.3` (any buffer, `<` or `>`) counts only the pixels that pass, here the
+shaded ones; the reply says how many it left out. The buffers:
 
 | Buffer | What | Where from |
 |---|---|---|

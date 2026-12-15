@@ -577,12 +577,26 @@ CommandStatus RegionIn(Command& c, int w, int h)
     Rect r;
     if (!RegionArg(c, w, h, r))
         return CMD_FAILED;
-    return Capture(c, r, false, 1, [r, kBuf](Command& c, Pending& p) {
+    // --where BUF<V or BUF>V: only the pixels whose BUF value passes (for example the shaded ones, sunVis<0.3).
+    std::string kWhere = c.Arg("where"), kWhereBuf;
+    char cWhereOp = 0;
+    double fWhere = 0.0;
+    if (!kWhere.empty())
+    {
+        size_t i = kWhere.find_first_of("<>");
+        if (i == std::string::npos || i == 0 || i + 1 >= kWhere.size())
+            return c.Fail("--where BUFFER<VALUE or BUFFER>VALUE", "args");
+        kWhereBuf = kWhere.substr(0, i), cWhereOp = kWhere[i], fWhere = atof(kWhere.c_str() + i + 1);
+        if (!KnownBuffer(kWhereBuf))
+            return c.Fail("unknown buffer " + kWhereBuf + " in --where", "args");
+    }
+    return Capture(c, r, false, 1, [r, kBuf, kWhere, kWhereBuf, cWhereOp, fWhere](Command& c, Pending& p) {
         const rhi::ProbeCapture& k = p.kFrames.front();
         FrameData d = GetFrameData();
         std::vector<double> v;
         v.reserve((size_t)(r.x1 - r.x0) * (r.y1 - r.y0));
-        size_t uiAbsent = 0, uiClipped = 0;
+        size_t uiAbsent = 0, uiClipped = 0, uiExcluded = 0;
+        double afRgb[3] = {};
         std::map<std::string, size_t> kWhy;
         bool bColor = kBuf == "world" || kBuf == "final";
         for (int y = r.y0; y < r.y1; y++)
@@ -591,12 +605,25 @@ CommandStatus RegionIn(Command& c, int w, int h)
                 Pixel px;
                 double f;
                 const char* pWhy = "outside the capture";
-                if (PixelAt(k, d, x, y, px) && Scalar(px, kBuf, f, pWhy))
+                bool bPixel = PixelAt(k, d, x, y, px);
+                if (bPixel && cWhereOp)
+                {
+                    double g;
+                    const char* pNo;
+                    if (!Scalar(px, kWhereBuf, g, pNo) || (cWhereOp == '<' ? !(g < fWhere) : !(g > fWhere)))
+                    {
+                        uiExcluded++;
+                        continue;
+                    }
+                }
+                if (bPixel && Scalar(px, kBuf, f, pWhy))
                 {
                     v.push_back(f);
                     const float* col = kBuf == "world" ? px.afWorld : px.afFinal;
                     if (bColor && (col[0] >= 0.999f || col[1] >= 0.999f || col[2] >= 0.999f))
                         uiClipped++;
+                    if (bColor)
+                        afRgb[0] += col[0], afRgb[1] += col[1], afRgb[2] += col[2];
                 }
                 else
                 {
@@ -625,6 +652,15 @@ CommandStatus RegionIn(Command& c, int w, int h)
         for (double x : v)
             fMean += x;
         fMean = n ? fMean / n : 0.0;
+        if (cWhereOp)
+            o.Member("where", kWhere).Member("excluded", (int)uiExcluded);
+        if (bColor && n)
+        {
+            // The mean colour, and its blue-to-red ratio (above 1 bluer, as a clear sky; below 1 warmer).
+            double fR = afRgb[0] / n, fG = afRgb[1] / n, fB = afRgb[2] / n;
+            o.Key("mean_rgb").BeginArray().Number(Round(fR)).Number(Round(fG)).Number(Round(fB)).EndArray();
+            o.Member("blue_red", Round(fR > 1e-6 ? fB / fR : 0.0, 1000.0));
+        }
         WriteStats(o, v, uiAbsent, kTop, bColor, uiClipped);
         o.EndObject();
         char ac[160];

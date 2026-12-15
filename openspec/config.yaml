@@ -47,11 +47,11 @@ rules:
   proposal:
     - State the visual goal and how to verify it in game (where to stand, what to compare).
   tasks:
-    - End with build, an agent check on the ultrawide window, and README/setting docs. The agent check runs without
-      the user: one short vibctl run, spots reached by console/mark/cam, numbers first (ab, region, line, pick,
+    - "End with build, an agent check on the ultrawide window, and README/setting docs. The agent check runs without
+      the user - one short vibctl run, spots reached by console/mark/cam, numbers first (ab, region, line, pick,
       state), shots only where numbers cannot tell, written as toolchain/tools/checks/<change>.chk, evidence in
-      build/macos/review/<change>/.
-    - Never make a task wait on the user. A check that needs the user's eyes, hands, marks or hardware goes to the
-      review-with-user change (openspec/ROADMAP.md), not into the change itself.
+      build/macos/review/<change>/."
+    - "Never make a task wait on the user. A check that needs the user's eyes, hands, marks or hardware goes to the
+      review-with-user change (openspec/ROADMAP.md), not into the change itself."
     - Verify with one short smoke run at City Isle (Save 9, 60 fps cap, settings switched by harness console
       commands within the run); no multi-scene benchmark suites per change (measure-render-costs does that).
