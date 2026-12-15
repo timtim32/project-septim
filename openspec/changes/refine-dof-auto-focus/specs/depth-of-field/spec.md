@@ -42,11 +42,11 @@ In mode 3, outside a dialogue focus, a pixel's blur SHALL grow with the eye aper
 - **THEN** the distance behind blurs more and the wall stays sharp
 
 ### Requirement: Dialogue look unchanged
-In mode 3, while a dialogue or barter speaker holds the focus, the blur SHALL be computed as before this change (transition scaled with the focus, blur behind and in front of the speaker), and moving between that and the eye blur model SHALL be gradual.
+In mode 3, while a dialogue or barter speaker holds the focus, the blur SHALL be the dialogue focus of mode 2 (only what is behind the speaker blurs, the transition scaled with the focus; the speaker and what is in front stay sharp), and moving between that and the eye blur model SHALL be gradual.
 
 #### Scenario: Merchant
-- **WHEN** the player talks to a merchant with mode 3 and then closes the menu
-- **THEN** during the dialogue the merchant is sharp and the shop behind blurs as before this change, and after closing the blur changes smoothly to the eye model without a one-frame jump
+- **WHEN** the player talks to a merchant standing about a metre away with mode 3, at any strength, and then closes the menu
+- **THEN** during the dialogue the merchant's face and clothes are as sharp as with depth of field off and the shop behind blurs as in mode 2, and after closing the blur changes smoothly to the eye model without a one-frame jump
 
 ### Requirement: Steady focus
 In mode 3, the focus SHALL stay where it is while the new target's depth differs from it by less than a deadband in diopters that narrows as the aperture grows; it SHALL move only after a different depth has held for a short dwell, and then ease toward it, faster from near to far than from far to near.

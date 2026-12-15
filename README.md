@@ -295,9 +295,8 @@ the port:
   - iDOFFocus=8000: view depth in world units where the blur starts; nearer stays sharp (auto focus: the focus while
     the screen centre shows the sky)
   - iDOFTransition=24000: world units from the focus to full blur. During dialogue focus it scales with the focus (a
-    speaker at 1/50 of iDOFFocus gets 1/50 of the transition), so the background behind them blurs; in auto focus's
-    dialogue the foreground also reaches full blur at (1 + r) / (1 + 2r) of the speaker's distance, r =
-    iDOFTransition / iDOFFocus (4/7 with the defaults). Not used by auto focus outside a dialogue
+    speaker at 1/50 of iDOFFocus gets 1/50 of the transition), so the background behind them blurs (in every mode,
+    the speaker and what is in front of them stay sharp). Not used by auto focus outside a dialogue
   - iDOFAperture=300: auto focus's eye aperture, percent of a 4 mm pupil (25-1000; 100 is a real eye and barely
     noticed, 300 noticeable, higher more cinematic). Strength still caps the largest blur
   - iDOFDebug=0: 1 the linear depth as the post stage reads it, 2 the first person mask in red, 3 the blur amount

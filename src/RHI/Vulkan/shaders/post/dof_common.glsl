@@ -20,8 +20,9 @@ bool FirstPersonAt(vec2 uv) {
 }
 bool Auto() { return (int(pc.b.w) & 2) != 0; }
 // Signed blur amount: far 0..1 (none up to the focus, full at focus + transition). Auto focus: the eye model, K (1/f -
-// 1/z) like a real eye (far positive, near negative), mixed by the dialogue weight toward the transition model (far
-// full at focus + transition, near full at focus (1 + r) / (1 + 2r), r = transition / focus).
+// 1/z) like a real eye (far positive, near negative), mixed by the dialogue weight toward mode 2's dialogue look:
+// only what is behind the speaker blurs, full at focus + focus r (r = transition / focus setting). Nothing in front
+// of the focus blurs there: the focus is the head bone, so the face and shoulders lie just in front of it.
 float Coc(float z) {
     if (!Auto())
         return clamp((z - pc.b.x) / max(pc.b.y, 1e-6), 0.0, 1.0);
@@ -29,6 +30,5 @@ float Coc(float z) {
     float eye = clamp(pc.b.x * (1.0 / f - 1.0 / max(z, 1e-6)), -1.0, 1.0);
     if (pc.b.y <= 0.0)
         return eye;
-    float ratio = clamp((z - f) / t, 0.0, 1.0) - clamp((f - z) * (1.0 + 2.0 * pc.c.z) / t, 0.0, 1.0);
-    return mix(eye, ratio, pc.b.y);
+    return mix(eye, clamp((z - f) / t, 0.0, 1.0), pc.b.y);
 }

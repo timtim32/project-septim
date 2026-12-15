@@ -32,9 +32,12 @@ as in first person); changing modes 1 and 2 or the dialogue look; tuning the nea
   coc = clamp(K x (1/f - 1/z), -1, 1) on normalised depths. Alternative kept from add-depth-of-field (ratio model)
   is scale-invariant and is exactly what made mode 3 feel like a miniature; a capped ratio model was considered and
   rejected by the user. Strength keeps its meaning (cap on the largest blur), so a very near object cannot blow up.
-- **Dialogue blend.** While a dialogue or barter speaker holds the focus, the CoC is the add-depth-of-field ratio
-  formula; a weight w (CPU, eased with the existing 0.15 s constant) mixes the two CoCs, so opening and closing the
-  menu fades between them. The dialogue target keeps its current path (no deadband, no dwell, 0.15 s log ease).
+- **Dialogue blend.** While a dialogue or barter speaker holds the focus, the CoC is mode 2's dialogue formula (far
+  only: clamp((z - f) / (f r)), r = iDOFTransition / iDOFFocus); a weight w (CPU, eased with the existing 0.15 s
+  constant) mixes it with the eye CoC, so opening and closing the menu fades between them. First implemented with
+  add-depth-of-field's mode 3 formula, which also blurs in front of the focus: the focus is the head bone, so the
+  face and shoulders lie just in front of it, and at the user's strength 72 the merchant's face blurred (measured
+  below); mode 2 never had that near term. The dialogue target keeps its current path (no deadband, no dwell, 0.15 s log ease).
 - **Focus target priority (CPU picks, GPU measures).** Dialogue speaker (unchanged) > activation pick point (view
   depth of pActivatePickLocation while pActivateRef is set, i.e. within pick length) > centre area. The pick point is
   sent as the target like the speaker; it is the exact hit on the object, so a door or item gets the focus rather than
@@ -122,9 +125,14 @@ world frozen).
 - Running (harness move 330 units/s): fade 0.26 after 0.1 s, then 0.00-0.03; walking (110): fade back to 0.84-0.93.
 - Crosshair target: aimed at a reference within reach at the centre (71 units) the pick was the target; turned so
   the same reference was still picked but the centre showed 292 and 255 units, the centre area won (the pick gate).
-- Dialogue (Rochelle Bantien, Market District, "dialogue focus on 00022BB3 at view depth 295"): mode 3 against mode
-  2 changed 0.0025% of the frame (mean 1.4e-7), so the dialogue look is mode 2's. Closing the menu could not be
-  driven from vibctl; the change back is the 0.15 s eased weight (not measured).
+- Dialogue (Rochelle Bantien, Market District, "dialogue focus on 00022BB3 at view depth 295", strength 28): mode 3
+  against mode 2 changed 0.0025% of the frame (mean 1.4e-7). Closing the menu could not be driven from vibctl; the
+  change back is the 0.15 s eased weight (not measured).
+- Dialogue fix (user's test: NPCs blurry in mode 3 dialogue). Third run, user's ini (strength 72, aperture 582, focus
+  24215, transition 23299), clear weather, Rochelle Bantien at view depth 83: with the old near term the face changed
+  95% of its pixels against mode 2 (mean 0.0197, max 0.39) and the shirt 47% (mean 0.0047), while mode 2's face
+  matched off exactly (0%) and the background behind was identical in both (0%). With mode 2's formula (shader
+  hot-reloaded in the same run) mode 3 against mode 2: face 0%, shirt 0.0005%, whole frame 0.0001%.
 - Weapon: the sword and hand region changed 1.0% (mean 0.00007) between off and auto focus.
 - Cost: gpu_fx_dof 0.644 ms (off -> auto) and 0.212 -> 0.638 ms (mode 1 -> auto) at 3024x1210. add-depth-of-field
   measured 0.239 ms for auto at 1512x917; scaled by the pixel count (2.6x) that is about 0.63 ms [estimate], so the
