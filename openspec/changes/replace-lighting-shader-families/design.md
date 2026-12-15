@@ -263,3 +263,16 @@ revert; no data changes.
   final [measured]: the replacement is exact there. The darkening in shadow was measured by the add-render-probes fix
   (#24: hair top sunVis 0, luminance 0.14-0.23 against 0.64 before). The comparison counters never list SM3LL003
   (other SM3LL rows in the same frames do, and its comparison module compiles); not yet explained.
+- **Task 7.1** (run `grass3`, the user's mark Tamriel-154257 at -2541 62121, set to 12:00 and held): `coverage` gives
+  Vegetation/highDetail 52.5%, Vegetation/leaf 12.5%, original lit 0%. `pick` on grass in a tree's shadow names
+  GRASS2002 (the patched translation) with sunVis 0, cascade 0; over the grass under the tree (1600 900 3000 1500)
+  sunVis mean 0.37, p50 0.095 [measured]. The off state of GRASS2002 is 0.000000 (comparison, `rlsf8` and today at
+  Mandil). The terrain's blended texture layers there are still the original ps cf9adac663942577 (no sun term; the
+  receiver audit's unnamed class-0 gap), outside this change.
+- **Task 8.2**: Save 9 (City Isle) no longer exists, so the smoke runs are the ones above: comparison with the
+  features off at Mandil and Elisa (every drawn row 0.000000 but WATER000, the water style, outside this change),
+  sun shadows at noon (Merchants Inn street, grass mark), point shadows at 22:00 in the Market District and in
+  Vilverin, coverage without lit originals. Basic cost (run `grasscost`, grass mark at 12:00, bVkProfile, `ab` both
+  ways): `bReplaceVegetation` 0 → 1 costs +1.19 ms in the scene bucket (5.26 → 6.45 ms; back 6.45 → 5.25), the
+  per-pixel cascade lookups on blended grass and leaves with heavy overdraw [measured]. A cheaper grass path (the
+  lookup per vertex, or only within cascade 0) is left to the cost change.
