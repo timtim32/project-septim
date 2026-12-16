@@ -784,6 +784,8 @@ class NiAVObject;
 #include "Oblivion/Misc/XGamerProfile.h"
 #include "BSShader/SkyShader.h"
 #include "Oblivion/Misc/Main.h"
+#include "Oblivion/Misc/HitReaction.h"
+#include "Oblivion/Misc/WeaponSweep.h"
 #include "TESShared/TESTerrainLODManager.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Port/Platform.h"
@@ -6757,6 +6759,19 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
         NiParallelUpdateTaskManager::WaitRenderSema(3);
     }
+#ifdef VIBLIVION
+    // Game feel: additive hit-reaction turns on bones, once per frame, after every animation update.
+    {
+        static UInt32 s_uiSpringFrame = 0xFFFFFFFF;
+        if (s_uiSpringFrame != Main::iFrameCounter)
+        {
+            s_uiSpringFrame = Main::iFrameCounter;
+            WeaponSweep::Tick(Interface::GetMenuMode() ? 0.0f : appTimer.fDelta);
+            HitReaction::ApplySprings(Interface::GetMenuMode() ? 0.0f : appTimer.fDelta);
+            HitReaction::Tick();
+        }
+    }
+#endif
     if (rhi::g_pActiveDevice)
     {
         rhi::g_pActiveDevice->EndEvent();

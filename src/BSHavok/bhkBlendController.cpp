@@ -679,6 +679,33 @@ void bhkBlendController::DoHit(NiAVObject* apObject, float afTime, bool abQuad)
     }
 }
 
+// Game feel: see the header. Same key layout as DoHit, with the targets and times given by the caller.
+void bhkBlendController::DoLocalHit(NiAVObject* apObject, float afGain, float afVelGain, float afDip, float afHold, float afRecover)
+{
+    bhkBlendCollisionObject* pc = apObject ? bhkBlendCollisionObject::GetbhkBlendCollisionObject(apObject) : 0;
+    bhkBlendController* pcon = apObject ? (bhkBlendController*)apObject->GetController(&ms_RTTI) : 0;
+    if (!pc || !pcon || pcon->iPriority > 1)
+        return;
+    float fstartGain = pc->fHeirGain < afGain ? pc->fHeirGain : afGain;
+    float fstartVel = pc->fVelGain < afVelGain ? pc->fVelGain : afVelGain;
+    pcon->ClearKeys();
+    pcon->iPriority = 1;
+    BLENDKEY keys[4];
+    keys[0].fTime = 0.0f, keys[0].fGain = fstartGain, keys[0].fVelGain = fstartVel;
+    keys[1].fTime = afDip, keys[1].fGain = afGain, keys[1].fVelGain = afVelGain;
+    keys[2].fTime = afDip + afHold, keys[2].fGain = afGain, keys[2].fVelGain = afVelGain;
+    keys[3].fTime = afDip + afHold + afRecover, keys[3].fGain = 1.0f, keys[3].fVelGain = 1.0f;
+    pcon->SetNumKeys(4);
+    for (int I = 0; I < 4; I++)
+        pcon->AddKey(keys[I]);
+    pcon->m_uFlags = (pcon->m_uFlags & 0xFFF5) | 0x1C5;
+    pcon->m_fLoKeyTime = 0.0f;
+    pcon->m_fHiKeyTime = keys[3].fTime;
+    pcon->m_fFrequency = 1.0f;
+    pcon->m_fPhase = 0.0f;
+    pcon->Start(-NI_INFINITY);
+}
+
 // Puts the first body of a ragdoll back under keyframed control, then starts the get-up blend.
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x008AB8A0 XB1.2.1 0x827B5918 PC1.2 0x00703C60 PC1.1 0x00753310 PC1.0 0x007532D0 XB1.0 ?.

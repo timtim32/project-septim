@@ -7471,6 +7471,14 @@ bool Script::PositionCellFunction(SCRIPT_FUNCTION_ARGS)
     rotation.x = 0.0f;
     rotation.y = 0.0f;
     rotation.z = fDegrees;
+#ifdef VIBLIVION
+    // Retail passes the value on as radians without wrapping it. The facing is kept as retail's, but brought into
+    // one turn: an unwrapped heading made the player's strike cone and line-of-sight checks fail (no melee hits)
+    // until a mouse turn wrapped it.
+    rotation.z = fmodf(rotation.z, 6.2831853f);
+    if (rotation.z < 0.0f)
+        rotation.z += 6.2831853f;
+#endif
     if (pCell == apRefObject->GetParentCell())
         return true;
     if (apRefObject == pPlayer)

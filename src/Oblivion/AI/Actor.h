@@ -407,6 +407,8 @@ protected:
     // FUNCTION PC1.2.1 0x005F4F00 XB1.2.1 0x8237AC58 PC1.2 0x005F4D40 PC1.1 0x005E91E0 PC1.0 0x005E92D0 XB1.0 ?.
     void Recoil();
 public:
+    // Game feel: the weapon sweep recoils a blade that hit a wall.
+    void GameFeelRecoil() { Recoil(); }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005E0F30 XB1.2.1 0x8238B9D0 PC1.2 0x005E0D20 PC1.1 0x005D4DD0 PC1.0 0x005D4F50 XB1.0 ?.
     bool IsSleeping();

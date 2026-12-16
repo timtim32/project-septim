@@ -2201,6 +2201,14 @@
 			RelativePath="Oblivion\Misc\GameFeel.cpp"
 			>
 		</File>
+				<File
+			RelativePath="Oblivion\Misc\HitReaction.cpp"
+			>
+		</File>
+				<File
+			RelativePath="Oblivion\Misc\WeaponSweep.cpp"
+			>
+		</File>
 		<File
 			RelativePath="Repro.cpp"
 			>

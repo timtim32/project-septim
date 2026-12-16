@@ -1,6 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Animation.cpp).
 #define ANIMATION_SMART_MANAGER
 #include "Oblivion/Misc/GameFeel.h"
+#include "Oblivion/Misc/WeaponSweep.h"
 #include "BSShared/BSAssert.h"
 #include "DevTools/DevTools.h"
 #ifdef XENON
@@ -3132,6 +3133,11 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
         switch (animGroupInfo[egroup].eAction)
         {
         case 4:
+#ifdef VIBLIVION
+            if (esection == AGS_RIGHT_ARM)   // game feel: the weapon sweep follows the swing around its Hit key
+                WeaponSweep::NoteSwing(ownerObject, this,
+                                       (float)(pseq->GetOffset() + time) - pseq->GetAnimGroup()->GetTime(AGA_ATTACK_HIT), false);
+#endif
             if (action[esection] < 3)
             {
                 pGroup = pseq->GetAnimGroup();
@@ -3202,6 +3208,11 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
         case 3:
         case 5:
         case 6:
+#ifdef VIBLIVION
+            if (esection == AGS_RIGHT_ARM && animGroupInfo[egroup].eAction == 5)   // power attacks
+                WeaponSweep::NoteSwing(ownerObject, this,
+                                       (float)(pseq->GetOffset() + time) - pseq->GetAnimGroup()->GetTime(AGA_ATTACK_HIT), true);
+#endif
             if (action[esection] < 2)
             {
                 pGroup = pseq->GetAnimGroup();

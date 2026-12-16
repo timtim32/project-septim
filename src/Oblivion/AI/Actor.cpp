@@ -1,5 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
 #include "Oblivion/Misc/GameFeel.h"
+#include "Oblivion/Misc/HitReaction.h"
+#include "Oblivion/Misc/WeaponSweep.h"
 #include "BSShader/GethitShader.h"
 #include "DevTools/DevTools.h"
 #ifdef VIBLIVION_OBSE
@@ -6870,6 +6872,12 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
     reach *= GetScale();
     if (arrow)
         weaponEntry = 0;
+#ifdef VIBLIVION
+    // Game feel: a swing the weapon sweep found empty misses; no cone fallback.
+    if (!target && !arrow && WeaponSweep::NoFacingTarget())
+        target = 0;
+    else
+#endif
     target = target ? target : (Actor*)CombatController::GetFacingTarget(this, reach);
     devtools::Event(devtools::EV_COMBAT, "resolve ref=%08X target=%08X reach=%.1f power=%d", GetFormID(),
                     target ? target->GetFormID() : 0, reach, (int)useAnimMult);
@@ -7267,6 +7275,15 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
             if (!arrow || bResult)
                 Recoil();
         }
+#ifdef VIBLIVION
+        else if (!arrow && WeaponSweep::BounceOffBlocks())
+        {
+            // Game feel: the blade glances off a held block too.
+            Recoil();
+            GameFeel::OnWeaponBounce(this);
+            devtools::Event(devtools::EV_COMBAT, "sweep shield ref=%08X target=%08X", GetFormID(), target->GetFormID());
+        }
+#endif
         if (target == pPlayer)
             TriggerGethitEffect(true);
     }
@@ -7469,6 +7486,18 @@ void Actor::HitMe(Actor* apAttacker, float afDamage, float afBlocked, const NiPo
     }
     NiPoint3 dir = stopPos - from;
     dir.Unitize();
+#ifdef VIBLIVION
+    {
+        // Game feel: the weapon sweep's real contact point and blade direction.
+        NiPoint3 kpoint, kdir;
+        if (HitReaction::GetContact(this, kpoint, kdir))
+        {
+            stopPos = kpoint;
+            if (kdir.Length() > 0.01f)
+                dir = kdir, dir.Unitize();
+        }
+    }
+#endif
     if (pspine)
     {
         if (afDamage > 100.0)
@@ -7480,6 +7509,13 @@ void Actor::HitMe(Actor* apAttacker, float afDamage, float afBlocked, const NiPo
         if (afBlocked > 75.0f)
             fhitForce = 0.0f;
         devtools::Event(devtools::EV_COMBAT, "react target=%08X flinch=%.1f blockflinch=%.1f", GetFormID(), fhitForce, fblockForce);
+        // Game feel: procedural hit reaction at the weapon's position, along the swing (blocked blows keep vanilla).
+        if (GameFeel::IsOn() && HitReaction::Enabled() && afBlocked <= 75.0f)
+        {
+            float fstrength = HitReaction::MeleeStrength(afDamage, HitReaction::ContactPower(this), afBlocked);
+            if (HitReaction::Apply(this, stopPos, dir, fstrength, fstrength > 1.2f))
+                fhitForce = fblockForce = 0.0f;
+        }
         if (fhitForce != 0.0f || fblockForce != 0.0f)
         {
             bool b3rd = true;
@@ -7530,6 +7566,8 @@ void Actor::HitMe(Actor* apAttacker, float afDamage, float afBlocked, const NiPo
                     if ((pbody && (pcol = bhkCollisionObject::Getbhk((hkRigidBody*)pbody->phkObject)) != 0 && (pspot = pcol->GetSceneGraphObject()) != 0)
                         || (pspot = (NiAVObject*)BSUtilities::GetObjectByName(root, BlendHit::sHitSpot.uValue.str)) != 0)
                         DebugString("Hit At %s\r\n", pspot->m_pcName);
+                    if (pspot)
+                        HitReaction::StartTrace(this, pspot);   // game feel: trace the vanilla reaction too
                     bhkForceController::TestForce(pspine, *(hkVector4*)&hkHitForce, pspot);
                 }
             }
@@ -14931,7 +14969,10 @@ void Actor::PickAnimations(float afMoveScale, float afTurnScale)
                     }
                     case 5:
                         if (IsPc() || IsInCombat(true))
-                            AttackHandling(true, 0, 0);
+                        {
+                            if (!WeaponSweep::TakeHitKey(this, true))   // game feel: the blade sweep decides the hit
+                                AttackHandling(true, 0, 0);
+                        }
                         else if (pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetPackType() == 8 && !pCurrentProcess->IsCurrentWeaponBow())
                             ObjectHit();
                         else
@@ -14948,7 +14989,10 @@ void Actor::PickAnimations(float afMoveScale, float afTurnScale)
                         else
                         {
                             if (IsPc() || IsInCombat(true))
-                                AttackHandling(false, 0, 0);
+                            {
+                                if (!WeaponSweep::TakeHitKey(this, false))   // game feel: the blade sweep decides the hit
+                                    AttackHandling(false, 0, 0);
+                            }
                             else if (pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetPackType() == 8 && !pCurrentProcess->IsCurrentWeaponBow())
                                 ObjectHit();
                             else
@@ -16524,16 +16568,27 @@ void GameFeelSpellReaction(Actor* apTarget, const NiPoint3& arContact, const NiP
     NiNode* root = (NiNode*)apTarget->Get3D();
     if (!root)
         return;
+    // Game feel: the body part the spell's flight line actually struck.
+    NiPoint3 kcontact = arContact;
+    const char* pbone = WeaponSweep::RefineContact(apTarget, kcontact, arDir);
     BaseProcess* pprocess = apTarget->GetCurrentAIProcess();
     if (afKnock > 0.0f && pprocess && apTarget->GetBaseActorValue(ActorValue::SPEED) > 0)
     {
-        pprocess->KnockExplosion(apTarget, arContact - arDir * 40.0f, afKnock);
+        pprocess->KnockExplosion(apTarget, kcontact - arDir * 40.0f, afKnock);
         devtools::Event(devtools::EV_COMBAT, "react knockdown ref=%08X force=%.0f ragdoll=%d knocked=%d", apTarget->GetFormID(), afKnock,
                         (int)apTarget->HasRagDoll(), (int)apTarget->IsKnockedOut());
         return;
     }
     if (afFlinch <= 0.0f || (apTarget == (Actor*)pPlayer && !pPlayer->Is3rdPerson()))
         return;
+    if (HitReaction::Enabled())
+    {
+        HitReaction::SetContact(apTarget, kcontact, arDir, pbone);
+        bool bapplied = HitReaction::Apply(apTarget, kcontact, arDir, afFlinch / 60.0f, afFlinch > 75.0f);
+        HitReaction::ClearContact();
+        if (bapplied)
+            return;
+    }
     NiAVObject* pspine = BSUtilities::GetObjectByName(root, BlendHit::sHitStart.uValue.str);
     if (!pspine)
         return;

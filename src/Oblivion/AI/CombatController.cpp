@@ -8564,6 +8564,11 @@ bool CombatController::IsTargetWithinStrikeAngle(Actor* apAttacker, TESObjectREF
     float fdelta = apAttacker->GetHeading() - ftargetAngle;
     fdelta = fabs(fdelta);
     fdelta = fdelta * 57.2957763671875f;
+#ifdef VIBLIVION
+    // A heading that was set without wrapping (PositionCell, then no mouse turn yet) can be many turns past 360;
+    // retail subtracted one turn only, so such a player could not hit anything until they turned.
+    fdelta = fmodf(fdelta, 360.0f);
+#endif
     if (fdelta > 180.0f)
     {
         fdelta = fdelta - 360.0f;

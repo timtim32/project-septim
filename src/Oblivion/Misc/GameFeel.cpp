@@ -1,5 +1,7 @@
 // Game feel: see GameFeel.h and docs/combat-feel-research.md.
 #include "Oblivion/Misc/GameFeel.h"
+#include "Oblivion/Misc/HitReaction.h"
+#include "Oblivion/Misc/WeaponSweep.h"
 #include "DevTools/DevTools.h"
 #include "RHI/DebugOverlay.h"
 #include "TESShared/Settings/XINISetting.h"
@@ -61,6 +63,7 @@ SettingT<INISettingCollection> iGFDecelMs("iGFDecelMs:GameFeel", 80);           
 
 namespace GameFeel
 {
+
 namespace
 {
 inline bool On() { return iGFEnabled.uValue.i != 0; }
@@ -133,6 +136,8 @@ const char* Status()
 }
 }  // namespace
 
+bool IsOn() { return On(); }
+
 void RegisterOverlay()
 {
     static const char kPack[] = "Feel/Pack";
@@ -167,6 +172,8 @@ void RegisterOverlay()
     overlay::AddInt(kMagic, "Spell flinch", &iGFSpellFlinch.uValue.i, 0, 300);
     overlay::AddInt(kMagic, "Knockdown from magnitude", &iGFSpellKnockMag.uValue.i, 1, 200);
     overlay::AddInt(kMagic, "Knockdown force (0 = off)", &iGFSpellKnockForce.uValue.i, 0, 200);
+    HitReaction::RegisterOverlay();
+    WeaponSweep::RegisterOverlay();
     static const char kMove[] = "Feel/Movement";
     overlay::AddInt(kMove, "Head bob", &iGFHeadBob.uValue.i, 0, 300, "%d%%");
     overlay::AddInt(kMove, "Step length", &iGFStepLength.uValue.i, 30, 200);
@@ -241,6 +248,18 @@ void OnMeleeHit(Actor* apAttacker, Actor* apTarget, bool abPower, bool abBlocked
     }
     devtools::Event(devtools::EV_COMBAT, "feel hitstop=%.0fms heavy=%d blocked=%d trauma=%.2f", fstop * 1000.0f, (int)bheavy,
                     (int)abBlocked, s_fTrauma);
+}
+
+void OnWeaponBounce(Actor* apAttacker)
+{
+    if (!On() || !apAttacker)
+        return;
+    float fstop = iGFHitStopMs.uValue.i / 1000.0f * 0.8f;
+    if (fstop > 0.0f)
+        StartStop(apAttacker, Seconds() + fstop);
+    if (apAttacker == (Actor*)pPlayer)
+        s_fTrauma = Clamp01(s_fTrauma + 0.3f);
+    devtools::Event(devtools::EV_COMBAT, "feel bounce hitstop=%.0fms trauma=%.2f", fstop * 1000.0f, s_fTrauma);
 }
 
 bool FlinchForce(float afDamage, float& arForce)

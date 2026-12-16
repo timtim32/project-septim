@@ -18,6 +18,8 @@ namespace GameFeel
 {
 // The overlay rows; once, from the overlay's registration.
 void RegisterOverlay();
+// True while the pack is on (the A/B switch).
+bool IsOn();
 
 // ---- combat ----
 // The swing is not frozen at its start while the attack button is held.
@@ -32,6 +34,8 @@ float AnimTimeScale(const TESObjectREFR* apRef);
 void OnMeleeHit(Actor* apAttacker, Actor* apTarget, bool abPower, bool abBlocked, bool abKilled, bool abTwoHanded);
 // The flinch force of a hit with afDamage (0-100) when the pack sets one; returns false to keep the game's value.
 bool FlinchForce(float afDamage, float& arForce);
+// The weapon bounced off a wall or a shield: a short stop on the attacker and a jolt for the player.
+void OnWeaponBounce(Actor* apAttacker);
 // The knockback time in seconds (the game's fKnockbackTime unless the pack shortens it).
 float KnockbackTime(float afGameTime);
 

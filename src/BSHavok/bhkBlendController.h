@@ -134,6 +134,9 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x008AB040 XB1.2.1 0x827B4DE0 PC1.2 0x00703400 PC1.1 0x00752AD0 PC1.0 0x00752A90 XB1.0 ?.
     static void DoHit(NiAVObject* apObject, float afTime, bool abQuad);
+    // Game feel (procedural hit reactions): one body, not its subtree. Its gains dip from where they are to afGain /
+    // afVelGain over afDip seconds, hold for afHold and return to 1 over afRecover. Never lowers a deeper dip.
+    static void DoLocalHit(NiAVObject* apObject, float afGain, float afVelGain, float afDip, float afHold, float afRecover);
     // Empties the keys and resets the cached blend state.
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x008AA7F0 XB1.2.1 0x827B41A0 PC1.2 0x00702BB0 PC1.1 0x007522F0 PC1.0 0x007522B0 XB1.0 ?.
