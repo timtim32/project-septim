@@ -43,6 +43,7 @@ class Main
 {
 #ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
+    friend struct GameFeelAccess;   // Oblivion/Misc/GameFeel.cpp: the frame counter and the world camera
 #endif
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend LRESULT CALLBACK WinProc(HWND ahWnd, UINT auiMsg, WPARAM awParam, LPARAM alParam);

@@ -98,7 +98,7 @@ Revert puts back every value from when the menu opened, and Defaults resets the 
 and the MSAA levels of Anti-Aliasing wait for Apply (marked `*`), then ask "Keep these settings?" and go back on their
 own after 15 seconds without an answer. A mod's own video_menu.xml replaces this menu as before. F10 (or Cmd/Ctrl+D) opens a debug overlay with live
 sliders for the render effects; Esc or F10 closes it, and changes are kept like menu changes. The panel stays inside the
-window and groups its sections in tabs (Image, Lighting, Water & sky, Debug, Cheats); a section's name picks its tab
+window and groups its sections in tabs (Image, Lighting, Water & sky, Feel, Debug, Cheats); a section's name picks its tab
 with a `Tab/` prefix (`"Lighting/Sun shadows"`), and sections without one show under Other. The Cheats tab has buttons
 that teleport to test viewpoints (Lake Rumare from City Isle and the benchmark scenes), set the hour or the time scale,
 force a weather, and checkboxes for the console's player, camera and render toggles that show whether each is on (god mode,
@@ -364,7 +364,7 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl freeze world                 # the whole world held while it keeps drawing; unfreeze world (see "Frozen frames and A/B")
     vibctl ab Display:iContactShadowStrength 0 100 [--region R] [--buffers world,final,depth] [--eps E]   # setting A against B
     vibctl wait in-world | frames 30 | seconds 2 | shaders-idle | fade [--timeout 60]   # fade: see "Loads and fades"
-    vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
+    vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command combat
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
     vibctl key Escape [--mod shift] [--hold 60]   # a key press as real input (the F10 panel sees it too); see "Input"

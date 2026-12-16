@@ -1,4 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicBallProjectile.cpp).
+#include "Oblivion/Misc/GameFeel.h"
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkBlendCollisionObject.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -449,7 +451,9 @@ void MagicBallProjectile::Update(float afDelta)
             {
                 Collide(GetLocationOnReference(), 0, 0, 1);
             }
-            NiPoint3 move( 0.0f, fSpeed * afDelta, 0.0f );
+            // Game feel: a hard launch easing to a cruise speed (1 with the pack off), in a straight line.
+            GameFeelKeepProjectileLine(GetCharController(), this, GetAge());
+            NiPoint3 move( 0.0f, fSpeed * GameFeel::ProjectileSpeedMult(GetAge()) * afDelta, 0.0f );
             NiPoint3 old = GetLocationOnReference();
             Move(afDelta, move, 0xF);
             if (IsActive())
@@ -521,6 +525,8 @@ extern SettingT<GameSettingCollection> fMagicAreaScaleMin;
 // FUNCTION PC1.2.1 0x00695400 XB1.2.1 0x8244F7D8 PC1.2 0x00694FF0 PC1.1 0x0067E370 PC1.0 0x0067E690 XB1.0 ?.
 void MagicBallProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTargetBody, TESObjectREFR* apCollidee, bool abFizzle)
 {
+    devtools::Event(devtools::EV_COMBAT, "proj-hit kind=ball target=%08X at=%.0f,%.0f,%.0f fizzle=%d", apCollidee ? apCollidee->GetFormID() : 0,
+                    aContactPoint.x, aContactPoint.y, aContactPoint.z, (int)abFizzle);
     TESObjectREFR* target = (TESObjectREFR*)apCollidee;
     if (target && target->IsActor())
     {
@@ -569,6 +575,10 @@ void MagicBallProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTarget
         MagicItem* item = GetSpell();
         MagicCaster* caster = GetCaster();
         caster->FindTargets(item, GetParentCell(), GetLocationOnReference(), this, apCollidee, 0, 1.0f, 1.0f);
+        // Game feel: a hostile ball hitting an actor reacts at the contact point, along the flight direction.
+        if (apCollidee && apCollidee->IsActor() && GetDominantEffect() && GetDominantEffect()->IsHostile() && root)
+            GameFeel::OnSpellHit(caster ? caster->GetCasterStatsObject() : 0, (Actor*)apCollidee, aContactPoint,
+                                 root->GetWorldTransform().m_Rotate * NiPoint3::UNIT_Y, (float)GetDominantEffect()->GetMagnitude());
     }
     NiNode* node = (NiNode*)Get3D();
     if (GetAVEffect() && GetAVEffect()->GetEffectID() == 'GDIF')
@@ -818,3 +828,19 @@ MagicBallProjectile::MagicBallProjectile(MagicCaster* apCaster, MagicItem* apSpe
     AddChange(CHANGE_REFR_ANIMATION);
 }
 
+
+// Game feel (GameFeel.h): the controller's projectile state keeps the velocity of the previous frame: the vertical
+// part always, and for fog projectiles (no gain) the horizontal part too. With a changing speed the kept velocity is
+// scaled along here, so the flight stays on its aim line and follows the curve.
+void GameFeelKeepProjectileLine(bhkCharacterController* apController, const void* apProjectile, float afAge)
+{
+    float fratio = GameFeel::ProjectileSpeedRatio(apProjectile, afAge);
+    hkCharacterProxy* pproxy;
+    if (fratio == 1.0f || !apController || (pproxy = static_cast<hkCharacterProxy*>(apController->GethkObject())) == 0)
+        return;
+    hkVector4 kvelocity = pproxy->getLinearVelocity();
+    if (kvelocity(0) < -100000000.0f)   // the first frame's marker: no velocity yet
+        return;
+    kvelocity.mul4(fratio);
+    pproxy->setLinearVelocity(kvelocity);
+}

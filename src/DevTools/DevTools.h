@@ -22,6 +22,7 @@ enum EventType
     EV_VALIDATION,   // a Vulkan validation message (VIBLIVION_VALIDATION=1)
     EV_WARNING,      // anything the renderer or game logs as a problem
     EV_COMMAND,      // a vibctl command and its result
+    EV_COMBAT,       // melee timing: attack button, attack start with key times, phase changes, hit resolution
     EV_COUNT
 };
 

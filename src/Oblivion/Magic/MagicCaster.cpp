@@ -1,4 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicCaster.cpp).
+#include "Oblivion/Misc/GameFeel.h"
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkAabbPhantom.h"
 #ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
@@ -848,8 +850,10 @@ void MagicCaster::ReleaseCast(TESBoundObject* apSource)
     }
     this->eState = MagicCaster::RELEASE;
     MagicItem* puseSpell = GetCurrentSpell();
+    devtools::Event(devtools::EV_COMBAT, "cast-release ref=%08X", GetCasterStatsObject() ? GetCasterStatsObject()->GetFormID() : 0);
     FindTargets(feffectStrength, apSource, 0);
     SpellCast(puseSpell, true);
+    GameFeel::OnCastRelease(GetCasterStatsObject());   // game feel: camera kick and FOV pulse for the player
     if (pLight)
         pLight->Fade(0, 0.75f);
 }
@@ -925,6 +929,9 @@ void MagicCaster::FireProjectile()
     }
     if (blaunch)
     {
+        devtools::Event(devtools::EV_COMBAT, "proj-launch speed=%.0f origin=%.0f,%.0f,%.0f pitch=%.1f heading=%.1f",
+                        (pavEffect ? pavEffect->data.fSpeed : 1.0f) * *fMagicProjectileBaseSpeed.GetFloatPtr(), origin.x, origin.y, origin.z,
+                        kRot.x * 57.29578f, kRot.z * 57.29578f);
         MagicProjectile::Launch(this, 0, pLight, GetCurrentSpell(), pcostliestTargetEffect, pavEffect, origin, kRot);
         pLight = 0;
     }
@@ -1202,7 +1209,20 @@ void MagicCaster::FindTargets(float afEffectStrength, TESBoundObject* apSource, 
                     if (ptarget)
                     {
                         if (AddTarget(ptarget, NiPoint3::ZERO, GetCurrentSpell(), pactiveEffect, false))
+                        {
                             bHit = true;
+                            // Game feel: a hostile touch spell hits the target's chest along caster -> target.
+                            TESObjectREFR* ptouchRef = ptarget->GetTargetStatsObject();
+                            TESObjectREFR* pcasterRef = GetCasterStatsObject();
+                            if (pitem == pDominantTouchEffect && pitem->IsHostile() && ptouchRef && ptouchRef->IsActor() && pcasterRef)
+                            {
+                                NiPoint3 kdir = ptouchRef->GetLocationOnReference() - pcasterRef->GetLocationOnReference();
+                                kdir.z = 0.0f;
+                                kdir.Unitize();
+                                NiPoint3 kcontact = ptouchRef->GetLocationOnReference() + NiPoint3(0.0f, 0.0f, 90.0f) - kdir * 15.0f;
+                                GameFeel::OnSpellHit(pcasterRef, (Actor*)ptouchRef, kcontact, kdir, (float)pitem->GetMagnitude());
+                            }
+                        }
                         if (pitem->GetArea() > 0 && pobject)
                         {
                             bool bResisted = false;

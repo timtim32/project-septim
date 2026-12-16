@@ -1,5 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
+#include "Oblivion/Misc/GameFeel.h"
 #include "BSShader/GethitShader.h"
+#include "DevTools/DevTools.h"
 #ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
@@ -4416,6 +4418,14 @@ void Actor::StartCast()
     BSAnimGroupSequence* pseq = panim->GetSequence(animGroupInfo[ecastType]);
     if (!pseq)
         return;
+#ifdef VIBLIVION_DEV_TOOLS
+    if (TESAnimGroup* ptraceGroup = pseq->GetAnimGroup())
+    {
+        float* pt = ptraceGroup->GetTimeData();
+        devtools::Event(devtools::EV_COMBAT, "cast-start ref=%08X group=%s keys=%.3f,%.3f,%.3f seqend=%.3f", pThis->GetFormID(),
+                        animGroupInfo[ecastType].pName, pt[0], pt[1], pt[2], pseq->GetEndKeyTime());
+    }
+#endif
     pThis->SetAnimAction(ANIM_ACTION_ATTACK, pseq);
     EffectSetting* pavEffect = GetCurrentSpell()->GetAVEffect((MagicSystem::Range)0);
     if (!pavEffect || !pavEffect->data.pCastSound)
@@ -6861,6 +6871,8 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
     if (arrow)
         weaponEntry = 0;
     target = target ? target : (Actor*)CombatController::GetFacingTarget(this, reach);
+    devtools::Event(devtools::EV_COMBAT, "resolve ref=%08X target=%08X reach=%.1f power=%d", GetFormID(),
+                    target ? target->GetFormID() : 0, reach, (int)useAnimMult);
     if (!target)
     {
         if (IsPc() && ObjectHit())
@@ -7167,6 +7179,14 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
             HUDReticle::SetEnemyActor(target);
         bool wasAlive = !target->IsDead(false);
         bool killed = target->DoDamage(damage, fatigue, this);
+        devtools::Event(devtools::EV_COMBAT, "damage ref=%08X target=%08X damage=%.1f base=%.1f health=%.1f killed=%d",
+                        GetFormID(), target->GetFormID(), damage, baseDamage, target->GetActorValue(ActorValue::HEALTH), (int)killed);
+        // Game feel: hit-stop for both, camera shake and FOV punch when the player is involved (melee only).
+        if (!arrow)
+        {
+            int iweaponType = weapon ? (int)weapon->GetWeaponType() : -1;
+            GameFeel::OnMeleeHit(this, target, useAnimMult, blockMult > 0.0f, killed, iweaponType == 1 || iweaponType == 3);
+        }
         if (wasAlive && killed && !arrow && target->GetBaseActorValue(ActorValue::SPEED) > 0)
             DoWeaponKillForce(target, damage);
         if (!killed)
@@ -7233,12 +7253,14 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
             }
             if (recoil)
                 target->Stagger();
+            devtools::Event(devtools::EV_COMBAT, "react target=%08X stagger=%d", target->GetFormID(), (int)recoil);
         }
     }
     if (blockMult > 0.0f || (handToHand && target->GetSkillLevel(ActorValue::HANDTOHAND) >= 2))
     {
         bool held = arrow ? false : target->CheckBlockStagger();
         target->BlockHit(held);
+        devtools::Event(devtools::EV_COMBAT, "react target=%08X blocked=%.2f held=%d", target->GetFormID(), blockMult, (int)held);
         if (!held)
         {
             bool bResult = target->CheckBlockDisarm(this);
@@ -7268,7 +7290,9 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
                 NiPoint3 push = dir * force;
                 bhkCharacterController* controller = target->GetCharController();
                 if (controller)
-                    controller->SetVelocityModifier(push, *fKnockbackTime.GetFloatPtr());
+                    controller->SetVelocityModifier(push, GameFeel::KnockbackTime(*fKnockbackTime.GetFloatPtr()));
+                devtools::Event(devtools::EV_COMBAT, "react target=%08X knockback=%.1f time=%.2f", target->GetFormID(), force,
+                                GameFeel::KnockbackTime(*fKnockbackTime.GetFloatPtr()));
             }
         }
         if (target == pPlayer)
@@ -7452,8 +7476,10 @@ void Actor::HitMe(Actor* apAttacker, float afDamage, float afBlocked, const NiPo
         float frange = BlendHit::fHitForceMax.uValue.f - BlendHit::fHitForceMin.uValue.f;
         float fhitForce = BlendHit::fHitForceMin.uValue.f + frange * afDamage * 0.01f;
         float fblockForce = BlendHit::fBlockForceMin.uValue.f + (BlendHit::fBlockForceMax.uValue.f - BlendHit::fBlockForceMin.uValue.f) * afBlocked;
+        GameFeel::FlinchForce(afDamage, fhitForce);   // game feel: a flinch on every hit (vanilla defaults are 0)
         if (afBlocked > 75.0f)
             fhitForce = 0.0f;
+        devtools::Event(devtools::EV_COMBAT, "react target=%08X flinch=%.1f blockflinch=%.1f", GetFormID(), fhitForce, fblockForce);
         if (fhitForce != 0.0f || fblockForce != 0.0f)
         {
             bool b3rd = true;
@@ -12509,6 +12535,26 @@ void Actor::AttachCastingArt(MagicItem* apSpell)
     }
 }
 
+// Dev tools (combat-feel baseline): an attack's group, the weapon's type, speed and reach, and the group's authored key
+// times (sequence seconds: Start, Hit, a:, End; power attacks: Start, Hit, End), so wind-up and recovery per weapon
+// come from the data rather than from counting frames.
+static void TraceAttackStart(Actor* apActor, Animation* apAnim, UInt16 ausGroup, TESObjectWEAP* pweap)
+{
+#ifdef VIBLIVION_DEV_TOOLS
+    BSAnimGroupSequence* pseq = apAnim->GetCurrentSequence(AGS_RIGHT_ARM);
+    TESAnimGroup* pgroup = pseq ? pseq->GetAnimGroup() : nullptr;
+    if (!pgroup)
+        return;
+    float* pt = pgroup->GetTimeData();
+    devtools::Event(devtools::EV_COMBAT,
+                    "start ref=%08X group=%s%s weapon=%08X wtype=%d speed=%.2f reach=%.2f keys=%.3f,%.3f,%.3f,%.3f seqbegin=%.3f seqend=%.3f",
+                    apActor->GetFormID(), animWeaponInfo[TESAnimGroup::GetWeapon(ausGroup)],
+                    animGroupInfo[TESAnimGroup::GetType(ausGroup)].pName, pweap ? pweap->GetFormID() : 0,
+                    pweap ? (int)pweap->GetWeaponType() : -1, pweap ? pweap->GetData()->fSpeed : 1.0f,
+                    pweap ? pweap->GetData()->fReach : 0.0f, pt[0], pt[1], pt[2], pt[3], pseq->GetBeginKeyTime(), pseq->GetEndKeyTime());
+#endif
+}
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005F48D0 XB1.2.1 0x8237A318 PC1.2 0x005F4710 PC1.1 0x005E8B80 PC1.0 0x005E8C70 XB1.0 ?.
 bool Actor::StartAttack(ANIM_GROUP_ENUM aeAttack)
@@ -12553,6 +12599,10 @@ bool Actor::StartAttack(ANIM_GROUP_ENUM aeAttack)
             panim->PlayGroup(sanimGroup, ACTION_START, -1);
             SetAnimAction((ANIMATION_ACTION)(pCurrentProcess->IsCurrentWeaponBow() ? 4 : 2), panim->GetCurrentSequence(AGS_RIGHT_ARM));
             StartAnimOn1stPerson(sanimGroup, ACTION_START);
+#ifdef VIBLIVION_DEV_TOOLS
+            ItemChange* ptraceWeapon = pCurrentProcess->GetCurrentWeapon(true);
+            TraceAttackStart(this, panim, sanimGroup, ptraceWeapon ? (TESObjectWEAP*)ptraceWeapon->pContainerObj : nullptr);
+#endif
             return true;
         }
     }
@@ -16462,4 +16512,44 @@ float TESCreature::GetFootWeight()
 bool bhkCharacterController::QHitDamage()
 {
     return GetFlag(HITDAMAGE);
+}
+
+// Game feel (GameFeel.h): the body reaction to a hostile spell hit. A knockdown makes the ragdoll explode away from
+// a point just before the contact, so the push acts where the spell struck and along its flight; otherwise the
+// vanilla hit blend (DoHit) plus a short force on the body nearest the contact point, as Actor::HitMe does for melee.
+void GameFeelSpellReaction(Actor* apTarget, const NiPoint3& arContact, const NiPoint3& arDir, float afFlinch, float afKnock)
+{
+    if (!apTarget || apTarget->IsDead(false) || apTarget->IsKnockedOut() || apTarget->GetGhost())
+        return;
+    NiNode* root = (NiNode*)apTarget->Get3D();
+    if (!root)
+        return;
+    BaseProcess* pprocess = apTarget->GetCurrentAIProcess();
+    if (afKnock > 0.0f && pprocess && apTarget->GetBaseActorValue(ActorValue::SPEED) > 0)
+    {
+        pprocess->KnockExplosion(apTarget, arContact - arDir * 40.0f, afKnock);
+        devtools::Event(devtools::EV_COMBAT, "react knockdown ref=%08X force=%.0f ragdoll=%d knocked=%d", apTarget->GetFormID(), afKnock,
+                        (int)apTarget->HasRagDoll(), (int)apTarget->IsKnockedOut());
+        return;
+    }
+    if (afFlinch <= 0.0f || (apTarget == (Actor*)pPlayer && !pPlayer->Is3rdPerson()))
+        return;
+    NiAVObject* pspine = BSUtilities::GetObjectByName(root, BlendHit::sHitStart.uValue.str);
+    if (!pspine)
+        return;
+    bhkCharacterController* pcon = apTarget->GetCharController();
+    bhkBlendController::DoHit(pspine, 0.0f, pcon ? pcon->QQuadruped() : false);
+    NiPoint3 kforce = arDir * afFlinch;
+    NiPoint3 khavokSpot = arContact * 0.1428767293691635f;
+    hkSphere kspot;
+    kspot.getPositionAndRadius()(0) = khavokSpot.x;
+    kspot.getPositionAndRadius()(1) = khavokSpot.y;
+    kspot.getPositionAndRadius()(2) = khavokSpot.z;
+    kspot.getPositionAndRadius()(3) = 30.0f;
+    NiAVObject* pbodyNode = nullptr;
+    bhkRigidBody* pbody = bhkUtilFunctions::GetClosestBody((NiNode*)pspine, kspot, 0);
+    bhkCollisionObject* pcol;
+    if (pbody && (pcol = bhkCollisionObject::Getbhk((hkRigidBody*)**pbody)) != 0)
+        pbodyNode = pcol->GetSceneGraphObject();
+    bhkForceController::TestForce(pspine, *(hkVector4*)&kforce, pbodyNode);
 }

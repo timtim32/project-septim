@@ -1,4 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicFogProjectile.cpp).
+#include "Oblivion/Misc/GameFeel.h"
+#include "DevTools/DevTools.h"
 #include "TESShared/TES.h"
 #include "BSHavok/bhkBlendCollisionObject.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -76,6 +78,8 @@ UInt16 MagicFogProjectile::GetSaveSize(UInt32 aiFlags)
 // FUNCTION PC1.2.1 0x0069CC80 XB1.2.1 0x824582A8 PC1.2 0x0069C5E0 PC1.1 0x00685170 PC1.0 0x00685480 XB1.0 ?.
 void MagicFogProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTargetBody, TESObjectREFR* apCollidee, bool abFizzle)
 {
+    devtools::Event(devtools::EV_COMBAT, "proj-hit kind=fog target=%08X at=%.0f,%.0f,%.0f fizzle=%d", apCollidee ? apCollidee->GetFormID() : 0,
+                    aContactPoint.x, aContactPoint.y, aContactPoint.z, (int)abFizzle);
     {
         CFilter info = GetCharController()->GetCollisionFilter();
         CFilter filterInfo(info.iFilter | 0x4000);
@@ -94,6 +98,10 @@ void MagicFogProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTargetB
         MagicItem* item = GetSpell();
         MagicCaster* caster = GetCaster();
         caster->FindTargets(item, GetParentCell(), GetLocationOnReference(), this, apCollidee, 0, fpower, 1.0f);
+        // Game feel: a hostile fog projectile hitting an actor reacts at the contact point, along its flight.
+        if (apCollidee && apCollidee->IsActor() && GetDominantEffect() && GetDominantEffect()->IsHostile() && Get3D())
+            GameFeel::OnSpellHit(caster ? caster->GetCasterStatsObject() : 0, (Actor*)apCollidee, aContactPoint,
+                                 Get3D()->GetWorldRotate() * NiPoint3::UNIT_Y, (float)GetDominantEffect()->GetMagnitude());
     }
     AudioManager* paudioManager = appMain->GetAudioManager();
     if (paudioManager && GetAVEffect()->GetAreaSound() && !abFizzle)
@@ -340,7 +348,8 @@ void MagicFogProjectile::Update(float afDelta)
             float height = HK2NI(GetCharController()->QWaterHeight());
             if (height >= GetLocationOnReference().z)
                 Collide(GetLocationOnReference(), 0, 0, 1);
-            NiPoint3 move( 0.0f, fSpeed * afDelta, 0.0f );
+            GameFeelKeepProjectileLine(GetCharController(), this, GetAge());   // game feel: straight flight
+            NiPoint3 move( 0.0f, fSpeed * GameFeel::ProjectileSpeedMult(GetAge()) * afDelta, 0.0f );   // game feel
             float damping = 1.0f - afDelta * fMagicCloudSlowdownRate.uValue.f;
             GetCharController()->fFallTime = damping;
             NiPoint3 old = GetLocationOnReference();

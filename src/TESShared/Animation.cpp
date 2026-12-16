@@ -1,6 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Animation.cpp).
 #define ANIMATION_SMART_MANAGER
+#include "Oblivion/Misc/GameFeel.h"
 #include "BSShared/BSAssert.h"
+#include "DevTools/DevTools.h"
 #ifdef XENON
 #include "BSShared/NiObjectGarbage.h"
 #endif
@@ -2223,6 +2225,8 @@ BSAnimGroupSequence* Animation::StartGroup(BSAnimGroupSequence* apSeq, UInt16 as
         fduration = cblendFrames / 30.0f;
     if ((Interface::GetMenuMode() && pAnimRoot == pPlayer->spInventoryPC) || Interface::IsMenuIDVisible(Interface::eRaceSexMenu, 0))
         fduration = fMenuModeAnimBlend.uValue.f;
+    // Game feel: a short blend-in for melee attacks, so the swing moves almost at once.
+    fduration = GameFeel::AttackBlend(egroup, fduration);
     if (cSkipNextBlend)
         fduration = 0.0f;
     fduration = fduration / fAnimationMult.uValue.f;
@@ -2972,8 +2976,25 @@ static inline void Animation_GetTranslate(NiAVObject* apObject, NiPoint3* apOut)
 // times passed. Ragdoll-only animations (state 5) just update the root.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00476D10 XB1.2.1 0x8219BDD0 PC1.2 0x00476C20 PC1.1 0x004700D0 PC1.0 0x00470190 XB1.0 ?.
+// Dev tools (combat-feel baseline): a right-arm attack, block or recoil group reaching a new phase or ending, so a
+// trace can time wind-up, impact and recovery per swing. "view=1st" marks the player's first-person animation.
+static void TraceCombatPhase(TESObjectREFR* apOwner, Animation* apAnim, ANIM_GROUP_SECTION aeSection, ANIM_GROUP_ENUM aeGroup,
+                             const char* apWhat, int aiAction, double adSeqTime)
+{
+#ifdef VIBLIVION_DEV_TOOLS
+    bool bmelee = aeSection == AGS_RIGHT_ARM && aeGroup >= 0x14 && aeGroup <= 0x1E;
+    bool bcast = aeSection == AGS_LEFT_ARM && aeGroup >= 0x22 && aeGroup <= 0x27;   // CastSelf .. CastTargetAlt
+    if (!(bmelee || bcast) || !apOwner)
+        return;
+    devtools::Event(devtools::EV_COMBAT, "%s ref=%08X view=%s group=%s action=%d seq=%.3f", apWhat, apOwner->GetFormID(),
+                    apOwner->GetAnimation() == apAnim ? "3rd" : "1st", animGroupInfo[aeGroup].pName, aiAction, adSeqTime);
+#endif
+}
+
 void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float forceTime)
 {
+    // Game feel: hit-stop slows this actor's animation for a moment (1 otherwise).
+    fSecondsPassed *= GameFeel::AnimTimeScale(ownerObject);
     if (GetAnimsLoading())
     {
         while (Animation::iAnimationsCloned < iAnimationClonePerLoop.UInt())
@@ -3088,8 +3109,21 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
         else if ((UInt32)(egroup - 0x11) <= 9)
         {
             float fnewPhase = pseq->GetOffset() - pseq->GetBeginKeyTime();
-            fnewPhase = (m_fAttackSpeed * fSecondsPassed - fSecondsPassed) + fnewPhase;
+            // Game feel: separate wind-up and recovery speed for melee attacks (1 for everything else).
+            float fattackSpeed = m_fAttackSpeed * GameFeel::AttackPhaseMult(egroup, action[esection]);
+            fnewPhase = (fattackSpeed * fSecondsPassed - fSecondsPassed) + fnewPhase;
             pseq->SetOffset(fnewPhase + pseq->GetBeginKeyTime());
+        }
+        else if (egroup >= 0x22 && egroup <= 0x27)
+        {
+            // Game feel: cast groups play faster before and after the release (1 with the pack off).
+            float fcastSpeed = GameFeel::CastPhaseMult(egroup, action[esection]);
+            if (fcastSpeed != 1.0f)
+            {
+                float fnewPhase = pseq->GetOffset() - pseq->GetBeginKeyTime();
+                fnewPhase = (fcastSpeed * fSecondsPassed - fSecondsPassed) + fnewPhase;
+                pseq->SetOffset(fnewPhase + pseq->GetBeginKeyTime());
+            }
         }
         if (pseq->GetState() != NiControllerSequence::ANIMATING)
             continue;
@@ -3103,10 +3137,15 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
                 pGroup = pseq->GetAnimGroup();
                 dTime = (float)(pseq->GetOffset() + time);
                 if (pGroup->GetTime((ANIM_GROUP_ACTION)(action[esection] + 1)) < dTime)
+                {
                     action[esection] = (ANIM_GROUP_ACTION)(action[esection] + 1);
+                    TraceCombatPhase(ownerObject, this, esection, egroup, "phase", action[esection], dTime);
+                }
             }
             pGroup = pseq->GetAnimGroup();
             dTime = (float)(pseq->GetOffset() + time);
+            if (pGroup->GetTime(AGA_ATTACK_STOP) <= dTime)
+                TraceCombatPhase(ownerObject, this, esection, egroup, enextGroup != 0xFF ? "chain" : "end", action[esection], dTime);
             if (!(enextGroup != 0xFF))
             {
                 if (pGroup->GetTime(AGA_ATTACK_STOP) <= dTime)
@@ -3168,10 +3207,15 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
                 pGroup = pseq->GetAnimGroup();
                 dTime = (float)(pseq->GetOffset() + time);
                 if (pGroup->GetTime((ANIM_GROUP_ACTION)(action[esection] + 1)) < dTime)
+                {
                     action[esection] = (ANIM_GROUP_ACTION)(action[esection] + 1);
+                    TraceCombatPhase(ownerObject, this, esection, egroup, "phase", action[esection], dTime);
+                }
             }
             pGroup = pseq->GetAnimGroup();
             dTime = (float)(pseq->GetOffset() + time);
+            if (pGroup->GetTime(AGA_ATTACK_SWITCH) <= dTime)
+                TraceCombatPhase(ownerObject, this, esection, egroup, enextGroup != 0xFF ? "chain" : "end", action[esection], dTime);
             if (enextGroup != 0xFF)
             {
                 if (pGroup->GetTime(AGA_ATTACK_SWITCH) <= dTime)

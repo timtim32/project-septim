@@ -2198,6 +2198,10 @@
 			>
 		</File>
 		<File
+			RelativePath="Oblivion\Misc\GameFeel.cpp"
+			>
+		</File>
+		<File
 			RelativePath="Repro.cpp"
 			>
 		</File>

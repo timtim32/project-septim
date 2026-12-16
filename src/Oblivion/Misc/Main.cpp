@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/Main.cpp).
+#include "Oblivion/Misc/GameFeel.h"
 #include <chrono>
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkAvoidBox.h"
@@ -2632,12 +2633,13 @@ static void DebugOverlayTick()
     if (!s_bRegistered)
     {
         s_bRegistered = true;
-        static const char* const kapTabs[] = {"Image", "Lighting", "Water & sky", "Debug", "Cheats"};
+        static const char* const kapTabs[] = {"Image", "Lighting", "Water & sky", "Feel", "Debug", "Cheats"};
         for (const char* pTab : kapTabs)
             overlay::AddTab(pTab);
         for (const TeleportPreset& p : kaTeleports)
             overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
         overlay::AddButton("Cheats/Teleport", "Mark spot", CheatMarkSpot, nullptr, false);
+        GameFeel::RegisterOverlay();
 #ifdef VIBLIVION_DEV_TOOLS
         overlay::AddButton("Debug/Issue report", "Report issue (Shift+F10)", [](void*) { devtools::RequestReport(); },
                            nullptr, false);

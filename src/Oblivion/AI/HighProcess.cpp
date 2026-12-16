@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/HighProcess.cpp).
+#include "Oblivion/Misc/GameFeel.h"
 #include "BSShader/WaterShaderProperty.h"
 #include "BSHavok/bhkBlendCollisionObject.h"
 #include "BSHavok/bhkBlendController.h"
@@ -4945,6 +4946,13 @@ void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
     if (apRef == pPlayer && !apRef->IsKnockedOut() && !apRef->IsDead(false) && !bCurrentlyReanimating)
         SteerPlayerByStick(anim, velocity);
 #endif
+    // Game feel: the player speeds up and slows down over a short time instead of at once; landings are noted.
+    if (apRef == pPlayer && !apRef->IsKnockedOut() && !apRef->IsDead(false) && !bCurrentlyReanimating)
+    {
+        bhkCharacterController* pfeelController = GetCharController();
+        GameFeel::SmoothPlayerVelocity(velocity, frameTime, pfeelController ? pfeelController->QFallTime() : 0.0f,
+                                       ((Actor*)apRef)->IsSwimming());
+    }
     apRef->Move(frameTime, velocity, GetMoveMode());
     TESObjectCELL* cell = apRef->GetParentCell();
     if (!cell)

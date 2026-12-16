@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/ActiveEffect.cpp).
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -905,6 +906,12 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
                 SetFlag(DEFERRED_SOUND);
             else
                 StartSound();
+            {
+                UInt32 uitraceId = (UInt32)pEffect->GetEffectSetting()->GetEffectID();
+                devtools::Event(devtools::EV_COMBAT, "effect-start target=%08X effect=%.4s magnitude=%.1f duration=%.1f",
+                                pTarget && pTarget->GetTargetStatsObject() ? pTarget->GetTargetStatsObject()->GetFormID() : 0,
+                                (const char*)&uitraceId, fMagnitude, fDuration);
+            }
             Start();
             if (!(this->bFinished || bDone))
             {

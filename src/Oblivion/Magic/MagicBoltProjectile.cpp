@@ -1,4 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicBoltProjectile.cpp).
+#include "Oblivion/Misc/GameFeel.h"
+#include "DevTools/DevTools.h"
 #include "BSShader/BSShaderManager.h"
 #include "BSHavok/bhkConvert.h"
 #include "BSHavok/bhkBlendCollisionObject.h"
@@ -376,7 +378,8 @@ void MagicBoltProjectile::Update(float afDelta)
             Collide(GetLocationOnReference(), 0, 0, 1);
         NiPoint3 move;
         move.x = 0.0f;
-        move.y = fSpeed * afDelta;
+        GameFeelKeepProjectileLine(GetCharController(), this, GetAge());   // game feel: straight flight
+        move.y = fSpeed * GameFeel::ProjectileSpeedMult(GetAge()) * afDelta;   // game feel: launch curve
         move.z = 0.0f;
         NiPoint3 old = NiPoint3::ZERO;
         if (GetCharController())
@@ -551,6 +554,8 @@ UInt32 GetNewCollisionSystemGroup();
 // FUNCTION PC1.2.1 0x006970A0 XB1.2.1 0x82451990 PC1.2 0x00696A00 PC1.1 0x0067FCB0 PC1.0 0x0067FFD0 XB1.0 ?.
 void MagicBoltProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTargetBody, TESObjectREFR* apCollidee, bool abFizzle)
 {
+    devtools::Event(devtools::EV_COMBAT, "proj-hit kind=bolt target=%08X at=%.0f,%.0f,%.0f fizzle=%d", apCollidee ? apCollidee->GetFormID() : 0,
+                    aContactPoint.x, aContactPoint.y, aContactPoint.z, (int)abFizzle);
     TESObjectREFR* target = (TESObjectREFR*)apCollidee;
     if (target && target->IsActor())
     {
@@ -584,6 +589,10 @@ void MagicBoltProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTarget
     if (!noEffect)
     {
         GetCaster()->FindTargets(GetSpell(), GetParentCell(), GetLocationOnReference(), this, apCollidee, 0, 1.0f, 1.0f);
+        // Game feel: a hostile bolt hitting an actor reacts at the contact point, along the bolt.
+        if (apCollidee && apCollidee->IsActor() && GetDominantEffect() && GetDominantEffect()->IsHostile() && Get3D())
+            GameFeel::OnSpellHit(GetCaster()->GetCasterStatsObject(), (Actor*)apCollidee, aContactPoint,
+                                 Get3D()->GetWorldRotate() * NiPoint3::UNIT_Y, (float)GetDominantEffect()->GetMagnitude());
     }
     pTarget = 0;
     if (GetAVEffect()->GetModel())

@@ -1,4 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
+#include "Oblivion/Misc/GameFeel.h"
+#include "DevTools/DevTools.h"
 #include "BSHavok/bhkBlendController.h"
 #ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
@@ -5458,11 +5460,25 @@ void PlayerCharacter::Update(float afDelta)
                             handled = true;
                         }
                     }
+                    // Dev tools (magic-feel baseline): the cast key going down and up.
+                    {
+                        static bool s_bCastHeld = false;
+                        bool bheld = pControls->GetUserAction(UACTN_CAST, TF_PRESSED) || pControls->GetUserAction(UACTN_CAST, TF_NORMAL);
+                        if (bheld != s_bCastHeld)
+                            devtools::Event(devtools::EV_COMBAT, bheld ? "cast-press" : "cast-release-key");
+                        if (bheld && !s_bCastHeld)
+                            GameFeel::NoteCastPress();   // game feel: kept for the cast buffer
+                        s_bCastHeld = bheld;
+                    }
                     if (GetSelectedSpell() && pCurrentProcess->CanAttack())
                     {
-                        if ((pControls->GetUserAction((USERACTIONS)UACTN_CAST, (TOGGLE_FLAGS)TF_PRESSED) || pControls->GetUserAction(UACTN_CAST, TF_NORMAL)) && GetAnimAction() != ANIM_ACTION_ATTACK
-                            && GetAnimAction() != ANIM_ACTION_ATTACK_BOW && GetAnimAction() != ANIM_ACTION_ATTACK_BOW_ARROW_ATTACHED && GetAnimAction() != ANIM_ACTION_ATTACK_FOLLOW_THROUGH)
+                        bool bcastFree = GetAnimAction() != ANIM_ACTION_ATTACK && GetAnimAction() != ANIM_ACTION_ATTACK_BOW
+                                         && GetAnimAction() != ANIM_ACTION_ATTACK_BOW_ARROW_ATTACHED && GetAnimAction() != ANIM_ACTION_ATTACK_FOLLOW_THROUGH;
+                        // Game feel: a press made while casting was blocked fires here once it is free (cast buffer).
+                        if (bcastFree && (pControls->GetUserAction((USERACTIONS)UACTN_CAST, (TOGGLE_FLAGS)TF_PRESSED) || pControls->GetUserAction(UACTN_CAST, TF_NORMAL)
+                                          || GameFeel::TakeCastBuffer()))
                         {
+                            GameFeel::ClearCastBuffer();
                             if (pSelectedScroll)
                                 CastScroll((TESObjectBOOK*)pSelectedScroll, 0);
                             else if (!g_bCastFailed)
@@ -8458,6 +8474,14 @@ bool PlayerCharacter::CheckUserInputAttacks()
     Animation* panim1stPerson = p1stPersonAnimation;
     Controls* pcontrols = appMain->GetControls();
     bool buserDebounceBow = false;
+    // Dev tools (combat-feel baseline): the attack button going down and up, to time press to impact.
+    {
+        static bool s_bUseHeld = false;
+        bool bheld = pcontrols->GetUserAction(UACTN_USE, TF_NORMAL) || pcontrols->GetUserAction(UACTN_USE, TF_PRESSED);
+        if (bheld != s_bUseHeld)
+            devtools::Event(devtools::EV_COMBAT, bheld ? "press" : "release");
+        s_bUseHeld = bheld;
+    }
     if (pCurrentProcess->IsCurrentWeaponBow() && bVanityMode && GetAnimAction() != ANIM_ACTION_ATTACK_BOW_ARROW_ATTACHED)
     {
         if (!pcontrols->GetUserAction((USERACTIONS)UACTN_USE, (TOGGLE_FLAGS)TF_NORMAL) && !pcontrols->GetUserAction(UACTN_USE, TF_PRESSED))
@@ -8577,7 +8601,12 @@ bool PlayerCharacter::CheckUserInputAttacks()
             else
             {
                 bool bChained = false;
-                if (TESAnimGroup::IsAttackAction(panim->GetGroup(AGS_RIGHT_ARM)))
+                // Game feel: with the swing running from the press, a hold decided before its Hit key turns the
+                // swing into the power attack at once instead of queueing the power attack after it.
+                bool bReplace = GameFeel::AttackOnPress() && TESAnimGroup::IsAttackAction(panim->GetGroup(AGS_RIGHT_ARM))
+                                && !TESAnimGroup::IsPowerAttackAction(panim->GetGroup(AGS_RIGHT_ARM))
+                                && panim->GetGroupAction(AGS_RIGHT_ARM) == AGA_ATTACK_START;
+                if (!bReplace && TESAnimGroup::IsAttackAction(panim->GetGroup(AGS_RIGHT_ARM)))
                 {
                     NiControllerSequence* pseq = (NiControllerSequence*)panim->GetCurrentSequence(AGS_RIGHT_ARM);
                     float ftime = pseq->GetOffset() + panim->GetTime();
@@ -8662,7 +8691,8 @@ bool PlayerCharacter::CheckUserInputAttacks()
                     panim1stPerson->SkipUpdate(AGS_RIGHT_ARM);
                 }
             }
-            else if ((ftime <= 0.0f || pseq->GetState() != 1) && !IsOverEncumbered())
+            // Game feel: the swing runs while the button is held (holding still turns it into a power attack).
+            else if ((ftime <= 0.0f || pseq->GetState() != 1) && !IsOverEncumbered() && !GameFeel::AttackOnPress())
             {
                 panim->SkipUpdate(AGS_RIGHT_ARM);
                 panim1stPerson->SkipUpdate(AGS_RIGHT_ARM);
@@ -10994,6 +11024,8 @@ void PlayerCharacter::UpdateCamera(bool abForce)
         cameraRot.SetEntry(2, 1, rotMod.GetEntry(2, 0));
         cameraRot.SetEntry(2, 2, rotMod.GetEntry(2, 1));
     }
+    // Game feel: camera shake, FOV punch, head bob, strafe roll and landing dip.
+    GameFeel::ApplyCamera(b3rdPerson || bVanityMode, currentPos, cameraRot, fFOV);
     pWorldRoot->GetAt(0)->m_kLocal.m_Translate = currentPos;
     pWorldRoot->GetAt(0)->m_kLocal.m_Rotate = cameraRot;
     pWorldRoot->GetAt(0)->Update(0.0f, false);
