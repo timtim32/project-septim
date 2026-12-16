@@ -83,3 +83,7 @@ canopy shows a faint lighter band in the debug view, because the coarse pyramid 
 far samples then see the object outside the falloff instead of the leaves. Not visible in the final image there; a
 weighted mip filter as in XeGTAO would remove it. With MSAA the pass skips (log and overlay status name
 multisampling); the overlay itself was not opened in these automated runs, its status text is the same string.
+
+## Measured cost (measure-render-costs, 2026-12-16)
+
+Quality high, strength 111: 0.70 ms in B1 City Isle and 0.83 ms in B6 Vilverin (spread 0.00-0.01; depth pyramid 0.09-0.11 ms shared), against 1.5 ms: pass. Ultrawide window 0.47 / 0.55 ms. Native 3024x1834, mains power, representative runs, three off/on pairs; details in docs/rendering-research/appendix-c-effect-costs.md.

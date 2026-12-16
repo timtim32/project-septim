@@ -88,3 +88,7 @@ measure-render-costs does that.
 Sampling the term in the replacement shaders for the sun term only, combined with the cascades (former task 2.2), and
 its requirement "Sunlight only on replaced surfaces" moved to add-sun-shadows, which first samples the cascades in
 those shaders. This change covers the pass and the composite on original-shader pixels.
+
+## Measured cost (measure-render-costs, 2026-12-16)
+
+1.37 ms at strength 100 in B1 City Isle (pairs 1.37 1.37 1.37; GPU diff +1.40; depth pyramid 0.11 ms shared), against the 0.6 ms limit: **FAIL**, a follow-up. Ultrawide window 0.94 ms. The difference mask also shows rectangular blocks under distant tree billboards (follow-up). Native 3024x1834, mains power, representative runs, three off/on pairs; details in docs/rendering-research/appendix-c-effect-costs.md.

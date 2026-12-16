@@ -209,3 +209,7 @@ Basic cost (measured; Great Forest at 7:00, clear, facing the sun, camera frozen
 
 No point lights were near the camera here; with a held torch in Vilverin Ultra measured 0.618 ms (task 2.3). The
 1.5 ms Ultra limit and the other ms limits are verified in measure-render-costs.
+
+## Measured cost (measure-render-costs, 2026-12-16)
+
+Ultra over 0 in B3 Great Forest: 0.38 ms (pairs 0.37 0.35 0.41; GPU diff +0.56), against 1.5 ms: pass. Ultrawide window 0.25 ms. Native 3024x1834, mains power, representative runs, three off/on pairs; details in docs/rendering-research/appendix-c-effect-costs.md.

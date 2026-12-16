@@ -762,6 +762,30 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.
 
+Measurement conditions: before every run the runner reads the power source, low power mode and thermal warning
+(`pmset`), the CPU use of other processes (`ps`, in cores, the game left out) and the 1-minute load average
+(`sysctl vm.loadavg`), stores them in `results.json` and lists every run that is not representative in `summary.md`:
+on battery, in low power mode, with a thermal warning, or with other processes above 3 cores (the 18-core target Mac
+reads 1-2 with the user's apps open). The load average is recorded but not judged: it still holds the previous game
+run. Such runs still run and record; `--require-mains` stops the runner instead, after waiting up to `--idle-wait`
+seconds (default 600) for the other processes to settle. `VIB_BENCH_CONDITIONS=battery|lowpower|hot|busy` fakes a reading, to test the marks. Old results without
+conditions read as "conditions unknown".
+
+Cost mode: `bench.py cost` measures every effect in `toolchain/tools/bench/limits.ini` against its GPU cost limit.
+Per effect and scene it runs a warm-up run, then `--runs` (default 3) pairs of runs with the effect off and on,
+alternated, everything else as the ini has it. The cost is the mean over the pairs of the effect's own column on minus
+off (an effect drawn inside other passes, such as the sky ambient, uses `gpu_ms`: the total difference); the spread
+is the max - min of the pair differences, and the total GPU difference sits next to it as a check that the column
+holds the whole cost. The summary ends with a limits table: cost, spread, limit and pass or FAIL, no verdict for a run
+that is not representative or on `--ultrawide` (3440x1378; the limits are for native 3024x1834). The exit code is 1
+when an effect fails. Each limits.ini section names the column, shared columns, scenes, the On and Off settings,
+the limit in ms and its source; a later effect adds a section.
+
+```bash
+python3 -I toolchain/tools/bench/bench.py cost --game-dir ~/games/oblivion --effects "Contact shadows" --require-mains --set Audio:bSoundEnabled=0
+python3 -I toolchain/tools/bench/bench.py cost --game-dir ~/games/oblivion --ultrawide --set Audio:bSoundEnabled=0
+```
+
 To look at one spot: in game, F10 > Cheats > Teleport > Mark spot appends the spot to Viblivion-marks.txt in the game
 folder (the free camera's when tfc is on, else the player's; with the cell or worldspace and the game hour). Rename a
 mark in that file, list them with `bench.py marks`, and run one with `--mark NAME` instead of `--scenes`: the save

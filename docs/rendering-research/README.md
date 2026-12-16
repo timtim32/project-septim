@@ -38,6 +38,7 @@ Every number and capability claim in these documents carries one of these labels
 | 14 | [Cross-platform review](14-cross-platform-review.md) | Whether the fork's graphics work leans on Mac-only choices that would break or run badly on Windows and Linux drivers |
 | A | [Appendix A: device capabilities](appendix-a-device-capabilities.md) | Raw Vulkan feature dump of the target |
 | B | [Appendix B: baseline profile](appendix-b-baseline-profile.md) | The measured baseline used throughout |
+| C | [Appendix C: effect costs](appendix-c-effect-costs.md) | Every effect measured against its cost limit (measure-render-costs) |
 
 ## Where this came from
 

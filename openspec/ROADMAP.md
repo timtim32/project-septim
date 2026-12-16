@@ -49,7 +49,7 @@ its specs (`openspec archive`).
 | 8 | modernize-video-menu | 3.3 tab switching (checked with `vibctl ui`, by text and by mouse); agent check of the menu, also at UI Scale 150 % in 16:9 | needs the input commands of step 1 |
 | 9 | add-caster-inspector | done, archived 2026-12-16 (caster-inspector.chk) | uses `pick` and `refs`, which are in; issue reports use its answers |
 | 10 | add-issue-report-bundle | done, archived 2026-12-16 (issue-report.chk) | after the caster inspector, so the bundle holds its answers |
-| 11 | measure-render-costs | everything (0/9) | measures every effect above, so it comes after them |
+| 11 | measure-render-costs | done, archived 2026-12-16 (appendix C, cost-masks.chk) | measures every effect above, so it comes after them |
 | 12 | **review-with-user** | the user checks of all changes above, together | the only step that needs the user |
 
 Steps 2–7 touch different files, apart from the shared receiver code in steps 3–5. Run them in this order and do

@@ -204,3 +204,7 @@ Smoke runs at City Isle 13:00, `--configs user` (the user's ini now has sun shad
 - The comparison in that run was not 0 (max diff up to 1.21) because the sun shadows were on, which change the
   sun's light by design. Run `skyc0` with the sun shadows off, strength 0 and contrast 100: 81 lines, all max diff
   0.000000.
+
+## Measured cost (measure-render-costs, 2026-12-16)
+
+Strength 50 over 0 in B1 City Isle 13:00: 0.65 ms total GPU difference (pairs 0.54 0.77 0.63), against 0.5 ms: **FAIL**, a follow-up (the reduce-lighting-cost check found 0.62 ms). Ultrawide window 0.32 ms. Native 3024x1834, mains power, representative runs, three off/on pairs; details in docs/rendering-research/appendix-c-effect-costs.md.

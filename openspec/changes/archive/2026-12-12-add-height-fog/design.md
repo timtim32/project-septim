@@ -68,3 +68,7 @@ fog with light scattering (a later froxel change; sun shafts cover the cheap ver
 - Weye in rain: the lake and the far shore sit in thicker mist; the tower and the near ground are unchanged.
 - Oblivion plane (unclassified weather) and Vilverin (interior): no pass, `gpu_fx_fog` 0.000 [measured].
 - Not checked in game: the Video menu row (built and wired like the AO row; the harness cannot open menus).
+
+## Measured cost (measure-render-costs, 2026-12-16)
+
+Density 100 with volumetric lighting off (it replaces the height fog while on): 0.14 ms in B5 Lake Rumare in rain (pairs 0.14 0.14 0.14; the total GPU difference is within noise), against the 0.3 ms estimate: pass. Native 3024x1834, mains power, representative runs, three off/on pairs; details in docs/rendering-research/appendix-c-effect-costs.md.

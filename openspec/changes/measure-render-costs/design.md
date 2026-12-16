@@ -69,3 +69,33 @@ cost limits; measuring on the KosmicKrisp driver (the runner already supports it
 
 Additive: existing `run`, `summary` and `compare` keep working; old `results.json` files without conditions are read
 as "conditions unknown".
+
+## Agent check (2026-12-16)
+
+Results in docs/rendering-research/appendix-c-effect-costs.md; the limits table at native: ambient occlusion 0.70 /
+0.83 ms, height fog 0.14, sun shadows 1.27 and volumetric lighting 0.38 pass; contact shadows 1.37 ms (limit 0.6) and
+sky ambient 0.65 ms (limit 0.5) fail. Those two and the contact shadow blocks under distant trees (seen in the masks)
+are the follow-ups.
+
+Deviations from the design, found while measuring:
+- **Busy, not load average.** The 1-minute load average still holds the previous game run (5.2 right after one,
+  3.8-4.3 a minute later, 3.0-3.4 with no game at all on this 18-core Mac), so a threshold on it marked the runner's own
+  runs. The runner judges the CPU use of other processes instead (`ps`, the game left out, in cores): 0.9-1.8 with the
+  user's apps open (Slack, Mail, an Android emulator), limit 3. The load average is still recorded. The first full
+  measurement stopped after 600 s of waiting (other processes above 3 cores the whole time); the second used
+  `--idle-wait 3600` and finished with every run representative.
+- **Thermal reading**: `pmset -g therm` prints "No thermal warning level has been recorded" when cool; a warning level
+  or CPU speed limit above zero marks the run.
+- **Volumetric lighting interacts with two rows.** It replaces the height fog while on and draws the sun cascades for
+  itself, so with the user's Ultra setting the height fog measured 0.00 ms and the sun shadows 0.06 ms. Both rows now
+  turn it off on both sides.
+- **Masks from one held frame.** Bench shots of different runs differ (water, NPCs), so the 4.2 masks come from
+  `vibctl ab` on one held frame per effect (cost-masks.chk), not from the cost mode's run screenshots (those are kept
+  per run for checking that an effect was on).
+- **Ultrawide**: the 3024-wide display fits 3440x1378 as 3024x1210; one pair per effect, reported without a verdict.
+- **Background runs**: bench.py now starts the game like vibctl, behind the user's apps without focus or mouse
+  (`VIBLIVION_BACKGROUND=1`) and without the intro movies, after the user asked during the first measurement.
+- 2.3: the FAIL verdict showed with the real limits (contact shadows, sky ambient), so no lowered limit was needed;
+  `--limit-scale` remains for that test. 4.1: `summary` and `compare` read a results folder from 2026-12-13 (no
+  conditions: "conditions unknown"); no game code changed, so no rebuild was needed.
+- A real run on battery is for review-with-user (task 5.1 there).

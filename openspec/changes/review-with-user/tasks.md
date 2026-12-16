@@ -58,5 +58,7 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
   Vilverin were drawn with no casters collected and the player's torch had no slot (normal with the camera on the
   player). Is that the free camera's light set, or a bug?
 
+- [ ] 6.0a Cost follow-ups from measure-render-costs (appendix C), to plan with the user: contact shadows 1.37 ms
+  against 0.6 ms, sky ambient 0.65 ms against 0.5 ms, and the contact shadow blocks under distant tree billboards.
 - [ ] 6.1 List each rejected item with what the user saw, and propose a fix or a new change for each. Then archive
   this change.
