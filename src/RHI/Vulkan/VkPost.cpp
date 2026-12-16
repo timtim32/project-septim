@@ -47,6 +47,7 @@ enum PostShader : uint32_t
     POST_DOF_MASK,
     POST_DOF_FOCUS,
     POST_DOF_NEAR,
+    POST_DOF_MASK_PLAYER,
 };
 
 // Combined image samplers in the post passes' push descriptor set (depth of field's composite takes six).
@@ -127,6 +128,7 @@ static std::string PostShaderSource(uint32_t uiShader)
         case POST_DOF_MASK: return shaders::Source("post/dof_mask");
         case POST_DOF_FOCUS: return kDof("post/dof_focus");
         case POST_DOF_NEAR: return kDof("post/dof_near");
+        case POST_DOF_MASK_PLAYER: return shaders::Source("post/dof_mask_player");
         case POST_SMAA_EDGES: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaEdges();
         case POST_SMAA_WEIGHTS: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaWeights();
         case POST_SMAA_BLEND: return std::string(kSmaaPrefix()) + kSmaaLibrary + kSmaaBlend();
@@ -324,10 +326,11 @@ bool VulkanDevice::EnsurePostImage(GpuImage& r, uint32_t uiWidth, uint32_t uiHei
 }
 
 // One full-screen triangle into kTarget, sampling phInputs (in SHADER_READ_ONLY layout, or peLayouts' per input) at
-// bindings 0.. (at most kPostInputs), the fourth binding through the point sampler.
+// bindings 0.. (at most kPostInputs), those in uiPointInputs (a bit per binding; the fourth by default) through the
+// point sampler.
 void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
                             const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear,
-                            const VkImageLayout* peLayouts)
+                            const VkImageLayout* peLayouts, uint32_t uiPointInputs)
 {
     Transition(hCmd, kTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     kTarget.lastUse = kTarget.lastMainUse = m_uiSerial;
@@ -352,7 +355,7 @@ void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView
     VkWriteDescriptorSet akWrites[kPostInputs];
     for (uint32_t i = 0; i < uiInputs && i < kPostInputs; i++)
     {
-        akImg[i] = {i == 3 ? m_hPostPoint : m_hPostLinear, phInputs[i],
+        akImg[i] = {(uiPointInputs >> i) & 1u ? m_hPostPoint : m_hPostLinear, phInputs[i],
                     peLayouts ? peLayouts[i] : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         akWrites[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         akWrites[i].dstBinding = i;
@@ -369,7 +372,13 @@ void VulkanDevice::PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView
 
 // Depth of field's first person mask (RHI.h, CaptureFirstPersonMask): the bound depth buffer over the viewport into an
 // R8 image of the viewport's size, 1 where the depth is below 1. Valid for this frame's post stage.
-void VulkanDevice::W_CaptureFirstPersonMask()
+void VulkanDevice::W_CaptureFirstPersonMask() { CaptureDofMask(false); }
+
+// Depth of field's third person mask (RHI.h, CaptureThirdPersonMask): as the first person mask, 1 where the bound depth
+// buffer's stencil has bit 0x80 (the third person player's draws, SetPlayerMark).
+void VulkanDevice::W_CaptureThirdPersonMask() { CaptureDofMask(true); }
+
+void VulkanDevice::CaptureDofMask(bool abStencil)
 {
     ProfEffectScope kProf(this, "fx_dof");
     VkSurfaceObj* pDS = m_pDS;
@@ -378,6 +387,8 @@ void VulkanDevice::W_CaptureFirstPersonMask()
     GpuImage& kDepth = pDS->m_pStorage->img;
     if (kDepth.samples != 1 || !kDepth.sampledView)
         return;   // MSAA: no depth effects (the pyramid is skipped as well)
+    if (abStencil && !(kDepth.aspect & VK_IMAGE_ASPECT_STENCIL_BIT))
+        return;
     int32_t iVX = std::max<int32_t>(0, (int32_t)m_kViewport.X), iVY = std::max<int32_t>(0, (int32_t)m_kViewport.Y);
     int32_t iVW = std::min<int32_t>((int32_t)m_kViewport.Width, (int32_t)pDS->Width() - iVX);
     int32_t iVH = std::min<int32_t>((int32_t)m_kViewport.Height, (int32_t)pDS->Height() - iVY);
@@ -386,16 +397,27 @@ void VulkanDevice::W_CaptureFirstPersonMask()
     EndRendering();
     VkCommandBuffer hCmd = MainCmd();
     VkPipeline hMask = VK_NULL_HANDLE;
+    if (abStencil && !kDepth.stencilView)
+    {
+        VkImageViewCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        kInfo.image = kDepth.image;
+        kInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        kInfo.format = kDepth.format;
+        kInfo.subresourceRange = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1};
+        if (vkCreateImageView(m_hDevice, &kInfo, 0, &kDepth.stencilView) != VK_SUCCESS)
+            kDepth.stencilView = VK_NULL_HANDLE;
+    }
     if (!EnsurePostPass() ||
         !EnsurePostImage(m_kDofMask, (uint32_t)iVW, (uint32_t)iVH, VK_FORMAT_R8_UNORM, "DofMask") ||
-        !(hMask = PostPipeline(POST_DOF_MASK, VK_FORMAT_R8_UNORM)))
+        !(hMask = PostPipeline(abStencil ? POST_DOF_MASK_PLAYER : POST_DOF_MASK, VK_FORMAT_R8_UNORM)) ||
+        (abStencil && !kDepth.stencilView))
     {
         m_bPostFailed = true;
-        Log("Vulkan: depth of field mask unavailable (pipeline or image creation failed)");
+        Log("Vulkan: depth of field mask unavailable (pipeline, image or view creation failed)");
         g_pPostProcessStatus = "failed: pipeline or image creation (see log)";
         return;
     }
-    // The first person pass's depth writes readable by the fragment shader, in its sampled layout; the engine's next
+    // The pass's depth (and stencil) writes readable by the fragment shader, in its sampled layout; the engine's next
     // pass moves it back to an attachment.
     VkImageMemoryBarrier2 kBar = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     kBar.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
@@ -414,10 +436,13 @@ void VulkanDevice::W_CaptureFirstPersonMask()
     kDepth.layout = SampledLayout(kDepth);
     kDepth.lastUse = kDepth.lastMainUse = m_uiSerial;
     float afPush[16] = {1.0f / iVW, 1.0f / iVH, (float)iVW, (float)iVH, (float)iVX, (float)iVY};
-    VkImageView ahIn[4] = {kDepth.sampledView, kDepth.sampledView, kDepth.sampledView, kDepth.sampledView};
+    // The stencil (an integer image, read with texelFetch) at binding 4, through the point sampler as well.
+    VkImageView hFifth = abStencil ? kDepth.stencilView : kDepth.sampledView;
+    VkImageView ahIn[5] = {kDepth.sampledView, kDepth.sampledView, kDepth.sampledView, kDepth.sampledView, hFifth};
     VkImageLayout eLayout = SampledLayout(kDepth);
-    VkImageLayout aeLayouts[4] = {eLayout, eLayout, eLayout, eLayout};
-    PostDraw(hCmd, m_kDofMask, m_kDofMask.sampledView, hMask, ahIn, 4, afPush, false, aeLayouts);
+    VkImageLayout aeLayouts[5] = {eLayout, eLayout, eLayout, eLayout, eLayout};
+    PostDraw(hCmd, m_kDofMask, m_kDofMask.sampledView, hMask, ahIn, abStencil ? 5 : 4, afPush, false, aeLayouts,
+             (1u << 3) | (1u << 4));
     Transition(hCmd, m_kDofMask, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     m_uiDofMaskPresent = m_uiPresents;
     // The engine's next draw binds its own pipeline, descriptors, buffers and dynamic state again.

@@ -196,12 +196,14 @@ void VulkanDevice::DestroyImage(GpuImage& kImg)
         return;
     VkImage hImage = kImg.image;
     VmaAllocation hAlloc = kImg.alloc;
-    VkImageView hView = kImg.sampledView;
+    VkImageView hView = kImg.sampledView, hStencil = kImg.stencilView;
     VkDevice hDevice = m_hDevice;
     VmaAllocator hAllocator = m_hAllocator;
     auto fn = [=]() {
         if (hView)
             vkDestroyImageView(hDevice, hView, 0);
+        if (hStencil)
+            vkDestroyImageView(hDevice, hStencil, 0);
         vmaDestroyImage(hAllocator, hImage, hAlloc);
     };
     // No command can still be recorded against it (commands hold a reference to the owner): when the GPU has also

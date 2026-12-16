@@ -130,6 +130,33 @@ NiD3DShaderInterface* NiTPointerListBase<NiTPointerAllocator<UInt32>, NiD3DShade
     NiD3DShaderInterface* const& element);
 struct HWND__;
 
+namespace
+{
+// Depth of field's third person mask (RHI.h SetPlayerMark): while the world pass marks draws, a geometry under the
+// player's body root draws with mark 2 (sets the stencil bit), every other with 1 (clears it).
+struct PlayerMarkScope
+{
+    bool bOn = false;
+    explicit PlayerMarkScope(NiAVObject* pkObject)
+    {
+        if (!rhi::g_pPlayerMarkRoot || !rhi::g_pActiveDevice)
+            return;
+        for (; pkObject; pkObject = pkObject->GetParent())
+            if (pkObject == rhi::g_pPlayerMarkRoot)
+            {
+                bOn = true;
+                rhi::g_pActiveDevice->SetPlayerMark(2);
+                return;
+            }
+    }
+    ~PlayerMarkScope()
+    {
+        if (bOn && rhi::g_pActiveDevice)
+            rhi::g_pActiveDevice->SetPlayerMark(1);
+    }
+};
+}  // namespace
+
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: Gamebryo 2.3.0.1
 rhi::Instance* g_pkD3D9;
 // GLOBAL PC1.2.1 0x00B42070 XB1.2.1 ? PC1.2 0x00BA3470 PC1.1 0x00B006C0 PC1.0 0x00AE6A08 XB1.0 ?. Name src: Gamebryo 2.3.0.1
@@ -3218,6 +3245,7 @@ void NiDX9Renderer::Do_EndBatch()
     unsigned int uiRet;
 
     rhi::ProbeSourceScope kProbeSource(pkGeometry);  // render probes: this geometry's draws
+    PlayerMarkScope kPlayerMark(pkGeometry);         // depth of field: the third person player's draws
     // Preprocess the pipeline
     uiRet = m_spBatchedShader->PreProcessPipeline(pkGeometry, pkSkinInstance, 
         pkBuffData, m_pkBatchedPropertyState, m_pkBatchedEffectState, 
@@ -5547,6 +5575,7 @@ void NiDX9Renderer::DrawPrimitive(NiGeometry* pkGeometry, NiGeometryData* pkData
     unsigned int uiRet;
 
     rhi::ProbeSourceScope kProbeSource(pkGeometry);  // render probes: this geometry's draws
+    PlayerMarkScope kPlayerMark(pkGeometry);         // depth of field: the third person player's draws
     // Preprocess the pipeline
     uiRet = pkShader->PreProcessPipeline(pkGeometry, pkSkinInstance,
         pkBuffData, m_pkCurrProp, m_pkCurrEffects, kWorld, kWorldBound);
@@ -5682,6 +5711,7 @@ void NiDX9Renderer::DrawSkinnedPrimitive(NiGeometry* pkGeometry,
         (NiGeometryBufferData*)pkPartitionArray->m_pkBuffData;
 
     rhi::ProbeSourceScope kProbeSource(pkGeometry);  // render probes: this geometry's draws
+    PlayerMarkScope kPlayerMark(pkGeometry);         // depth of field: the third person player's draws
     // Preprocess the pipeline
     unsigned int uiRet = pkShader->PreProcessPipeline(pkGeometry,
         pkSkinInstance, pkBuffData, m_pkCurrProp, m_pkCurrEffects, kWorld,

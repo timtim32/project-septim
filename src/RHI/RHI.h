@@ -374,6 +374,13 @@ public:
     // viewport become the mask the post stage reads this frame. Called only while depth of field is on. A no-op on
     // backends without it.
     virtual void CaptureFirstPersonMask() {}
+    // Depth of field's third person mask: with SetPlayerMark(1) around the world pass every draw that passes the depth
+    // test clears stencil bit 0x80, and the third person player's own draws (2, PlayerMarkScope) set it; draws that use
+    // the stencil themselves keep their own state. CaptureThirdPersonMask, right after the world pass while its depth
+    // buffer is bound, turns the bit into the mask CaptureFirstPersonMask makes. Called only while depth of field is on
+    // in third person. No-ops on backends without them.
+    virtual void SetPlayerMark(int iMode) { (void)iMode; }
+    virtual void CaptureThirdPersonMask() {}
     // Debug views over the back buffer, after the post stage (see DebugViewParams). No-op elsewhere.
     virtual void DrawDebugView(const DebugViewParams& kParams) { (void)kParams; }
 
@@ -937,6 +944,10 @@ extern volatile bool g_bProbeMode;
 
 // The device the renderer created (for engine code that marks passes without access to the renderer).
 extern Device* g_pActiveDevice;
+
+// Depth of field's third person mask: the player's body root while the world pass marks its draws (SetPlayerMark),
+// else null. Game thread.
+extern const void* g_pPlayerMarkRoot;
 
 // Render probes: names the geometry the draws in this scope belong to (no-op outside probe mode).
 struct ProbeSourceScope

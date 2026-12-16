@@ -68,6 +68,7 @@ Instance* CreateInstance(Backend eBackend)
 }
 
 Device* g_pActiveDevice;
+const void* g_pPlayerMarkRoot;
 
 volatile bool g_bProbeMode;
 static ProbeDescribeFn s_pfnProbeDescribe;

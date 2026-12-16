@@ -75,6 +75,7 @@ struct GpuImage
     uint32_t width = 0, height = 0, depth = 1, levels = 1, layers = 1, samples = 1;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageView sampledView = VK_NULL_HANDLE;
+    VkImageView stencilView = VK_NULL_HANDLE;  // a depth-stencil image's stencil aspect, made when first sampled
     uint64_t lastUse = 0;  // serial of the last command buffer (main or upload) that used it
     uint64_t lastMainUse = 0;  // serial of the last main command buffer that used it
 };
@@ -687,6 +688,8 @@ public:
     // Depth of field (VkPost.cpp): the first person mask after the first person pass, and the passes inside the post
     // stage from kIn (full size, shader-read) into the target view.
     void W_CaptureFirstPersonMask();
+    void W_CaptureThirdPersonMask();
+    void CaptureDofMask(bool abStencil);
     void DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, GpuImage& kIn, GpuImage& kOut, VkImageView hOutView);
     void DofTrace(VkCommandBuffer hCmd, GpuImage& kFocus, float fFar);
 
@@ -1209,7 +1212,7 @@ public:
     bool EnsurePostImage(GpuImage& kImg, uint32_t uiWidth, uint32_t uiHeight, VkFormat eFormat, const char* pName);
     void PostDraw(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hTargetView, VkPipeline hPipe,
                   const VkImageView* phInputs, uint32_t uiInputs, const float* pfPush, bool bClear = false,
-                  const VkImageLayout* peLayouts = nullptr);
+                  const VkImageLayout* peLayouts = nullptr, uint32_t uiPointInputs = 1u << 3);
     GpuImage m_kDofHalfA, m_kDofHalfB;  // depth of field: half-size RGBA16F (colour, blur amount) ping-pong
     GpuImage m_kDofMask;  // R8 first person mask over the first person pass's viewport
     GpuImage m_kDofNear;  // auto focus: half-size near layer (colour, coverage)
@@ -1361,6 +1364,7 @@ public:
     // Worker-side dirty bits: render-state / target changes since the last draw.
     bool m_bKeyStateDirty = true, m_bDynDirty = true;
     bool m_bTwoSidedCasters = false;   // SetTwoSidedCasters, as the worker reaches it in the stream
+    int m_iPlayerMark = 0;  // SetPlayerMark, as the worker reaches it in the stream
     PipelineKey m_kKeyState;  // the state part of the pipeline key (targets, fill, blend, write masks)
     struct StageTex
     {
@@ -1554,6 +1558,8 @@ public:
     void SetFrameParams(const FrameParams& kParams) override;
     void BuildDepthPyramid() override;
     void CaptureFirstPersonMask() override;
+    void SetPlayerMark(int iMode) override;
+    void CaptureThirdPersonMask() override;
     void DrawDebugView(const DebugViewParams& kParams) override;
     void SetProbeMode(bool bOn) override;
     void SetWorldFrozen(bool bOn) override;

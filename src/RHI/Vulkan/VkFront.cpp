@@ -941,6 +941,22 @@ void VulkanDevice::CaptureFirstPersonMask()
     Emit([this]() { W_CaptureFirstPersonMask(); });
 }
 
+void VulkanDevice::SetPlayerMark(int iMode)
+{
+    Emit([this, iMode]() {
+        if (m_iPlayerMark != iMode)
+        {
+            m_iPlayerMark = iMode;
+            m_bDynDirty = true;   // the stencil state is dynamic state
+        }
+    });
+}
+
+void VulkanDevice::CaptureThirdPersonMask()
+{
+    Emit([this]() { W_CaptureThirdPersonMask(); });
+}
+
 void VulkanDevice::SetSkyAmbient(const SkyAmbientParams& kParams)
 {
     EmitData(&kParams, sizeof(kParams), [this](const void* d) {

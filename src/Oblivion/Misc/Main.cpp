@@ -6877,9 +6877,26 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     RequestReflections(pScene->GetCamera());
     if (!apDestination && rhi::g_pActiveDevice)   // render probes: the draws from here on are the probe frame's
         rhi::g_pActiveDevice->ProbeWorldBegin();
+    // Depth of field in third person (and the vanity view): the player's draws mark the stencil, which becomes the
+    // mask that keeps them sharp (the first person pass, which makes it otherwise, does not run).
+    NiAVObject* pMarkBody = 0;
+    if (!apDestination && DofOn() && rhi::g_pActiveDevice && pPlayer && (pPlayer->Is3rdPerson() || GetVanityMode()))
+        if ((pMarkBody = pPlayer->Get3D(false)) != 0 && pMarkBody->GetAppCulled())
+            pMarkBody = 0;
+    if (pMarkBody)
+    {
+        rhi::g_pPlayerMarkRoot = pMarkBody;
+        rhi::g_pActiveDevice->SetPlayerMark(1);
+    }
 #endif
     NiDrawScene(pScene->GetCamera(), (NiAVObject*)pScene, *pCuller, 0);
 #ifdef VIBLIVION
+    if (pMarkBody)
+    {
+        rhi::g_pActiveDevice->SetPlayerMark(0);
+        rhi::g_pPlayerMarkRoot = 0;
+        rhi::g_pActiveDevice->CaptureThirdPersonMask();
+    }
     FinishReflections();
     SetSunShadowReceivers(pRenderer, pScene->GetCamera(), false);
     SetPointShadowReceivers(pRenderer, pScene->GetCamera(), false);

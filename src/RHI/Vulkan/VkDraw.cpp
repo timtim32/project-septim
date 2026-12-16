@@ -1260,6 +1260,19 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     ds.stencilMasks[0] = m_adwRS[D3DRS_STENCILMASK] & 0xFF;
     ds.stencilMasks[1] = m_adwRS[D3DRS_STENCILWRITEMASK] & 0xFF;
     ds.stencilMasks[2] = m_adwRS[D3DRS_STENCILREF] & 0xFF;
+    // Depth of field's third person mask (SetPlayerMark): a draw that passes the depth test writes stencil bit 0x80,
+    // set by the player's draws and cleared by the others, unless the draw uses the stencil itself.
+    if (m_iPlayerMark != 0 && !ds.stencilTest && HasStencilFormat(k.dsFormat))
+    {
+        ds.stencilTest = true;
+        ds.front[0] = ds.back[0] = VK_STENCIL_OP_KEEP;
+        ds.front[1] = ds.back[1] = VK_STENCIL_OP_REPLACE;
+        ds.front[2] = ds.back[2] = VK_STENCIL_OP_KEEP;
+        ds.front[3] = ds.back[3] = VK_COMPARE_OP_ALWAYS;
+        ds.stencilMasks[0] = 0xFF;
+        ds.stencilMasks[1] = 0x80;
+        ds.stencilMasks[2] = m_iPlayerMark == 2 ? 0x80 : 0;
+    }
     float fBiasScale = DepthBiasScale(k.dsFormat);
     ds.bias[0] = AsFloat(m_adwRS[D3DRS_DEPTHBIAS]) * fBiasScale;
     ds.bias[1] = AsFloat(m_adwRS[D3DRS_SLOPESCALEDEPTHBIAS]);

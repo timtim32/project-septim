@@ -32,11 +32,15 @@ With depth of field on, the focus SHALL follow what the player looks at, at any 
 - **THEN** the centre area leaves the player's body out and the focus lies on what is behind or around it; with the whole area on the body the focus stays where it was
 
 ### Requirement: First person sharp
-Pixels of the first-person view (weapon, hands) SHALL never be blurred.
+Pixels of the first-person view (weapon, hands) SHALL never be blurred; in third person and the vanity view the same holds for the player's body and what it carries.
 
 #### Scenario: Weapon drawn
 - **WHEN** depth of field is on and a weapon is drawn
 - **THEN** the weapon is as sharp as with depth of field off
+
+#### Scenario: Third person player
+- **WHEN** depth of field is on in third person or the vanity view
+- **THEN** the player's body and what it carries are as sharp as with depth of field off, while the world at the same distance still blurs
 
 ### Requirement: Settings
 Depth of field on or off (iDOF; 0 off, any other value on, on by default), strength, eye aperture and dialogue blur range SHALL be live and persist; the Video menu SHALL offer Off, Subtle and Strong (on with an eye aperture of 300% or 600%); off SHALL cost no GPU work, including no depth pyramid request when no other effect needs it.
