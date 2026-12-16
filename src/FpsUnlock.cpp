@@ -864,6 +864,18 @@ static void PadSet(int aiButton, bool abTrigger, bool abDown)
         port::InputVirtualPadButton(aiButton, abDown);
 }
 
+bool FpsUnlock::PadButtonByName(const char* apName, bool abDown)
+{
+    bool bTrigger;
+    int iButton = PadButton(apName, bTrigger);
+    if (iButton < 0)
+        return false;
+    PadSet(iButton, bTrigger, abDown);
+    return true;
+}
+
+const char* FpsUnlock::PadNames() { return "A B X Y BACK START LS RS LB RB UP DOWN LEFT RIGHT LT RT"; }
+
 static void HarnessQuit();
 
 // Runs sHarnessPadScript, one step at a time; each press is held 0.1 s and given 0.4 s to settle before the focus

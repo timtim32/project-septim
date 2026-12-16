@@ -1,0 +1,62 @@
+# Issue report agent check (add-issue-report-bundle 1.1-1.3, 2.1, 3.1, 3.2, 4.2). From Save 9 at the mark
+# ICMarketDistrict-145432 (15:00, the free camera): Shift+F10 through vibctl key saves a bundle whose state and
+# crosshair pick equal ones taken by hand, with the save moved out of the Saves folder; a new run started from the
+# bundle comes up with the same place, camera and hour and the same draw at the crosshair; its repro.chk passes in a
+# run of its own. Shift+F10 in the main menu saves nothing and the game keeps running. Bundle copied to build/macos/review/add-issue-report-bundle.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/issue-report.chk
+start --save "Save 9" --label issue-report
+wait shaders-idle
+mark ICMarketDistrict-145432
+wait shaders-idle
+console "set gamehour to 15"
+wait frames 60
+state
+keep before
+pick
+keep picked
+key F10 --mod shift
+sh python3 toolchain/tools/checks/report_bundle.py build/macos --copy build/macos/review/add-issue-report-bundle/bundle
+keep bundle
+expect complete == true
+expect saves_clean == true
+expect files contains report.json
+expect files contains repro.chk
+expect files contains shot.png
+expect files contains events.txt
+expect files contains rhi-tail.log
+expect files contains Oblivion.ini
+expect state.camera.x == ${before.camera.x}
+expect state.camera.y == ${before.camera.y}
+expect state.camera.heading == ${before.camera.heading}
+expect state.hour ~= ${before.hour}+-0.05
+expect pick.draw.reference.ref == ${picked.draw.reference.ref}
+expect pick.draw.shader.name == ${picked.draw.shader.name}
+expect casters.ref == ${picked.draw.reference.ref}
+quit
+# ---- a run from the bundle: same place, camera, hour; the same draw at the crosshair
+start --report ${bundle.dir} --label issue-report-from
+wait shaders-idle
+state
+expect state.worldspace == ${bundle.state.worldspace}
+expect state.camera.free == true
+expect state.camera.x ~= ${bundle.state.camera.x}+-2
+expect state.camera.y ~= ${bundle.state.camera.y}+-2
+expect state.camera.z ~= ${bundle.state.camera.z}+-2
+expect state.camera.heading ~= ${bundle.state.camera.heading}+-0.5
+expect state.hour ~= ${bundle.state.hour}+-0.1
+pick
+expect pick.draw.reference.ref == ${bundle.pick.draw.reference.ref}
+expect pick.draw.shader.name == ${bundle.pick.draw.shader.name}
+quit
+# ---- the bundle's own repro.chk, in a run of its own
+sh toolchain/tools/vibctl/vibctl check ${bundle.dir}/repro.chk
+# ---- the main menu (no save loaded): nothing saved, the game keeps running
+start --menu --set General:sHarnessLoadSave= --label issue-report-menu
+wait seconds 8
+key F10 --mod shift
+wait seconds 3
+sh python3 -c "import json,os; r=json.load(open('build/macos/runs/current.json'))['run']; print(json.dumps({'bundles': len(os.listdir(os.path.join(r,'Viblivion-reports'))) if os.path.isdir(os.path.join(r,'Viblivion-reports')) else 0}))"
+expect bundles == 0
+state
+expect state.in_world == false
+quit

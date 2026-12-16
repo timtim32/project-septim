@@ -356,8 +356,9 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl cam 47448 82900 400 90 10    # free camera at x y z heading pitch (degrees, pitch positive looks down); cam off
     vibctl mark Hair-shadow             # a spot from Viblivion-marks.txt (F10 Cheats > Teleport > Mark spot), its hour too
     vibctl focus 14 --angle 45          # a reference fills the view: front, side, top or 45
-    vibctl refs [--radius 2000] [--all] # actors (--all: every reference) near the camera, nearest first, with form IDs
-    vibctl ref 0001C4BC                 # position, heading, place, processing/frozen, head bone (moves with animation)
+    vibctl refs [--radius 2000] [--all] [--model wall]   # actors (--all: every reference) near the camera, nearest first
+    vibctl ref 0001C4BC | crosshair | pick X Y   # position, place, frozen, head bone; model, bound, vwd, scene root
+    vibctl casters REF | crosshair | pick X Y | --root sky [--dump FILE]   # in each shadow map or why not; see below
     vibctl move 0001C4BC X Y Z [HEADING] | --to player | --to mark NAME | --to crosshair   # see "A still scene"
     vibctl freeze 0001C4BC              # one actor's AI, movement and animation stop in its pose; unfreeze REF|all
     vibctl freeze world                 # the whole world held while it keeps drawing; unfreeze world (see "Frozen frames and A/B")
@@ -366,10 +367,16 @@ run (below); `--attach user` talks to your own game, `--port N` to any. It print
     vibctl events --type setting --since 60    # load setting shader pipeline cell validation warning command
     vibctl shot [800 300 1100 500] [--scale 0.5] [--out FILE]   # the next frame, cropped and scaled, without overlay
     vibctl overlay on|off               # the F10 panel
+    vibctl key Escape [--mod shift] [--hold 60]   # a key press as real input (the F10 panel sees it too); see "Input"
+    vibctl pad B [--hold 100]           # a button of a virtual pad: A B X Y BACK START LS RS LB RB UP DOWN LEFT RIGHT LT RT
+    vibctl click 1516 1082 [--right]    # a click at a pixel of a full-size shot; menus put their cursor there first
+    vibctl ui open video | list | find TEXT | click TEXT|#ID [--mouse] | hover TEXT | close   # menus by tile; "Input"
     vibctl reload-shaders               # see "Shader reload" below
     vibctl probe | region | line | temporal | pick | draws | coverage | view   # see "Render probes" below
     vibctl quit                         # the current run: quits, waits for the game to end, frees the lock
     vibctl runs | ping
+    vibctl reports                      # issue report bundles (Shift+F10), the user's and every run's
+    vibctl start --report NAME          # a run from a bundle: its save, settings, free camera and hour
     vibctl check toolchain/tools/checks/smoke.chk
 
 `set` replies once the value has been drawn: the frame it ran in has been presented, and, for a value that builds a
@@ -406,6 +413,89 @@ One run at a time per game folder: the watchdog holds viblivion-run.lock there, 
 second start or benchmark waits and names the run it waits for (--no-wait: fails at once). The OS frees the lock when
 its holder dies. Your own game takes no lock.
 
+### Input
+
+`key`, `pad` and `click` drive menus and hotkeys without anyone at the keyboard, also while the run's window is in
+the background. Each presses, holds (at least two frames), releases and replies a frame after the release, so the
+next command sees the result. `state` names the open menus (top first; none outside menu mode) and the focused tile
+with its text, and says whether the F10 panel is open. `key` takes SDL's key names ("F10", "Q", "Escape", "Left
+Shift"); an unknown name fails (exit code 1) and lists them. Opening the Options menu from the world:
+
+    $ vibctl key Escape
+    $ vibctl click 1516 1082            # "Options" in a 3024x1834 window: find it in a shot first
+    $ vibctl state
+    Tamriel 11,20 | ... | menus OptionsMenu,QuickKeysMenu focus options_audio_button "Audio"
+    $ vibctl pad B                      # back to the pause menu; the first pad command attaches the pad (1 s)
+
+`ui` works with the menus as tiles, so no pixel has to be found in a shot. `ui open MENU` takes the player's route
+(pause, then Options, then Video ...: pause options save load gameplay video audio controls), waiting at each menu
+until it has faded in; `ui close` leaves every menu by its Return button (Escape where a menu has none). `ui list`
+names what can be clicked in the top menu (`--menu NAME` for another, `--all` for every visible tile): its id, tile
+name, text (a row gives its value and label, "85 | Field of View") and its centre in back buffer pixels. `ui click`
+takes `#ID`, a tile name, a text or one of its " | " parts, or a part of the text; of several matches the most
+specific (shortest text) wins, and `ui find` says which without clicking. It activates the tile as the pad's A does
+(sound, click traits, the menu's own click); `--mouse` clicks the tile's centre with the mouse instead, to test that
+path. `ui hover` puts the cursor and the focus on a tile without clicking (a settings row's description shows in the
+panel). A click waits until the menu has faded in: a press during the fade lands on the tile that had the focus. Each
+tile also gives its alpha and user0 traits, which menus use for state (a selected tab's highlight `sp_tabN_sel` has
+alpha 255, a greyed settings row user0 1), and `state` names the tile under the mouse (`over`) and whether the menus
+follow the pad (`pad_ui`). The reply names the menus after the click:
+
+    $ vibctl ui open video
+    opened video | now VideoMenu,QuickKeysMenu
+    $ vibctl ui click Lighting                 # a tab
+    $ vibctl ui click "#1062"                  # Field of View's right arrow (ids from ui list)
+    $ vibctl ui click Revert && vibctl ui close
+
+### Issue reports
+
+Shift+F10, or F10 > Debug > Report issue, saves what the agent needs to rebuild a problem seen while playing, in
+`Viblivion-reports/<yyyymmdd-hhmmss>-<place>/` in the game folder (a run's in its run folder). Only in a loaded world;
+the status line names the folder. The bundle holds:
+- `report.json`: `state` (place, player, camera, hour, weather), the crosshair's `pick` and the `casters` answer for
+  the reference there;
+- `shot.png` (half size, no overlay), `events.txt` (the last 200 events), `rhi-tail.log` (the last 200 RHI.log lines);
+- `Oblivion.ini` as it was, and `vibreport-<time>.ess`, a save moved out of the Saves folder (the save list stays);
+- `repro.chk`, a check that starts a run from the bundle, holds the world and expects the same draw at the crosshair,
+  with commented lines for the fix's own expectations.
+
+    $ vibctl key F10 --mod shift         # in a run: as the user's press
+    $ vibctl reports
+    20261216-003956-ICMarketDistrict             run  ICMarketDistrict 15.02h cam 29141 70819 3738 free | crosshair 0003846F
+        .../runs/20261216-003944-report/Viblivion-reports/20261216-003956-ICMarketDistrict
+    $ vibctl start --report 20261216-003956  # the save, its Oblivion.ini, then the free camera and the hour
+    $ vibctl check .../20261216-003956-ICMarketDistrict/repro.chk
+
+`--report` takes a bundle's folder or the start of its name.
+
+### Shadow casters
+
+`casters` records one frame of the shadow passes and answers, per sun cascade and per shadowed point-light slot,
+whether the reference was drawn into that map and how many of its shapes (a large model can be collected in part). If
+not, it gives the first reason, in the passes' order:
+- `excluded root` (sky, weather, water, grass, first person, the body in first person view, distant land);
+- `not redrawn this frame` (a cached cascade or slot, with the frame it was drawn);
+- `outside the cascade`, `beyond fBack` or `past the cascade's far side` (from the cascade's box);
+- `light out of range` (with the distance and the range);
+- `hidden` (app-culled, and where);
+- `culled before collection` (inside the map but never collected: the engine's cull, a fade or an alpha test).
+
+`pick X Y` takes the reference behind a pixel; a pixel of the sky or the water answers for that root (`--root`
+names one directly). `--dump FILE` writes every map's references, and the geometry without one by its scene path.
+`ref` and `refs` give each reference's model, world bound, its "visible when distant" flag and where its 3D hangs
+(`shadow scene node / ObjectLODRoot`); `refs --model TEXT` keeps the models whose path contains TEXT. The F10 sun
+shadow section shows the answer for the crosshair reference. An unarmed frame pays one branch per call site.
+
+    $ vibctl refs --all --radius 6000 --model icouterwall
+       1886  00165F70 ... Architecture\ImperialCity\ICOuterWall01.NIF r 5313 | under shadow scene node / ObjectLODRoot
+    $ vibctl casters 00165F70            # at ICMarketDistrict-130024, 13:15
+    casters frame 311 00165F70 00165F70
+      cascade 0  drawn (19 of 21 shapes)  [190 casters]
+      cascade 1  drawn (19 of 21 shapes)  [484 casters]
+      cascade 2  drawn (21 of 21 shapes)  [659 casters]
+    $ vibctl casters 0006EED5            # in Vilverin with a torch
+      slot 0     light out of range: 1612 from the light, range 768, bound 45  [13 casters, light 00000014 Tim range 768]
+
 ### A still scene
 
 A REF is a form ID in hex (from `refs`, `pick` or the console), `player`, or `crosshair` (what the HUD names under
@@ -438,6 +528,17 @@ A check file is a list of vibctl commands with expectations, run by `vibctl chec
     expect camera.fov ~= 97 +- 5            # == != < <= > >= contains, and ~= value +- tolerance
     focus 14 --angle front
     expect focus.camera.free == true
+
+Two more lines compare and act outside the game:
+
+    keep before                            # the last reply's result, kept as "before"
+    expect region.mean < ${before.mean*0.7}   # ${NAME.path} is replaced by a kept value (*F: times F), in any line
+    sh python3 toolchain/tools/checks/live_tint.py replacement/skin_ps 1440 360 1560 470
+    expect sh.drop > 0.1                   # sh: a shell command; a JSON object it prints is its result
+
+`live_tint.py` tints a replacement shader magenta through the file watcher, measures a region before, tinted and after
+the revert (`drop`, `restored`), and always puts the file back. toolchain/tools/checks/live-walkthrough.chk uses it
+on an NPC's face in the Market District.
 
 toolchain/tools/checks/settings-live.chk runs the settings sweep at City Isle and expects no failures; run it after
 adding or changing an F10 row.
@@ -519,7 +620,9 @@ centre (the crosshair).
     vibctl view BUFFER|off              # one buffer full screen (F10 Debug > Render probes > Buffer view)
 
 Region names: `full`, `center` (the middle 10% of each side), `crosshair` (9x9 around the centre). A region partly
-off screen fails. The buffers:
+off screen fails. For `world` and `final` a region also gives the mean colour (`mean_rgb`) and its blue-to-red ratio
+(`blue_red`, above 1 bluer). `--where sunVis<0.3` (any buffer, `<` or `>`) counts only the pixels that pass, here the
+shaded ones; the reply says how many it left out. The buffers:
 
 | Buffer | What | Where from |
 |---|---|---|
@@ -658,6 +761,30 @@ python3 -I toolchain/tools/bench/imagediff.py a.png b.png --rows 0.85
   shadows (`gpu_fx_cs`, "contact shadows"), the height fog (`gpu_fx_fog`, "height fog"), the volumetric lighting (`gpu_fx_vol`, "volumetric lighting"), the sun shafts (`gpu_fx_shafts`, "sun shafts"), the water reflections (`gpu_fx_ssr`, "reflections") and the depth of field (`gpu_fx_dof`, "depth of field").
 - Scenes: B1 City Isle 13:00, B2 Market District, B3 Great Forest 07:00, B4 Jerall Mountains 18:00, B5 Lake Rumare in
   rain, B6 Vilverin, B7 Anvil Castle hall, B8 an Oblivion plane, B9 60 s of travel from Weye.
+
+Measurement conditions: before every run the runner reads the power source, low power mode and thermal warning
+(`pmset`), the CPU use of other processes (`ps`, in cores, the game left out) and the 1-minute load average
+(`sysctl vm.loadavg`), stores them in `results.json` and lists every run that is not representative in `summary.md`:
+on battery, in low power mode, with a thermal warning, or with other processes above 3 cores (the 18-core target Mac
+reads 1-2 with the user's apps open). The load average is recorded but not judged: it still holds the previous game
+run. Such runs still run and record; `--require-mains` stops the runner instead, after waiting up to `--idle-wait`
+seconds (default 600) for the other processes to settle. `VIB_BENCH_CONDITIONS=battery|lowpower|hot|busy` fakes a reading, to test the marks. Old results without
+conditions read as "conditions unknown".
+
+Cost mode: `bench.py cost` measures every effect in `toolchain/tools/bench/limits.ini` against its GPU cost limit.
+Per effect and scene it runs a warm-up run, then `--runs` (default 3) pairs of runs with the effect off and on,
+alternated, everything else as the ini has it. The cost is the mean over the pairs of the effect's own column on minus
+off (an effect drawn inside other passes, such as the sky ambient, uses `gpu_ms`: the total difference); the spread
+is the max - min of the pair differences, and the total GPU difference sits next to it as a check that the column
+holds the whole cost. The summary ends with a limits table: cost, spread, limit and pass or FAIL, no verdict for a run
+that is not representative or on `--ultrawide` (3440x1378; the limits are for native 3024x1834). The exit code is 1
+when an effect fails. Each limits.ini section names the column, shared columns, scenes, the On and Off settings,
+the limit in ms and its source; a later effect adds a section.
+
+```bash
+python3 -I toolchain/tools/bench/bench.py cost --game-dir ~/games/oblivion --effects "Contact shadows" --require-mains --set Audio:bSoundEnabled=0
+python3 -I toolchain/tools/bench/bench.py cost --game-dir ~/games/oblivion --ultrawide --set Audio:bSoundEnabled=0
+```
 
 To look at one spot: in game, F10 > Cheats > Teleport > Mark spot appends the spot to Viblivion-marks.txt in the game
 folder (the free camera's when tfc is on, else the player's; with the cell or worldspace and the game hour). Rename a

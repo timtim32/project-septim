@@ -88,8 +88,15 @@ float ssh_pcf(int i, vec3 s, float r) {
 // Soft shadows in cascade 0 on ultra (PCSS): sharp where a caster touches the receiver, wider with distance. The sun
 // is a disc of angular radius 0.5 degrees times the softness setting (the real sun is 0.27; a wider disc reads
 // better at Oblivion's scale). A blocker search over the raw depth (s12) finds the casters' mean depth; the penumbra
-// is that distance times the disc's tangent. Both use a 16-tap Poisson disc turned per pixel, so the steps between
-// taps turn into fine grain instead of bands (shadow_disk, kShadowDiskPS, shared with the point-light shadows).
+// is that distance times the disc's tangent. The search takes 8 taps and the filter 12, on golden-angle (Vogel)
+// discs turned per pixel (shadow_disk_rotation), so the steps between taps turn into fine grain instead of bands; a
+// Vogel disc is even at any tap count, where a subset of the 16-tap Poisson disc is not. Its radius is scaled by
+// 1.3068 to the Poisson disc's RMS radius (0.924 against 0.707), so the penumbra keeps its width.
+vec2 ssh_vogel(int k, float n) {
+    float a = float(k) * 2.3999632;
+    return 1.3068 * sqrt((float(k) + 0.5) / n) * vec2(cos(a), sin(a));
+}
+
 float ssh_pcss(vec3 s) {
     vec2 tx = ssh_texel(0);
     float tanSun = 0.0087269 * max(ssh.proj2.z, 0.05);
@@ -98,9 +105,9 @@ float ssh_pcss(vec3 s) {
     float search = clamp(1500.0 * tanSun / texel, 2.0, 32.0);
     mat2 rot = shadow_disk_rotation();
     float sum = 0.0, count = 0.0;
-    for (int k = 0; k < 16; k++)
+    for (int k = 0; k < 8; k++)
     {
-        float d = textureLod(ssh_r0, s.xy + rot * shadow_disk[k] * (search * tx), 0.0).r;
+        float d = textureLod(ssh_r0, s.xy + rot * ssh_vogel(k, 8.0) * (search * tx), 0.0).r;
         if (d < s.z)
         {
             sum += d;
@@ -112,9 +119,9 @@ float ssh_pcss(vec3 s) {
     float penumbra = (s.z - sum / count) * ssh.depthRange[0] * tanSun / texel;
     float r = clamp(penumbra, 1.0, search);
     float vis = 0.0;
-    for (int k = 0; k < 16; k++)
-        vis += textureLod(ssh_c0, vec3(s.xy + rot * shadow_disk[k] * (r * tx), s.z), 0.0);
-    return vis * (1.0 / 16.0);
+    for (int k = 0; k < 12; k++)
+        vis += textureLod(ssh_c0, vec3(s.xy + rot * ssh_vogel(k, 12.0) * (r * tx), s.z), 0.0);
+    return vis * (1.0 / 12.0);
 }
 
 // How much of the sun reaches this pixel (1 = lit), in two steps: ssh_sun_prepare at the top of the shader, in uniform

@@ -1,0 +1,83 @@
+# Point-light shadows: smoke run and agent check (add-point-light-shadows 3.4, 5.2, 5.4). One profiled run from Save 9
+# with quality High (2): the log names who casts the actors (3.4); per spot the world is held and ab compares quality 0
+# with High (world, the point buffer and the GPU cost). Values measured 2026-12-15 in the comments; shots of both
+# sides of each A/B in build/macos/review/add-point-light-shadows/ (copied from the run's ab shots by vibctl's
+# composite).
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/point-light-shadows.chk
+start --save "Save 9" --label point-shadows --set Display:bVkProfile=1 --set Display:iPointShadowQuality=2
+wait shaders-idle
+sh sh toolchain/tools/checks/last_log_line.sh "projected actor shadows"
+expect sh.line contains the atlas replaces the projected actor shadows
+console "fw 38eee"
+cam 47448 82945 329 71.0 2.6
+# ---- City Isle 22:00, lanterns and the pier: 2.4% of world changed, 16k pixels with a point value, +0.44 ms.
+console "set gamehour to 22"
+wait frames 120
+freeze world
+ab Display:iPointShadowQuality 0 2 --buffers world,point
+expect ab.buffers.world.changed_pct > 0.5
+expect ab.buffers.point.absent_b < 5540000
+expect ab.gpu.buckets.gpu_total.diff < 1.5
+shot --scale 0.5 --out build/macos/review/add-point-light-shadows/city-isle-22h.png
+unfreeze world
+# ---- noon: outshone by the sun, nothing drawn (0% changed, +0.00 ms).
+console "set gamehour to 12"
+wait frames 120
+freeze world
+ab Display:iPointShadowQuality 0 2 --buffers world,point
+expect ab.buffers.world.changed_pct < 0.05
+expect ab.buffers.point.absent_b == 5546016
+unfreeze world
+# ---- quality 0: the original image and the projected actor shadows back (3.4).
+set Display:iPointShadowQuality 0
+wait frames 10
+sh sh toolchain/tools/checks/last_log_line.sh "projected actor shadows"
+expect sh.line contains original projected actor shadows
+set Display:iPointShadowQuality 2
+wait frames 10
+sh sh toolchain/tools/checks/last_log_line.sh "projected actor shadows"
+expect sh.line contains the atlas replaces the projected actor shadows
+# ---- a campfire at 22:00 (the campfire light DExteriorCampFire300 placed at the player): 67% changed, 22k point px.
+console "set gamehour to 22"
+cam off
+console "player.placeatme 0000855D"
+wait frames 60
+cam 47448 82945 329 71.0 2.6
+wait frames 60
+freeze world
+ab Display:iPointShadowQuality 0 2 --buffers world,point
+expect ab.buffers.world.changed_pct > 1
+expect ab.buffers.point.absent_b < 5540000
+shot --scale 0.5 --out build/macos/review/add-point-light-shadows/campfire.png
+unfreeze world
+# ---- Vilverin, the first hall: 26% changed, 4.8M point px, +1.0 ms.
+cam off
+console "coc Vilverin"
+wait in-world
+wait shaders-idle
+wait frames 60
+freeze world
+ab Display:iPointShadowQuality 0 2 --buffers world,point
+expect ab.buffers.world.changed_pct > 5
+expect ab.buffers.point.absent_b < 4000000
+expect ab.gpu.buckets.gpu_total.diff < 2.0
+shot --scale 0.5 --out build/macos/review/add-point-light-shadows/vilverin.png
+unfreeze world
+# ---- a cave with the player's torch (Fallen Rock Cave, AI off, god mode): the torch takes row 0; the cave about 8%
+# darker with its lights shadowed (11% without the torch).
+console "coc FallenRockCave"
+wait in-world
+console "tai"
+console "tgm"
+console "player.additem 0002CF9F 1"
+console "player.equipitem 0002CF9F"
+wait shaders-idle
+wait frames 90
+freeze world
+ab Display:iPointShadowQuality 0 2 --buffers world,point
+expect ab.buffers.world.changed_pct > 5
+expect ab.buffers.point.absent_b < 5000000
+expect ab.gpu.buckets.gpu_total.diff < 2.5
+shot --scale 0.5 --out build/macos/review/add-point-light-shadows/cave-torch.png
+unfreeze world
+quit

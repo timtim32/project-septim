@@ -1,0 +1,35 @@
+# The live control walk-through (add-live-control-channel 9.3), done by the agent; the user watches it in
+# review-with-user. Market District from Save 9 at 11:15: the NPCs nearby, Rochelle Bantien held and framed, a live
+# tint of the skin shader through the file watcher (live_tint.py puts the file back), and the status line per step.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/live-walkthrough.chk
+# The face region is in back buffer pixels of a 3024x1834 window (the user's ini on the MacBook display).
+start --save "Save 9" --label walkthrough
+wait shaders-idle
+console "coc ICMarketDistrict01"
+wait in-world
+wait shaders-idle
+console "set gamehour to 11.25"
+refs --radius 3000
+ref 00022BB3
+expect ref.name == Rochelle Bantien
+expect ref.worldspace == ICMarketDistrict
+freeze 00022BB3
+focus 00022BB3 --angle 45
+expect focus.ref == 00022BB3
+state
+expect state.status contains focus 00022BB3
+# The world held, so the people walking behind her do not change the region between the measurements.
+freeze world
+wait frames 30
+pick 1500 380
+expect pick.draw.reference.ref == 00022BB3
+sh python3 toolchain/tools/checks/live_tint.py replacement/skin_ps 1440 360 1560 470
+expect sh.status contains reload replacement/skin_ps: ok
+expect sh.reload_s < 10
+expect sh.status_after contains reload replacement/skin_ps: ok
+# Measured (2026-12-15): mean 0.187 before, 0.146 tinted (22% darker), 0.187 after the revert.
+expect sh.drop > 0.1
+expect sh.restored > 0.97
+expect sh.restored < 1.03
+unfreeze world
+quit

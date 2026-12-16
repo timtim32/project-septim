@@ -51,6 +51,8 @@ CommandStatus CmdFreeze(Command& c);
 CommandStatus CmdUnfreeze(Command& c);
 CommandStatus CmdRef(Command& c);
 CommandStatus CmdRefs(Command& c);
+// ---- Casters.cpp ----------------------------------------------------------------------------------------------------
+CommandStatus CmdCasters(Command& c);
 // The world hold (freeze world / unfreeze world, add-frozen-ab-compare): BSTimer's hold and the renderer's per-frame
 // inputs. SetWorldHold logs an event with the reason when it changes; WorldHeldFrame is the frame the hold began.
 void SetWorldHold(bool abHold, const char* apWhy);

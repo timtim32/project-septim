@@ -261,3 +261,7 @@ one run, so differences under about 0.3 ms are noise.
 - The engine CPU per frame on High is higher than on Ultra because High's cascade 1 covers a wider slice (radius
   2368 against 1408) with more casters per redraw; it redraws every frame.
 - The ms limits per preset and the receiver cost per resolution are for measure-render-costs.
+
+## Measured cost (measure-render-costs, 2026-12-16)
+
+High over quality 0, sky ambient 0, volumetric lighting off (it draws the cascades itself): 1.27 ms at native in B1 City Isle (pairs 1.33 1.39 1.09) and 1.43 ms on the ultrawide window the spec names, against 1.5 ms: pass. Native 3024x1834, mains power, representative runs, three off/on pairs; details in docs/rendering-research/appendix-c-effect-costs.md.

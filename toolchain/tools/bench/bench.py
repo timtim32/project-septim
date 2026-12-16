@@ -9,6 +9,8 @@
 #   python3 -I toolchain/tools/bench/bench.py marks --game-dir DIR
 #   python3 -I toolchain/tools/bench/bench.py summary RUN_DIR
 #   python3 -I toolchain/tools/bench/bench.py compare RUN_A [RUN_B] [--a CONFIG] [--b CONFIG]
+#   python3 -I toolchain/tools/bench/bench.py cost --game-dir DIR [--effects all|"Contact shadows,Sky ambient"]
+#                                                 [--runs 3] [--ultrawide] [--require-mains] [--limits limits.ini]
 #   python3 -I toolchain/tools/bench/bench.py restore
 #
 # A run applies one scene (scenes/*.ini) and one settings set (settings/*.ini, plus --set overrides) to the ini, starts
@@ -19,7 +21,13 @@
 # in the game folder): the save loads, the player goes to the mark's cell or worldspace, then to its position, heading
 # and pitch, at the mark's hour; --console adds timed console commands (seconds after the harness starts) to the scene's. Statistics cover the last Measure seconds before the harness quits; frames that created
 # pipelines or compiled shaders are reported separately, as are load spikes.
-import argparse, csv, glob, hashlib, json, os, platform, shutil, signal, subprocess, sys, time
+#
+# Every run records the measurement conditions before it starts (power source, low power mode, thermal warning, load
+# average) and is marked not representative when one is off; --require-mains stops instead (after waiting up to
+# --idle-wait seconds for the load to settle). `cost` measures each effect of limits.ini: per scene, alternated runs
+# with the effect on and off (the rest as the ini has it), a warm-up run first, and judges the effect's column (or the
+# GPU difference) against its limit in a limits table.
+import argparse, csv, glob, hashlib, json, os, platform, re, shutil, signal, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -31,6 +39,92 @@ COLUMNS = ['gpu_ms', 'cpu_ms', 'gpu_water', 'gpu_offscreen', 'gpu_scene', 'gpu_p
 EFFECTS = ['gpu_fx_ao', 'gpu_fx_post', 'gpu_fx_tonemap', 'gpu_fx_bloom', 'gpu_fx_depth', 'gpu_fx_cs', 'gpu_fx_fog',
            'gpu_fx_vol', 'gpu_fx_shafts', 'gpu_fx_ssr', 'gpu_fx_dof']
 OUTPUTS = ['VkProfile.csv', 'Harness.log', 'FPSFrames.csv', 'FPSPhases.csv', 'RHI.log']
+# Other processes' CPU use (in cores, `ps` %CPU summed, the game and the runner left out) above this marks a run not
+# representative. The 1-minute load average is recorded too but not judged: it still holds the previous game run (5.2
+# right after one, 3.8-4.3 a minute later). With the user's apps open (Slack, Mail, an Android emulator) and no game
+# running, the 18-core target Mac read 0.9-1.8 cores on 2026-12-16 (measure-render-costs design.md, "Agent check").
+LOAD_LIMIT = 3.0
+
+
+# ---- measurement conditions -----------------------------------------------------------------------------------------
+
+def _cmd(args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def read_conditions():
+    """Power source, low power mode, thermal warning and load average, from macOS tools. VIB_BENCH_CONDITIONS
+    (battery, lowpower, hot or busy, comma-separated) replaces the matching reading, for testing the marks."""
+    batt = _cmd(['pmset', '-g', 'batt'])
+    power = 'battery' if "'Battery Power'" in batt else 'mains' if "'AC Power'" in batt else 'unknown'
+    pm = _cmd(['pmset', '-g'])
+    m = re.search(r'^\s*(?:powermode|lowpowermode)\s+(\d+)', pm, re.M)
+    low = bool(m and int(m.group(1)) == 1)
+    therm = _cmd(['pmset', '-g', 'therm'])
+    # "No thermal warning level has been recorded" when cool; otherwise "... Warning Level = N" or CPU_Speed_Limit.
+    hot = any(int(n) > 0 for n in re.findall(r'warning level\s*=\s*(\d+)', therm, re.I)) or \
+        any(int(n) < 100 for n in re.findall(r'CPU_Speed_Limit\s*=\s*(\d+)', therm))
+    try:
+        load = float(_cmd(['sysctl', '-n', 'vm.loadavg']).strip('{} \n').split()[0])
+    except (ValueError, IndexError):
+        load = -1.0
+    busy = 0.0
+    for line in _cmd(['ps', '-Ao', 'pcpu=,pid=,comm=']).splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and int(parts[1]) != os.getpid() and not parts[2].endswith('/Oblivion'):
+            try:
+                busy += float(parts[0]) / 100.0
+            except ValueError:
+                pass
+    for o in filter(None, os.environ.get('VIB_BENCH_CONDITIONS', '').split(',')):
+        if o == 'battery':
+            power = 'battery'
+        elif o == 'lowpower':
+            low = True
+        elif o == 'hot':
+            hot = True
+        elif o == 'busy':
+            busy = max(busy, LOAD_LIMIT + 4.0)
+    reasons = []
+    if power != 'mains':
+        reasons.append(f'power {power}')
+    if low:
+        reasons.append('low power mode')
+    if hot:
+        reasons.append('thermal warning')
+    if busy > LOAD_LIMIT:
+        reasons.append(f'other processes use {busy:.1f} cores > {LOAD_LIMIT:g}')
+    return {'power': power, 'low_power': low, 'thermal_warning': hot, 'load1': round(load, 2), 'busy': round(busy, 2),
+            'representative': not reasons, 'reasons': reasons}
+
+
+def check_conditions(a):
+    """The conditions before a run. With --require-mains: waits up to --idle-wait s for the load to settle, then
+    stops the runner (SystemExit) if the run would not be representative."""
+    c = read_conditions()
+    if not getattr(a, 'require_mains', False) or c['representative']:
+        return c
+    t0 = time.time()
+    while (c['busy'] > LOAD_LIMIT and c['power'] == 'mains' and not c['low_power'] and not c['thermal_warning']
+           and time.time() - t0 < a.idle_wait):
+        print(f"bench: waiting for other processes to settle ({c['busy']:.1f} cores > {LOAD_LIMIT:g})", flush=True)
+        time.sleep(30)
+        c = read_conditions()
+    if not c['representative']:
+        raise SystemExit(f"bench: --require-mains: not representative ({', '.join(c['reasons'])}); stopped")
+    return c
+
+
+def conditions_text(c):
+    if not c:
+        return 'conditions unknown'
+    busy = f", others {c['busy']:.1f} cores" if 'busy' in c else ''
+    s = f"{c['power']}, load {c['load1']:.2f}{busy}" + (', low power mode' if c['low_power'] else '') + \
+        (', thermal warning' if c['thermal_warning'] else '')
+    return s if c['representative'] else s + ' - NOT REPRESENTATIVE'
 
 
 # ---- ini fragments --------------------------------------------------------------------------------------------------
@@ -177,7 +271,9 @@ def aggregate(runs):
         return {}
     agg = {'runs': len(ok), 'fps': round(sum(r['fps'] for r in ok) / len(ok), 1),
            'warmup_frames': sum(r['warmup_frames'] for r in ok), 'load_spikes': sum(r['load_spikes'] for r in ok),
-           'pipelines_created': sum(r['pipelines_created'] for r in ok), 'columns': {}}
+           'pipelines_created': sum(r['pipelines_created'] for r in ok), 'columns': {},
+           'representative': all(r.get('conditions', {}).get('representative', False) for r in ok),
+           'conditions_known': all('conditions' in r for r in ok)}
     for c in COLUMNS:
         stats = [r['columns'][c] for r in ok if c in r['columns']]
         if not stats:
@@ -302,7 +398,10 @@ def run_one(a, guard, game_dir, scene, cfg_name, cfg_sets, run_dir):
     # Harness defaults first, so keys left in the ini by other tools cannot leak into the scene.
     for sec, k, v in [('General', 'sHarnessConsole', ''), ('General', 'sHarnessTour', ''),
                       ('General', 'fHarnessTurnRate', '0'), ('General', 'fHarnessMoveSpeed', '0'),
-                      ('General', 'iHarnessCellTest', '0'), ('General', 'fHarnessGameHour', '-1')]:
+                      ('General', 'iHarnessCellTest', '0'), ('General', 'fHarnessGameHour', '-1'),
+                      # No intro movies or missing-content dialog, as vibctl starts its runs.
+                      ('General', 'SIntroSequence', ''), ('General', 'sMainMenuMovieIntro', ''),
+                      ('General', 'bDisplayMissingContentDialogue', '0')]:
         text = ini_set(text, sec, k, v)
     for sec, k, v in cfg_sets:
         text = ini_set(text, sec, k, v)
@@ -328,11 +427,14 @@ def run_one(a, guard, game_dir, scene, cfg_name, cfg_sets, run_dir):
         if os.path.exists(p):
             os.remove(p)
     os.makedirs(run_dir, exist_ok=True)
+    cond = check_conditions(a)
     guard.write(text.encode('latin-1'))
     t0 = time.time()
     status = 'ok'
     with open(os.path.join(run_dir, 'game.log'), 'w') as log:
-        proc = subprocess.Popen([os.path.abspath(a.exe)], cwd=game_dir, stdout=log, stderr=subprocess.STDOUT)
+        # VIBLIVION_BACKGROUND: the game opens behind the user's apps and takes no focus or mouse until clicked.
+        env = dict(os.environ, VIBLIVION_BACKGROUND='1')
+        proc = subprocess.Popen([os.path.abspath(a.exe)], cwd=game_dir, stdout=log, stderr=subprocess.STDOUT, env=env)
         try:
             proc.wait(timeout=start + measure + a.load_timeout)
         except subprocess.TimeoutExpired:
@@ -357,20 +459,25 @@ def run_one(a, guard, game_dir, scene, cfg_name, cfg_sets, run_dir):
         shutil.move(p, os.path.join(run_dir, name + os.path.splitext(p)[1]))
     csv_path = os.path.join(run_dir, 'VkProfile.csv')
     res = analyse(csv_path, measure) if os.path.exists(csv_path) else {'error': 'no VkProfile.csv'}
-    res.update(status=status, wall_s=round(time.time() - t0, 1), save=save)
+    res.update(status=status, wall_s=round(time.time() - t0, 1), save=save, conditions=cond)
     hlog = os.path.join(run_dir, 'Harness.log')
     if os.path.exists(hlog):
         res['harness'] = [l.strip() for l in open(hlog, errors='replace') if 'console' in l or 'player at' in l][-8:]
     return res
 
 
-def cmd_run(a):
+def check_game(a):
     game_dir = a.game_dir or os.environ.get('OBLIVION_DIR', '')
     if not game_dir or not os.path.isdir(os.path.join(game_dir, 'Data')):
         sys.exit('bench: pass --game-dir (or set OBLIVION_DIR) to the folder holding the game\'s Data')
     a.ini = a.ini or default_ini(a.exe)
     if not os.path.exists(a.exe) or not os.path.exists(a.ini):
         sys.exit(f'bench: missing {a.exe if not os.path.exists(a.exe) else a.ini}')
+    return game_dir
+
+
+def cmd_run(a):
+    game_dir = check_game(a)
     configs = []
     for name in a.configs.split(','):
         path = os.path.join(HERE, 'settings', name + '.ini')
@@ -382,9 +489,18 @@ def cmd_run(a):
         find_mark(game_dir, a.mark)   # before the run folder exists
     os.makedirs(out)
     scenes = [mark_scene(a, game_dir, out)] if a.mark else scene_files(a.scenes)
+    results = run_suite(a, game_dir, scenes, configs, out)
+    write_summary(out, results)
+    print(f'results: {out}')
+
+
+def run_suite(a, game_dir, scenes, configs, out, extra_meta=None):
+    """Runs every scene with the configurations alternated (A B A B), a warm-up run first with --warmup; writes and
+    returns results.json's content."""
     meta = machine_info(os.environ)
     meta.update(scenes=[os.path.basename(s) for s in scenes], configs=[c[0] for c in configs], runs=a.runs, set=a.set,
-                exe=os.path.abspath(a.exe))
+                exe=os.path.abspath(a.exe), conditions_before=read_conditions(), load_limit=LOAD_LIMIT)
+    meta.update(extra_meta or {})
     results = {'meta': meta, 'scenes': {}}
     # The run lock shared with vibctl (toolchain/tools/runlock.py): one run at a time on this game folder.
     lock = RunLock(game_dir)
@@ -408,6 +524,7 @@ def cmd_run(a):
                     g = r.get('columns', {}).get('gpu_ms', {})
                     print(f"{sid} {name} run{k + 1}: {r['status']}  gpu {g.get('mean', 0):.2f} ms (p95 {g.get('p95', 0):.2f})  "
                           f"fps {r.get('fps', 0)}  warm-up {r.get('warmup_frames', '-')}  spikes {r.get('load_spikes', '-')}"
+                          f"  [{conditions_text(r.get('conditions'))}]"
                           + (f"  ERROR {r['error']}" if 'error' in r else ''), flush=True)
             for name, _ in configs:
                 results['scenes'][sid][name]['summary'] = aggregate(results['scenes'][sid][name]['runs'])
@@ -415,8 +532,136 @@ def cmd_run(a):
     finally:
         guard.close()
         lock.release()
-    write_summary(out, results)
+    return results
+
+
+# ---- cost mode ------------------------------------------------------------------------------------------------------
+
+def read_limits(path):
+    """limits.ini as [{name, column, shared, scenes, on, off, limit, source}] in file order."""
+    rows, cur = [], None
+    for sec, k, v in read_fragment(path):
+        if cur is None or cur['name'] != sec:
+            cur = {'name': sec, 'column': '', 'shared': [], 'scenes': [], 'on': [], 'off': [], 'limit': None,
+                   'source': ''}
+            rows.append(cur)
+        k = k.lower()
+        if k in ('on', 'off'):
+            cur[k] = [parse_set(x.strip()) for x in v.split(';') if x.strip()]
+        elif k in ('scenes', 'shared'):
+            cur[k] = [x.strip() for x in v.split(',') if x.strip()]
+        elif k == 'limit':
+            cur['limit'] = float(v)
+        else:
+            cur[k] = v
+    return rows
+
+
+def slug(name):
+    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+
+
+def pair_cost(off, on, column):
+    """The effect's cost from alternated off/on runs: per pair (run k off, run k on) the column's mean on minus off;
+    the mean of those, their spread (max - min), and the same for the total GPU time."""
+    def diffs(c):
+        out = []
+        for a, b in zip(off['runs'], on['runs']):
+            ca, cb = a.get('columns', {}).get(c), b.get('columns', {}).get(c)
+            if ca and cb:
+                out.append(cb['mean'] - ca['mean'])
+        return out
+    d, g = diffs(column), diffs('gpu_ms')
+    res = {'pairs': len(d)}
+    if d:
+        res.update(cost=round(sum(d) / len(d), 3), spread=round(max(d) - min(d), 3), costs=[round(x, 3) for x in d])
+    if g:
+        res.update(gpu_diff=round(sum(g) / len(g), 3), gpu_diff_spread=round(max(g) - min(g), 3))
+    return res
+
+
+def cmd_cost(a):
+    game_dir = check_game(a)
+    rows = read_limits(a.limits)
+    if a.effects != 'all':
+        want = [e.strip().lower() for e in a.effects.split(',')]
+        rows = [r for r in rows if r['name'].lower() in want or slug(r['name']) in want]
+        if not rows:
+            sys.exit(f'bench: no effect {a.effects} in {a.limits}')
+    for r in rows:
+        if r['limit'] is not None and a.limit_scale != 1.0:
+            r['limit'] = round(r['limit'] * a.limit_scale, 4)
+    sets = [parse_set(x) for x in a.set]
+    if a.ultrawide:
+        sets += [('Display', 'iSize W', '3440'), ('Display', 'iSize H', '1378')]
+    user = read_fragment(os.path.join(HERE, 'settings', 'user.ini'))
+    out = os.path.join(a.out, time.strftime('%Y%m%d-%H%M%S') + '-cost' + ('-ultrawide' if a.ultrawide else '') +
+                       (f'-{a.label}' if a.label else ''))
+    os.makedirs(out)
+    a.warmup = True
+    combined = {'meta': {}, 'scenes': {}, 'cost': {}}
+    for r in rows:
+        if r['column'] not in COLUMNS:
+            print(f"bench: {r['name']}: column {r['column']} is not in the profiler; skipped", flush=True)
+            combined['cost'][r['name']] = {'skipped': f"column {r['column']} not in the profiler", 'row': r}
+            continue
+        scenes = scene_files(','.join(r['scenes']))
+        configs = [('off', user + sets + r['off']), ('on', user + sets + r['on'])]
+        print(f"== {r['name']}: {', '.join(r['scenes'])}, {a.runs} run(s) per side, limit {r['limit']} ms", flush=True)
+        res = run_suite(a, game_dir, scenes, configs, os.path.join(out, slug(r['name'])),
+                        {'effect': r['name'], 'ultrawide': a.ultrawide})
+        combined['meta'] = dict(res['meta'], effect=None, configs=['off', 'on'])
+        entry = {'row': r, 'scenes': {}}
+        for sid, cfgs in res['scenes'].items():
+            combined['scenes'][f"{slug(r['name'])}/{sid}"] = cfgs
+            c = pair_cost(cfgs['off'], cfgs['on'], r['column'])
+            c['representative'] = bool(cfgs['off'].get('summary', {}).get('representative')
+                                       and cfgs['on'].get('summary', {}).get('representative'))
+            c['shared'] = {x: cfgs['on'].get('summary', {}).get('columns', {}).get(x, {}).get('mean') for x in r['shared']}
+            entry['scenes'][sid] = c
+        combined['cost'][r['name']] = entry
+        json.dump(combined, open(os.path.join(out, 'results.json'), 'w'), indent=1)
+    combined['meta']['ultrawide'] = a.ultrawide
+    json.dump(combined, open(os.path.join(out, 'results.json'), 'w'), indent=1)
+    write_summary(out, combined)
     print(f'results: {out}')
+    fails = [(e, sid) for e, d in combined['cost'].items() for sid, c in d.get('scenes', {}).items()
+             if verdict(d['row'], c, a.ultrawide) == 'FAIL']
+    return 1 if fails else 0
+
+
+def verdict(row, c, ultrawide):
+    if 'cost' not in c:
+        return 'no data'
+    if ultrawide:
+        return 'no verdict (ultrawide)'
+    if not c.get('representative'):
+        return 'no verdict (not representative)'
+    if row.get('limit') is None:
+        return 'no limit'
+    return 'pass' if c['cost'] <= row['limit'] else 'FAIL'
+
+
+def limits_table(results):
+    uw = results.get('meta', {}).get('ultrawide')
+    lines = ['## Limits' + (' (ultrawide 3440x1378: reported without a verdict)' if uw else ''), '',
+             'Cost: the mean over the off/on run pairs of the effect\'s column on minus off (for `gpu_ms` effects the '
+             'GPU time difference); spread: max - min of the pair differences. GPU diff: the total GPU time on minus off, '
+             'as a check that the column holds the whole cost.', '',
+             '| effect | scene | column | cost ms | spread | GPU diff | shared | limit | verdict | source |',
+             '|---|---|---|---|---|---|---|---|---|---|']
+    for name, d in results['cost'].items():
+        if 'skipped' in d:
+            lines.append(f"| {name} | | {d['row']['column']} | | | | | {d['row']['limit']} | skipped: {d['skipped']} | "
+                         f"{d['row']['source']} |")
+            continue
+        r = d['row']
+        for sid, c in d['scenes'].items():
+            shared = ', '.join(f"{k} {v:.2f}" for k, v in c.get('shared', {}).items() if v is not None)
+            lines.append(f"| {name} | {sid} | {r['column']} | {c.get('cost', float('nan')):.2f} | "
+                         f"{c.get('spread', float('nan')):.2f} | {c.get('gpu_diff', float('nan')):+.2f} | {shared} | "
+                         f"{r['limit']} | {verdict(r, c, uw)} | {r['source']} |")
+    return lines + ['']
 
 
 # ---- reports --------------------------------------------------------------------------------------------------------
@@ -437,7 +682,8 @@ def write_summary(out, results):
     lines = [f"# Benchmark {os.path.basename(out)}", '',
              f"Commit {m.get('commit', '?')}, macOS {m.get('macos', '?')}, {m.get('chip', '?')}, driver "
              f"{m.get('vk_driver_files') or 'default (MoltenVK)'}, {m.get('runs')} run(s) per configuration. "
-             f"GPU and CPU in ms; statistics leave out warm-up frames and load spikes. Label: measured.", '']
+             f"GPU and CPU in ms; statistics leave out warm-up frames and load spikes. Label: measured.", '',
+             f"Conditions before the runs: {conditions_text(m.get('conditions_before'))}.", '']
     for sid, cfgs in results['scenes'].items():
         lines += [f'## {sid}', '',
                   '| config | runs | fps | GPU mean | p50 | p95 | p99 | spread | CPU mean | CPU p99 | draws | AO | post | tonemap | bloom | depth pyramid | contact shadows | height fog | volumetric lighting | sun shafts | reflections | depth of field | scene | warm-up | spikes |',
@@ -469,10 +715,15 @@ def write_summary(out, results):
                     lines += ['', f'Image {names[0]} → {name}: {e}']
         for name in names:
             for k, r in enumerate(cfgs[name]['runs']):
+                c = r.get('conditions')
+                if not c or not c.get('representative'):
+                    lines.append(f"- {name} run{k + 1}: {conditions_text(c)}")
                 if r.get('status') != 'ok' or 'error' in r or r.get('load_spikes') or r.get('pipelines_created'):
                     lines.append(f"- {name} run{k + 1}: {r.get('status')} {r.get('error', '')} spikes {r.get('load_spikes')} "
                                  f"pipelines {r.get('pipelines_created')}".rstrip())
         lines.append('')
+    if 'cost' in results:
+        lines += limits_table(results)
     open(os.path.join(out, 'summary.md'), 'w').write('\n'.join(lines))
     print('\n'.join(lines))
 
@@ -542,10 +793,32 @@ def main():
     c.add_argument('run_b', nargs='?')
     c.add_argument('--a', default='', help='configuration of A (default: same names in both)')
     c.add_argument('--b', default='')
+    k = sub.add_parser('cost')
+    k.add_argument('--game-dir', default='')
+    k.add_argument('--effects', default='all', help='comma-separated effect names from limits.ini (or all)')
+    k.add_argument('--runs', type=int, default=3, help='measured runs per side (a warm-up run comes first)')
+    k.add_argument('--limits', default=os.path.join(HERE, 'limits.ini'))
+    k.add_argument('--limit-scale', type=float, default=1.0, help='multiply every limit (a test of the FAIL verdict)')
+    k.add_argument('--ultrawide', action='store_true', help='the 3440x1378 window instead of the ini\'s size')
+    k.add_argument('--set', action='append', default=[], help='Section:Key=Value for both sides')
+    k.add_argument('--shots', default='')
+    k.add_argument('--console', default='')
+    k.add_argument('--label', default='')
+    k.add_argument('--no-wait', action='store_true')
+    k.add_argument('--out', default=os.path.join(REPO, 'build', 'macos', 'bench'))
+    k.add_argument('--load-timeout', type=float, default=240.0)
+    for p in (r, k):
+        p.add_argument('--require-mains', action='store_true',
+                       help='stop instead of running when the run would not be representative')
+        p.add_argument('--idle-wait', type=float, default=600.0,
+                       help='with --require-mains: seconds to wait for the load average to settle before stopping')
     sub.add_parser('restore')
     a = ap.parse_args()
     try:
-        {'run': cmd_run, 'summary': cmd_summary, 'compare': cmd_compare, 'restore': cmd_restore, 'marks': cmd_marks}[a.cmd](a)
+        rc = {'run': cmd_run, 'summary': cmd_summary, 'compare': cmd_compare, 'restore': cmd_restore, 'marks': cmd_marks,
+              'cost': cmd_cost}[a.cmd](a)
+        if rc:
+            sys.exit(rc)
     except KeyboardInterrupt as e:
         sys.exit(f'bench: interrupted ({e or "Ctrl+C"}); the game was stopped and the ini restored')
 

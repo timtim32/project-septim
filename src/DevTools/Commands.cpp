@@ -14,6 +14,9 @@
 #include "Oblivion/Interface/FaderManager.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/Menu.h"
+#include "Oblivion/Interface/PauseMenu.h"
+#include "Oblivion/Interface/Tile.h"
 #include "OBSE/Access.h"
 #include "Oblivion/Misc/Main.h"
 #include "Oblivion/Misc/SceneGraph.h"
@@ -29,10 +32,12 @@
 #include "TESShared/TESWeather.h"
 #include "TESShared/TESWorldSpace.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiCamera.h"
+#include "Port/Platform.h"
 #include "RHI/DebugOverlay.h"
 #include "RHI/RHI.h"
 
 #include <math.h>
+#include <functional>
 #include <memory>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,6 +131,51 @@ void SetGameHour(float afHour)
         pHour->SetValue(afHour);
 }
 
+// The open menus (top first, the HUD left out) and the focused tile, for checks that drive menus with key/pad/click.
+void WriteMenus(JsonWriter& w)
+{
+    Interface::enumMenus eTop = Interface::GetTopMenuID();
+    auto MenuName = [](SInt32 aiId) {
+        Tile* pTile = Tile::GetMenuByClass(aiId);
+        const char* p = pTile ? pTile->GetName() : nullptr;
+        if (p && *p)
+            return std::string(p);
+        char ac[16];
+        snprintf(ac, sizeof(ac), "%d", (int)aiId);
+        return std::string(ac);
+    };
+    w.MemberBool("overlay", overlay::WantsInput());
+    w.Key("menus").BeginArray();
+    // Out of menu mode the game keeps some menus flagged visible (the quick keys); only menu mode lists them.
+    bool bMenuMode = Interface::GetMenuMode();
+    if (bMenuMode && eTop > Interface::eConsoleMenu)
+        w.String(MenuName(eTop));
+    for (SInt32 i = Interface::eMessageMenu; bMenuMode && i <= Interface::eTextEditMenu; i++)
+    {
+        if (i == eTop || (i >= Interface::eHUDMainMenu && i <= Interface::eHUDReticle))
+            continue;
+        if (Interface::IsMenuIDVisible((Interface::enumMenus)i, 0))
+            w.String(MenuName(i));
+    }
+    w.EndArray();
+    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+    Tile* pFocus = pIM ? pIM->GetCurrentFocusTarget() : nullptr;
+    if (!pFocus && pIM)
+        pFocus = pIM->pOverTileTarget;
+    const char* pText = nullptr;
+    if (pFocus)
+    {
+        pText = pFocus->GetString(Tile::eString);
+        for (NiTListItem<Tile*>* p = pFocus->xChildren.m_pkHead; (!pText || !*pText) && p; p = p->m_pkNext)
+            pText = p->m_element ? p->m_element->GetString(Tile::eString) : nullptr;
+    }
+    w.Member("focus", pFocus && pFocus->GetName() ? pFocus->GetName() : "");
+    w.Member("focus_text", pText ? pText : "");
+    Tile* pOver = pIM ? pIM->GetMouseOverTarget() : nullptr;
+    w.Member("over", pOver && pOver->GetName() ? pOver->GetName() : "");
+    w.MemberBool("pad_ui", PAD_UI());
+}
+
 // ---- state ---------------------------------------------------------------------------------------------------------
 CommandStatus CmdState(Command& c)
 {
@@ -139,6 +189,7 @@ CommandStatus CmdState(Command& c)
     const char* pStatus = StatusText();  // what the status line shows now ("": hidden)
     w.Member("status", pStatus ? pStatus : "");
     w.MemberBool("world_frozen", WorldHeld());
+    WriteMenus(w);
     if (bWorld)
     {
         TESObjectCELL* pCell = pPlayer->GetParentCell();
@@ -841,6 +892,604 @@ CommandStatus CmdShot(Command& c)
     return CMD_PENDING;
 }
 
+// ---- input: key, pad, click ----------------------------------------------------------------------------------------
+// Each presses, holds for `hold` ms (default 60, and at least two frames, so a poll sees it), releases, and replies a
+// frame after the release, so the next command sees the result of the press.
+int ParseMods(const std::string& akMods)
+{
+    int iMods = 0;
+    if (akMods.find("shift") != std::string::npos)
+        iMods |= port::INPUT_MOD_SHIFT;
+    if (akMods.find("ctrl") != std::string::npos)
+        iMods |= port::INPUT_MOD_CTRL;
+    if (akMods.find("alt") != std::string::npos)
+        iMods |= port::INPUT_MOD_ALT;
+    return iMods;
+}
+
+const char* const kModKeys[3] = {"Left Shift", "Left Ctrl", "Left Alt"};
+
+void SendMods(int aiMods, bool abDown)
+{
+    for (int i = 0; i < 3; i++)
+        if (aiMods & (1 << i))
+            port::InputSendKey(kModKeys[i], 0, abDown);
+}
+
+// Holds, then calls apfnRelease once, then replies a frame later. afSettle: seconds to wait before the press
+// (apfnPress), for a virtual pad that SDL reports only after its first frames.
+CommandStatus PressAndRelease(Command& c, double afHoldMs, double afSettle, const std::function<void()>& akPress,
+                              const std::function<void()>& akRelease)
+{
+    afHoldMs = afHoldMs < 0.0 ? 0.0 : afHoldMs;
+    struct Step
+    {
+        int iPhase = 0;
+        double fAt = 0.0;
+        uint64_t uiFrame = 0;
+    };
+    auto pStep = std::make_shared<Step>();
+    if (afSettle <= 0.0)
+    {
+        akPress();
+        pStep->iPhase = 1;
+        pStep->fAt = Now();
+        pStep->uiFrame = GetFrame();
+    }
+    else
+        pStep->fAt = Now() + afSettle;
+    c.kPoll = [pStep, afHoldMs, akPress, akRelease](Command& c) {
+        Step& s = *pStep;
+        if (s.iPhase == 0)
+        {
+            if (Now() < s.fAt)
+                return CMD_PENDING;
+            akPress();
+            s.iPhase = 1, s.fAt = Now(), s.uiFrame = GetFrame();
+            return CMD_PENDING;
+        }
+        if (s.iPhase == 1)
+        {
+            if ((Now() - s.fAt) * 1000.0 < afHoldMs || GetFrame() < s.uiFrame + 2)
+                return CMD_PENDING;
+            akRelease();
+            s.iPhase = 2, s.uiFrame = GetFrame();
+            return CMD_PENDING;
+        }
+        if (GetFrame() < s.uiFrame + 2)
+            return CMD_PENDING;
+        c.kResult.EndObject();
+        return CMD_DONE;
+    };
+    return CMD_PENDING;
+}
+
+CommandStatus CmdKey(Command& c)
+{
+    std::string kName = c.Arg("key");
+    if (kName.empty())
+        return c.Fail("key KEY [--mod shift|ctrl|alt] [--hold MS]", "args");
+    int iMods = ParseMods(c.Arg("mod"));
+    if (!port::InputKeyKnown(kName.c_str()))
+        return c.Fail("unknown key " + kName + " (known: " + port::InputKeyNames() + ")", "args");
+    c.kResult.BeginObject().Member("key", kName).Member("mods", iMods);
+    c.kStatus = "key " + (iMods ? c.Arg("mod") + "+" : std::string()) + kName;
+    return PressAndRelease(
+        c, c.Num("hold", 60.0), 0.0,
+        [kName, iMods] {
+            SendMods(iMods, true);
+            port::InputSendKey(kName.c_str(), iMods, true);
+        },
+        [kName, iMods] {
+            port::InputSendKey(kName.c_str(), iMods, false);
+            SendMods(iMods, false);
+        });
+}
+
+CommandStatus CmdPad(Command& c)
+{
+    static bool s_bAttached = false;
+    std::string kName = c.Arg("button");
+    if (kName.empty())
+        return c.Fail(std::string("pad BUTTON [--hold MS] (") + FpsUnlock::PadNames() + ")", "args");
+    if (!FpsUnlock::PadButtonByName(kName.c_str(), false))  // attaches the virtual pad on first use
+        return c.Fail("unknown pad button " + kName + " (known: " + FpsUnlock::PadNames() + ")", "args");
+    double fSettle = s_bAttached ? 0.0 : 1.0;  // SDL reports a new virtual pad after a frame or two
+    s_bAttached = true;
+    c.kResult.BeginObject().Member("button", kName);
+    c.kStatus = "pad " + kName;
+    return PressAndRelease(
+        c, c.Num("hold", 100.0), fSettle, [kName] { FpsUnlock::PadButtonByName(kName.c_str(), true); },
+        [kName] { FpsUnlock::PadButtonByName(kName.c_str(), false); });
+}
+
+CommandStatus MouseClick(Command& c, float fX, float fY);
+
+CommandStatus CmdClick(Command& c)
+{
+    if (!c.Has("x") || !c.Has("y"))
+        return c.Fail("click X Y [--right] [--hold MS] (back buffer pixels, as a full-size shot)", "args");
+    return MouseClick(c, (float)c.Num("x", 0.0), (float)c.Num("y", 0.0));
+}
+
+// A mouse press and release at a back buffer point (click, and ui click --mouse).
+CommandStatus MouseClick(Command& c, float fX, float fY)
+{
+    UInt32 uiW = (UInt32)InterfaceManager::GetRealScreenWidth(), uiH = (UInt32)InterfaceManager::GetRealScreenHeight();
+    if (fX < 0.0f || fY < 0.0f || fX >= uiW || fY >= uiH)
+        return c.Fail("click outside the image", "args");
+    int iButton = c.Has("right") && c.Arg("right") != "false" && c.Arg("right") != "0" ? 1 : 0;
+    // The game's menus follow their own cursor (moved by the relative mouse) and pick the tile under it only on a frame
+    // that saw it move: SetCursorPos flags that only when the position changes, and a menu that opens clears it
+    // (GetDefaultFocus). So the cursor is put there and flagged as moving at the press, whose button event arrives the
+    // next frame, after that frame's pick.
+    auto Point = [=] {
+        if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+        {
+            pIM->SetCursorPos(fX / uiW, fY / uiH);
+            pIM->bMouseInMotion = true;
+        }
+    };
+    Point();
+    c.kResult.BeginObject().Member("x", fX).Member("y", fY).Member("button", iButton ? "right" : "left");
+    char ac[64];
+    snprintf(ac, sizeof(ac), "click %d %d", (int)fX, (int)fY);
+    c.kStatus = ac;
+    // A frame for the menus to find the tile under the new cursor before the press.
+    return PressAndRelease(
+        c, c.Num("hold", 60.0), 0.05,
+        [=] {
+            Point();
+            port::InputSendMouseButton(iButton, fX, fY, uiW, uiH, true);
+        },
+        [=] { port::InputSendMouseButton(iButton, fX, fY, uiW, uiH, false); });
+}
+
+// ---- ui ------------------------------------------------------------------------------------------------------------
+// The menus as tiles: list what can be clicked in the top menu with its place on screen, activate one by its id, name
+// or text the way the pad's A does (the game's own activate path: sound, click traits, the menu's DoClick), or click
+// its centre with the mouse; open a menu through the buttons a player would use.
+std::string Lower(std::string k)
+{
+    for (char& ch : k)
+        ch = (char)tolower((unsigned char)ch);
+    return k;
+}
+
+struct UiTile
+{
+    Tile* pTile;
+    std::string kName, kText;
+    int iID;
+    bool bTarget;
+    float fX, fY, fW, fH;  // back buffer pixels, top left and size
+    float fAlpha, fUser0;  // what menus use for selection and state (a tab's highlight, a greyed row)
+};
+
+// The tile's text and its visible children's (a row's label and value), joined with " | ".
+void TileTexts(Tile* apTile, int aiDepth, std::string& rk)
+{
+    const char* p = apTile->GetString(Tile::eString);
+    if (p && *p && rk.find(p) == std::string::npos)
+        rk += std::string(rk.empty() ? "" : " | ") + p;
+    for (NiTListItem<Tile*>* pItem = apTile->xChildren.m_pkHead; aiDepth > 0 && pItem; pItem = pItem->m_pkNext)
+        if (pItem->m_element && !(pItem->m_element->GetModel() && pItem->m_element->GetModel()->GetAppCulled()))
+            TileTexts(pItem->m_element, aiDepth - 1, rk);
+}
+
+std::string TileText(Tile* apTile, int aiDepth)
+{
+    std::string k;
+    TileTexts(apTile, aiDepth, k);
+    return k;
+}
+
+void CollectTiles(Tile* apTile, bool abAll, std::vector<UiTile>& rkOut, int aiDepth)
+{
+    // Tile booleans are 2 (true) and 1 (false); a hidden tile's model is culled, which IsVisible reads up the parents.
+    if (!apTile || aiDepth > 24 || (apTile->GetModel() && apTile->GetModel()->GetAppCulled()))
+        return;
+    bool bTarget = apTile->GetFloat(Tile::eTarget) == 2.0f;
+    if (bTarget || abAll)
+    {
+        UiTile k;
+        k.pTile = apTile;
+        k.kName = apTile->GetName() ? apTile->GetName() : "";
+        k.kText = TileText(apTile, 4);
+        k.iID = (int)apTile->GetFloat(Tile::eID);
+        k.bTarget = bTarget;
+        k.fAlpha = apTile->GetFloat(Tile::eAlpha);
+        k.fUser0 = apTile->GetFloat(Tile::eUser0);
+        // Menu space: x to the right from the screen's centre, z up; a tile's node sits at its top left.
+        float fSW = InterfaceManager::GetRealScreenWidth(), fSH = InterfaceManager::GetRealScreenHeight();
+        // World units are the base canvas: the interface root already scales by the UI scale.
+        float fUI = InterfaceManager::QUIScale();
+        float fKX = fSW / (InterfaceManager::GetScreenWidth() * fUI),
+              fKY = fSH / (InterfaceManager::GetScreenHeight() * fUI);
+        // A tile without locus keeps its node at its parent's place and moves its shapes by x, y (Tile::Update).
+        NiNode* pModel = apTile->GetModel();
+        NiPoint3 kAt = pModel ? pModel->GetWorldTranslate() : NiPoint3(0.0f, 0.0f, 0.0f);
+        float fScale = pModel ? pModel->GetWorldTransform().m_fScale : 1.0f;
+        InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+        if (apTile->GetFloat(Tile::eLocus) != 2.0f && (!pIM || apTile->GetParent() != pIM->GetMenusRoot()))
+        {
+            kAt.x += apTile->GetFloat(Tile::eX) * fScale;
+            kAt.z -= apTile->GetFloat(Tile::eY) * fScale;
+        }
+        k.fX = fSW * 0.5f + kAt.x * fKX;
+        k.fY = fSH * 0.5f - kAt.z * fKY;
+        k.fW = apTile->GetFloat(Tile::eWidth) * fScale * fKX;
+        k.fH = apTile->GetFloat(Tile::eHeight) * fScale * fKY;
+        rkOut.push_back(k);
+    }
+    for (NiTListItem<Tile*>* p = apTile->xChildren.m_pkHead; p; p = p->m_pkNext)
+        CollectTiles(p->m_element, abAll, rkOut, aiDepth + 1);
+}
+
+std::string MenuTileName(SInt32 aiClass)
+{
+    Tile* pTile = Tile::GetMenuByClass(aiClass);
+    return pTile && pTile->GetName() ? pTile->GetName() : std::string();
+}
+
+// The menu to work in: --menu NAME (its tile name, any case, "Menu" optional) or the top menu.
+Tile* UiMenu(Command& c)
+{
+    std::string kWant = Lower(c.Arg("menu"));
+    if (kWant.empty())
+        return Interface::GetMenuMode() ? Tile::GetMenuByClass(Interface::GetTopMenuID()) : nullptr;
+    for (SInt32 i = Interface::eMessageMenu; i <= Interface::eTextEditMenu; i++)
+    {
+        std::string k = Lower(MenuTileName(i));
+        if (!k.empty() && (k == kWant || k == kWant + "menu") && Interface::IsMenuIDVisible((Interface::enumMenus)i, 0))
+            return Tile::GetMenuByClass(i);
+    }
+    return nullptr;
+}
+
+void WriteTile(JsonWriter& w, const UiTile& k)
+{
+    w.BeginObject().Member("id", k.iID).Member("name", k.kName).Member("text", k.kText);
+    w.MemberBool("target", k.bTarget);
+    w.Member("x", (int)k.fX).Member("y", (int)k.fY).Member("w", (int)k.fW).Member("h", (int)k.fH);
+    w.Member("cx", (int)(k.fX + k.fW * 0.5f)).Member("cy", (int)(k.fY + k.fH * 0.5f));
+    w.Member("alpha", k.fAlpha).Member("user0", k.fUser0).EndObject();
+}
+
+// Finds a clickable tile: #ID; else the name; else the text or one of its " | " parts; else a part of the text (any
+// case). Among several, the one with the shortest text wins: a row before the list that holds it.
+const UiTile* FindTile(const std::vector<UiTile>& akTiles, const std::string& akQuery, int& riMatches)
+{
+    riMatches = 0;
+    if (akQuery.size() > 1 && akQuery[0] == '#')
+    {
+        int iID = (int)strtol(akQuery.c_str() + 1, nullptr, 10);
+        const UiTile* pFound = nullptr;
+        for (const UiTile& k : akTiles)
+            if (k.iID == iID && (riMatches++, !pFound))
+                pFound = &k;
+        return pFound;
+    }
+    std::string kQuery = Lower(akQuery);
+    auto Part = [&](const std::string& akText) {
+        std::string k = " | " + Lower(akText) + " | ";
+        return k.find(" | " + kQuery + " | ") != std::string::npos;
+    };
+    for (int iPass = 0; iPass < 3; iPass++)
+    {
+        const UiTile* pFound = nullptr;
+        for (const UiTile& k : akTiles)
+        {
+            bool b = iPass == 0   ? Lower(k.kName) == kQuery
+                     : iPass == 1 ? Part(k.kText)
+                                  : Lower(k.kText).find(kQuery) != std::string::npos;
+            if (!b)
+                continue;
+            riMatches++;
+            if (!pFound || k.kText.size() < pFound->kText.size())
+                pFound = &k;
+        }
+        if (pFound)
+            return pFound;
+    }
+    return nullptr;
+}
+
+// Activates a tile as the pad's A does.
+void Activate(Tile* apTile)
+{
+    if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+        pIM->SetCurrentFocusTarget(apTile, 0xFE1, 0);
+}
+
+// Waits a few frames for the menus to settle and adds them to the result.
+CommandStatus AfterFrames(Command& c, int aiFrames)
+{
+    uint64_t uiUntil = GetFrame() + aiFrames;
+    c.kPoll = [uiUntil](Command& c) {
+        if (GetFrame() < uiUntil)
+            return CMD_PENDING;
+        WriteMenus(c.kResult);
+        c.kResult.EndObject();
+        return CMD_DONE;
+    };
+    return CMD_PENDING;
+}
+
+struct OpenStep
+{
+    const char* pName;
+    SInt32 iClass;  // the menu this step opens
+    SInt32 iParent;  // the menu its button is in (0: none, the step creates it)
+    int iButton;  // that button's id
+};
+const OpenStep kOpenSteps[] = {
+    {"pause", Interface::ePauseMenu, 0, 0},
+    {"options", Interface::eOptionsMenu, Interface::ePauseMenu, 7},
+    {"save", Interface::eSaveMenu, Interface::ePauseMenu, 4},
+    {"load", Interface::eLoadMenu, Interface::ePauseMenu, 5},
+    {"gameplay", Interface::eGameplayMenu, Interface::eOptionsMenu, 5},
+    {"video", Interface::eVideoMenu, Interface::eOptionsMenu, 6},
+    {"audio", Interface::eAudioMenu, Interface::eOptionsMenu, 7},
+    {"controls", Interface::eControlsMenu, Interface::eOptionsMenu, 8},
+};
+
+const OpenStep* FindOpenStep(const std::string& akName)
+{
+    for (const OpenStep& k : kOpenSteps)
+        if (akName == k.pName)
+            return &k;
+    return nullptr;
+}
+
+// A menu takes clicks once it has faded in: a press while it fades lands on whatever had the focus.
+bool MenuSettled(Tile* apMenu)
+{
+    Menu* pMenu = apMenu ? apMenu->GetMenu() : nullptr;
+    return pMenu && pMenu->xFadeState == Menu::FADE_SHOWN;
+}
+
+bool MenuOnTop(SInt32 aiClass)
+{
+    return Interface::GetMenuMode() && Interface::GetTopMenuID() == aiClass &&
+           MenuSettled(Tile::GetMenuByClass(aiClass));
+}
+
+CommandStatus UiOpen(Command& c)
+{
+    std::string kName = Lower(c.Arg("arg"));
+    const OpenStep* pTarget = FindOpenStep(kName);
+    if (!pTarget)
+    {
+        std::string kKnown;
+        for (const OpenStep& k : kOpenSteps)
+            kKnown += std::string(kKnown.empty() ? "" : ", ") + k.pName;
+        return c.Fail("ui open MENU (" + kKnown + ")", "args");
+    }
+    // The chain from the pause menu down to the target.
+    auto pChain = std::make_shared<std::vector<const OpenStep*>>();
+    for (const OpenStep* p = pTarget; p;)
+    {
+        pChain->insert(pChain->begin(), p);
+        const OpenStep* pUp = nullptr;
+        for (const OpenStep& k : kOpenSteps)
+            if (p->iParent && k.iClass == p->iParent)
+                pUp = &k;
+        p = pUp;
+    }
+    c.kResult.BeginObject().Member("menu", kName);
+    c.kStatus = "ui open " + kName;
+    struct State
+    {
+        size_t uiStep = 0;
+        double fClickedAt = -1.0, fStart = 0.0;
+    };
+    auto pState = std::make_shared<State>();
+    pState->fStart = Now();
+    c.kPoll = [pChain, pState, pTarget](Command& c) {
+        State& s = *pState;
+        if (Now() - s.fStart > 8.0)
+            return c.Fail(std::string("ui open: ") + pTarget->pName + " did not open (top menu " +
+                              MenuTileName(Interface::GetTopMenuID()) + ")",
+                          "timeout");
+        // Skip the steps whose menu is already open: start below the deepest one on top or visible.
+        while (s.uiStep < pChain->size() && s.fClickedAt < 0.0)
+        {
+            bool bLater = false;
+            for (size_t i = s.uiStep + 1; i < pChain->size(); i++)
+                bLater |= MenuOnTop((*pChain)[i]->iClass);
+            if (!bLater && !MenuOnTop((*pChain)[s.uiStep]->iClass))
+                break;
+            s.uiStep++;
+        }
+        if (s.uiStep >= pChain->size())
+        {
+            WriteMenus(c.kResult);
+            c.kResult.EndObject();
+            return CMD_DONE;
+        }
+        const OpenStep& k = *(*pChain)[s.uiStep];
+        if (MenuOnTop(k.iClass))
+        {
+            s.uiStep++, s.fClickedAt = -1.0;
+            return CMD_PENDING;
+        }
+        if (s.fClickedAt >= 0.0 && Now() - s.fClickedAt < 1.5)
+            return CMD_PENDING;  // the menu fades in
+        if (!k.iParent)
+        {
+            if (Interface::GetMenuMode())
+                return c.Fail("ui open: another menu is open (" + MenuTileName(Interface::GetTopMenuID()) +
+                                  "); close it first",
+                              "state");
+            PauseMenu::Create();
+        }
+        else
+        {
+            if (!MenuOnTop(k.iParent))
+                return CMD_PENDING;
+            std::vector<UiTile> kTiles;
+            CollectTiles(Tile::GetMenuByClass(k.iParent), false, kTiles, 0);
+            const UiTile* pButton = nullptr;
+            for (const UiTile& t : kTiles)
+                if (t.iID == k.iButton)
+                    pButton = &t;
+            if (!pButton)
+                return CMD_PENDING;  // not built yet
+            Activate(pButton->pTile);
+        }
+        s.fClickedAt = Now();
+        return CMD_PENDING;
+    };
+    return CMD_PENDING;
+}
+
+CommandStatus UiClose(Command& c)
+{
+    // Back to the game the way a player leaves: the top menu's Return (or Back, Exit, Done) each time it has faded
+    // in, Escape where a menu has none.
+    c.kResult.BeginObject();
+    c.kStatus = "ui close";
+    struct State
+    {
+        double fStart = 0.0, fLast = -10.0;
+    };
+    auto pState = std::make_shared<State>();
+    pState->fStart = Now();
+    c.kPoll = [pState](Command& c) {
+        State& s = *pState;
+        if (!Interface::GetMenuMode())
+        {
+            WriteMenus(c.kResult);
+            c.kResult.EndObject();
+            return CMD_DONE;
+        }
+        if (Now() - s.fStart > 10.0)
+            return c.Fail("ui close: still in menu mode (top menu " + MenuTileName(Interface::GetTopMenuID()) + ")",
+                          "timeout");
+        Tile* pTop = Tile::GetMenuByClass(Interface::GetTopMenuID());
+        if (!MenuSettled(pTop) || Now() - s.fLast < 0.3)
+            return CMD_PENDING;
+        s.fLast = Now();
+        std::vector<UiTile> kTiles;
+        CollectTiles(pTop, false, kTiles, 0);
+        const UiTile* pBack = nullptr;
+        int iMatches = 0;
+        for (const char* p : {"return", "back", "exit", "done"})
+            if (!pBack)
+                pBack = FindTile(kTiles, p, iMatches);
+        if (pBack && Lower(pBack->kText).find(" | ") == std::string::npos)
+            Activate(pBack->pTile);
+        else
+        {
+            port::InputSendKey("Escape", 0, true);
+            port::InputSendKey("Escape", 0, false);
+        }
+        return CMD_PENDING;
+    };
+    return CMD_PENDING;
+}
+
+CommandStatus CmdUi(Command& c)
+{
+    std::string kVerb = c.Arg("verb");
+    if (kVerb == "open")
+        return UiOpen(c);
+    if (kVerb == "close")
+        return UiClose(c);
+    if (kVerb != "list" && kVerb != "click" && kVerb != "find" && kVerb != "hover")
+        return c.Fail("ui list|find|click|hover|open|close ...", "args");
+    Tile* pMenu = UiMenu(c);
+    if (!pMenu)
+        return c.Fail(c.Has("menu") ? "ui: no open menu " + c.Arg("menu") : "ui: no menu open", "state");
+    bool bAll = c.Has("all") && c.Arg("all") != "false";
+    std::vector<UiTile> kTiles;
+    CollectTiles(pMenu, bAll, kTiles, 0);
+    if (kVerb == "list")
+    {
+        JsonWriter& w = c.kResult;
+        w.BeginObject().Member("menu", pMenu->GetName() ? pMenu->GetName() : "");
+        w.Key("tiles").BeginArray();
+        for (const UiTile& k : kTiles)
+            WriteTile(w, k);
+        w.EndArray().EndObject();
+        return CMD_DONE;
+    }
+    std::string kQuery = c.Arg("arg");
+    if (kQuery.empty())
+        return c.Fail("ui " + kVerb + " #ID|NAME|TEXT [--menu NAME] [--mouse]", "args");
+    int iMatches = 0;
+    const UiTile* pTile = FindTile(kTiles, kQuery, iMatches);
+    if (!pTile)
+        return c.Fail("ui: nothing clickable matches \"" + kQuery + "\" in " +
+                          (pMenu->GetName() ? pMenu->GetName() : "") + " (ui list shows what is there)",
+                      "not-found");
+    if (kVerb == "find")
+    {
+        c.kResult.BeginObject().Member("menu", pMenu->GetName() ? pMenu->GetName() : "").Member("matches", iMatches);
+        c.kResult.Key("tile");
+        WriteTile(c.kResult, *pTile);
+        c.kResult.EndObject();
+        return CMD_DONE;
+    }
+    if (kVerb == "hover")
+    {
+        // The menu cursor over the tile's centre, flagged as moving for a few frames so the menu picks it, and the
+        // focus set as the D-pad does (after pad input the menus follow the focus and ignore the cursor).
+        float fX = pTile->fX + pTile->fW * 0.5f, fY = pTile->fY + pTile->fH * 0.5f;
+        Tile* pHover = pTile->pTile;
+        auto Point = [fX, fY] {
+            if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+            {
+                pIM->SetCursorPos(fX / InterfaceManager::GetRealScreenWidth(),
+                                  fY / InterfaceManager::GetRealScreenHeight());
+                pIM->bMouseInMotion = true;
+            }
+        };
+        Point();
+        if (InterfaceManager* pIM = InterfaceManager::Instance(false, true))
+            pIM->SetCurrentFocusTarget(pHover, 0xFDD, 0);
+        c.kResult.BeginObject().MemberBool("hover", true).Member("matches", iMatches).Key("tile");
+        WriteTile(c.kResult, *pTile);
+        c.kStatus = "ui hover " + (pTile->kText.empty() ? pTile->kName : pTile->kText);
+        uint64_t uiUntil = GetFrame() + 4;
+        c.kPoll = [Point, uiUntil](Command& c) {
+            if (GetFrame() < uiUntil)
+            {
+                Point();
+                return CMD_PENDING;
+            }
+            WriteMenus(c.kResult);
+            c.kResult.EndObject();
+            return CMD_DONE;
+        };
+        return CMD_PENDING;
+    }
+    bool bMouse = c.Has("mouse") && c.Arg("mouse") != "false";
+    UiTile kTile = *pTile;
+    std::function<CommandStatus(Command&)> kAct = [bMouse, kTile, iMatches](Command& c) {
+        if (bMouse)
+            return MouseClick(c, kTile.fX + kTile.fW * 0.5f, kTile.fY + kTile.fH * 0.5f);
+        c.kResult.BeginObject().Member("matches", iMatches).Key("tile");
+        WriteTile(c.kResult, kTile);
+        c.kStatus = "ui click " + (kTile.kText.empty() ? kTile.kName : kTile.kText);
+        Activate(kTile.pTile);
+        return AfterFrames(c, 3);
+    };
+    if (MenuSettled(pMenu))
+        return kAct(c);
+    // Waits for the menu to fade in (3 s at most). kAct replaces this poll, so it runs from a copy and nothing of this
+    // lambda is touched after it.
+    double fStart = Now();
+    c.kPoll = [kAct, pMenu, fStart](Command& c) {
+        if (!MenuSettled(pMenu) && Now() - fStart < 3.0)
+            return CMD_PENDING;
+        std::function<CommandStatus(Command&)> kRun = kAct;
+        return kRun(c);
+    };
+    return CMD_PENDING;
+}
+
 // ---- misc ----------------------------------------------------------------------------------------------------------
 CommandStatus CmdPing(Command& c)
 {
@@ -888,6 +1537,9 @@ const Entry kCommands[] = {
     {"rows", CmdRows},       {"move", CmdMove},
     {"freeze", CmdFreeze},   {"unfreeze", CmdUnfreeze},
     {"ref", CmdRef},         {"refs", CmdRefs},
+    {"key", CmdKey},         {"pad", CmdPad},
+    {"click", CmdClick},     {"ui", CmdUi},
+    {"casters", CmdCasters},
 };
 }  // namespace
 

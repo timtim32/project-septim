@@ -1,0 +1,154 @@
+# Sky ambient agent check (add-sky-ambient 3.2), with sun shadows as in the user's ini. Per spot the world is held and
+# strength 0 (the weather's flat ambient) is compared with 50 (the default):
+#   - noon, shaded pixels (sunVis < 0.3): bluer with the sky ambient (blue/red up);
+#   - dawn and dusk warmer (the glow toward the sun), night bluer, the mean brightness within about 1-2%;
+#   - rain a little brighter, the Oblivion plane redder, Vilverin almost unchanged.
+# Values measured 2026-12-15 are in the comments. Shots of both sides go to build/macos/review/add-sky-ambient/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/sky-ambient.chk
+start --save "Save 9" --label sky-ambient
+wait shaders-idle
+console "fw 38eee"
+cam 47448 82945 329 71.0 2.6
+
+# ---- city-isle-12h
+console "set gamehour to 12"
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world --where sunVis<0.3
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-12h-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-12h-sky.png
+region full world --where sunVis<0.3
+# Shaded: b/r 1.247 flat, 1.474 sky.
+expect region.blue_red > ${off.blue_red}
+expect region.mean ~= ${off.mean} +- 0.01
+region full sky
+expect region.mean > 0.9
+expect region.mean < 1.1
+unfreeze world
+
+# ---- city-isle-6h
+console "set gamehour to 6"
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-6h-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-6h-sky.png
+region full world
+# Dawn: b/r 1.277 flat, 1.186 sky; mean 0.1662 and 0.1661.
+expect region.blue_red < ${off.blue_red}
+expect region.mean ~= ${off.mean} +- 0.005
+unfreeze world
+
+# ---- city-isle-19h
+console "set gamehour to 19"
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-19h-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-19h-sky.png
+region full world
+# Dusk: b/r 0.792 flat, 0.686 sky; mean 0.187 and 0.190.
+expect region.blue_red < ${off.blue_red}
+expect region.mean ~= ${off.mean} +- 0.005
+unfreeze world
+
+# ---- city-isle-23h
+console "set gamehour to 23"
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-23h-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-23h-sky.png
+region full world
+# Night: b/r 2.109 flat, 2.603 sky; mean 0.109 and 0.108 (not brighter than the flat ambient).
+expect region.blue_red > ${off.blue_red}
+expect region.mean <= ${off.mean}
+unfreeze world
+
+console "set gamehour to 12"
+console "fw 38ef2"
+wait seconds 8
+
+# ---- city-isle-rain
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-rain-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/city-isle-rain-sky.png
+region full world
+# Rain at noon: mean 0.231 flat, 0.245 sky.
+expect region.mean ~= ${off.mean} +- 0.02
+unfreeze world
+
+cam off
+console "coc OblivionRD001Entrance"
+wait in-world
+wait shaders-idle
+state
+expect state.worldspace == OblivionRD001
+
+# ---- oblivion-plane
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/oblivion-plane-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/oblivion-plane-sky.png
+region full world
+# Red sky, red ambient: b/r 0.235 flat, 0.215 sky; mean 0.190 and 0.186.
+expect region.blue_red <= ${off.blue_red}
+expect region.mean ~= ${off.mean} +- 0.01
+unfreeze world
+
+console "coc Vilverin"
+wait in-world
+wait shaders-idle
+state
+expect state.interior == true
+
+# ---- vilverin
+wait frames 90
+freeze world
+set Display:iSkyAmbientStrength 0
+wait frames 10
+region full world
+keep off
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/vilverin-flat.png
+set Display:iSkyAmbientStrength 50
+wait frames 10
+shot --scale 0.5 --out build/macos/review/add-sky-ambient/vilverin-sky.png
+region full world
+# Interior, cell ambient: mean 0.0531 flat, 0.0524 sky (ab mean_abs 0.0022).
+expect region.mean ~= ${off.mean} +- 0.002
+unfreeze world
+
+quit

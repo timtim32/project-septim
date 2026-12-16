@@ -94,6 +94,54 @@ inline void AfterSave() {}
 inline int ReleaseAllFrozen() { return 0; }
 #endif
 
+// Shadow caster record (Casters.cpp, add-caster-inspector): `vibctl casters` arms it for one frame; the shadow passes
+// then describe each map they consider and the accumulator reports the geometry each map collects. Callers test
+// g_bCasterArmed first, so an unarmed frame pays one branch.
+struct CasterMap
+{
+    int iKind = 0;              // 0 a sun cascade, 1 a point-light slot
+    int iIndex = 0;             // the cascade or the slot
+    bool bDrawn = false;        // drawn this frame; false: kept from uiDrawnFrame
+    uint64_t uiDrawnFrame = 0;  // the frame it was last drawn
+    float afCenter[3] = {};  // sun: the centre of the cascade's sphere, its radius (half the box) and the depth the
+    float fRadius = 0.0f;  // box reaches toward the sun beyond it; the light direction and the box's axes
+    float fBack = 0.0f;
+    float afDir[3] = {}, afRight[3] = {}, afUp[3] = {};
+    float afLight[3] = {};  // point: the light's position and range, and the light
+    float fRange = 0.0f;
+    const void* pLight = nullptr;
+};
+#ifdef VIBLIVION_DEV_TOOLS
+extern bool g_bCasterArmed;
+// A root the shadow passes hide this frame (sky, weather, water, grass, first person, the body, distant land).
+// Before the frame's shadow passes: a fresh record; abRecord false (the menu background, a capture into a texture)
+// records nothing.
+void CasterFrameBegin(bool abRecord);
+void CasterExcluded(const char* apName, const void* apRoot);
+void CasterMapBegin(const CasterMap& akMap);
+void CasterMapEnd();
+void CasterGeometry(const void* apGeometry);  // BSShaderAccumulator::RegisterObject while a map is open
+// After the frame's shadow passes (also when there were none), with each one's status line.
+void CasterFrameDone(const char* apSunStatus, const char* apPointStatus);
+// Report.cpp: Shift+F10 / F10 > Debug > Report issue asks for an issue report bundle (Viblivion-reports/); ReportFrame
+// builds it over the next frames at the safe point (called from Tick). Nothing outside a loaded world.
+void RequestReport();
+void ReportFrame();
+// The crosshair reference's answer as one line for the F10 overlay, refreshed twice a second while it is shown.
+const char* CasterCrosshairText();
+#else
+constexpr bool g_bCasterArmed = false;
+inline void CasterFrameBegin(bool) {}
+inline void CasterExcluded(const char*, const void*) {}
+inline void CasterMapBegin(const CasterMap&) {}
+inline void CasterMapEnd() {}
+inline void CasterGeometry(const void*) {}
+inline void CasterFrameDone(const char*, const char*) {}
+inline void RequestReport() {}
+inline void ReportFrame() {}
+inline const char* CasterCrosshairText() { return ""; }
+#endif
+
 #ifdef VIBLIVION_DEV_TOOLS
 // Copies the events with sequence number > auiAfter, oldest first, into apOut (at most aiMax); returns the count.
 // *apDropped gets how many matching events the ring had already overwritten.

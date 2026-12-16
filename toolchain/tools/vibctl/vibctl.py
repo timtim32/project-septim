@@ -19,7 +19,7 @@
 # Exit codes: 0 ok, 1 the command failed, 2 no game, 3 a timeout.
 #
 # Python 3, standard library only; run with python3 -I (the vibctl wrapper does).
-import argparse, datetime, fnmatch, glob, json, os, platform, shlex, shutil, signal, socket, subprocess, sys, time
+import argparse, datetime, fnmatch, glob, json, os, platform, re, shlex, shutil, signal, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -32,7 +32,7 @@ EXIT_OK, EXIT_FAILED, EXIT_NO_GAME, EXIT_TIMEOUT = 0, 1, 2, 3
 RUN_LIMIT = 600            # seconds; the game quits itself (fHarnessMaxRunTime) and the watchdog kills it 30 s later
 # Files the game writes in its working folder: never linked from the game folder, so a run writes its own.
 OUTPUT_PATTERNS = ('*.log', '*.csv', 'HarnessShot_*', '*.png', '*.bmp', 'VkShaderFail_*', 'VkTrace*', 'Shots',
-                   'vibctl.port', 'My Games', 'Local')
+                   'vibctl.port', 'My Games', 'Local', 'Viblivion-reports')
 
 
 class Failed(Exception):
@@ -190,6 +190,31 @@ def request(port, cmd, args=None, timeout=60.0):
     return json.loads(buf.split(b'\n', 1)[0].decode('utf-8', errors='replace'))
 
 
+def request_ref(port, cmd, args, timeout):
+    """request, after resolving `pick X Y` (args['_pick']) to the reference behind that pixel."""
+    if args and '_pick' in args:
+        args = dict(args)
+        x, y = args.pop('_pick')
+        r = request(port, 'pick', {'x': x, 'y': y}, 45.0)
+        if not r.get('ok'):
+            return r
+        d = r['result'].get('draw')
+        ref = d.get('reference', {}).get('ref') if isinstance(d, dict) else None
+        if (not ref or ref == '00000000') and cmd == 'casters' and isinstance(d, dict):
+            # No reference: the sky and the water are roots the passes hide; name the root from the draw.
+            text = (json.dumps(d.get('shader', {})) + ' ' + d.get('geometry', '') + ' ' + d.get('ps', '')).lower()
+            pick_root = 'water' if 'water' in text else 'sky' if any(
+                k in text for k in ('cloud', 'sky', 'star', 'moon', 'sun')) else None
+            if pick_root:
+                args['root'] = pick_root
+                return request(port, cmd, args, timeout)
+        if not ref or ref == '00000000':
+            what = d.get('geometry') if isinstance(d, dict) else r['result'].get('reason', 'nothing')
+            return {'ok': False, 'code': 'not-found', 'error': f'no reference at {x},{y} (the draw there: {what})'}
+        args['ref'] = ref
+    return request(port, cmd, args, timeout)
+
+
 def call(port, cmd, args=None, timeout=60.0):
     """The result of a command; raises Failed with the reply's error."""
     r = request(port, cmd, args, timeout)
@@ -209,15 +234,46 @@ def fmt_cam(c):
             + (' free' if c.get('free') else ''))
 
 
+def fmt_menus(r):
+    if not r.get('menus'):
+        return ''
+    focus = f' focus {r["focus"]}' + (f' "{r["focus_text"]}"' if r.get('focus_text') else '') if r.get('focus') else ''
+    return f' | menus {",".join(r["menus"])}{focus}'
+
+
+def fmt_tile(t):
+    label = f'"{t["text"]}"' if t['text'] else '-'
+    extra = (f' alpha {t["alpha"]:g}' if t.get('alpha') else '') + (f' user0 {t["user0"]:g}' if t.get('user0') else '')
+    return f'#{t["id"]:<4} {t["name"] or "-":<28} {label:<30} at {t["cx"]},{t["cy"]} ({t["w"]}x{t["h"]}){extra}'
+
+
+def fmt_ui(r):
+    if 'tiles' in r:
+        lines = [f'{r["menu"]}: {len(r["tiles"])} tiles'] + ['  ' + fmt_tile(t) for t in r['tiles']]
+        return '\n'.join(lines)
+    menus = f' | now {",".join(r["menus"]) or "no menu"}' if 'menus' in r else ''
+    if 'x' in r and 'tile' not in r:
+        return f'mouse click {r["x"]:.0f} {r["y"]:.0f}'
+    if 'tile' in r and 'matches' in r and 'menus' not in r and 'menu' in r:
+        return f'{r["menu"]}: ' + fmt_tile(r['tile']) + (f' ({r["matches"]} matches)' if r['matches'] > 1 else '')
+    if r.get('hover'):
+        return 'over ' + fmt_tile(r['tile'])
+    if 'tile' in r:
+        return 'clicked ' + fmt_tile(r['tile']) + menus
+    if 'menu' in r:
+        return f'opened {r["menu"]}' + menus
+    return 'closed' + menus
+
+
 def fmt_state(r):
     if not r.get('in_world'):
         return f'not in the world ({"loading" if r.get("loading") else "menu" if r.get("menu") else "starting"})' \
-               f' | {r["fps"]:.1f} fps'
+               f' | {r["fps"]:.1f} fps' + fmt_menus(r)
     place = f'interior {r["cell"]}' if r['interior'] else f'{r["worldspace"]} {r["cell"]}'
     p = r['player']
     return (f'{place} | player {p["x"]:.0f} {p["y"]:.0f} {p["z"]:.0f} {p["heading"]:.1f} | {fmt_cam(r["camera"])} | '
             f'{r["hour"]:.2f}h {r["weather"]} | {r["fps"]:.1f} fps {r["frame_ms"]:.2f} ms'
-            + (' | world frozen' if r.get('world_frozen') else ''))
+            + (' | world frozen' if r.get('world_frozen') else '') + fmt_menus(r))
 
 
 def fmt_inactive(r):
@@ -252,8 +308,15 @@ def fmt_ref(r):
         state = ' | frozen' if r.get('frozen') else (' | processing off' if not r.get('processing') else '')
     if r.get('disabled'):
         state += ' | disabled'
+    scene = ''
+    if r.get('model'):
+        scene = f' | {r["model"]}'
+    if r.get('bound'):
+        scene += f' r {r["bound"]["radius"]:.0f}'
+    if r.get('root'):
+        scene += f' | under {r["root"]}' + (' | vwd' if r.get('vwd') else '') + (' | hidden' if r.get('hidden') else '')
     return (f'{r["ref"]} {name} (base {r["base"]["id"]}) {r["x"]:.1f} {r["y"]:.1f} {r["z"]:.1f} '
-            f'h {r["heading"]:.1f} | {where}{state}')
+            f'h {r["heading"]:.1f} | {where}{state}{scene}')
 
 
 def fmt_draw(d):
@@ -290,8 +353,12 @@ def fmt_probe(cmd, r):
                 return f'region {box} {r["buffer"]}: no values ({r.get("absent_reason", "")}) | {head}'
             line = (f'region {box} {r["buffer"]}: mean {r["mean"]:.4g} min {r["min"]:.4g} max {r["max"]:.4g} '
                     f'p5 {r["p5"]:.4g} p50 {r["p50"]:.4g} p95 {r["p95"]:.4g} | {r["with_value"]}/{r["pixels"]} px')
+            if 'mean_rgb' in r:
+                line += ' | rgb ' + ' '.join(f'{c:.3f}' for c in r['mean_rgb']) + f' b/r {r["blue_red"]}'
             if 'clipped_pct' in r:
                 line += f' | clipped {r["clipped_pct"]}%'
+            if r.get('where'):
+                line += f' | where {r["where"]} ({r["excluded"]} left out)'
             if r.get('absent'):
                 line += f' | {r["absent"]} absent: {r["absent_reason"]}'
             return line + f' | {head}'
@@ -408,6 +475,20 @@ def fmt_result(cmd, reply):
         if cmd == 'freeze':
             line = 'frozen: ' + line + f' | {r["frozen_count"]} frozen'
         return line
+    if cmd == 'casters':
+        lines = [f'casters frame {r["frame"]:.0f}' + (f' {r["ref"]} {r["editor_id"]}' if 'editor_id' in r else '')
+                 + (f' root {r["root"]}' if 'root' in r and 'editor_id' not in r else '')]
+        for m in r.get('maps', []):
+            extra = f', light {m["light"]} range {m["range"]:.0f}' if m['kind'] == 'point' else ''
+            kept = '' if m['redrawn'] else f' (kept from frame {m["drawn_frame"]:.0f})'
+            parts = f' ({m["parts"]} of {m["parts_shown"]} shapes)' if m['drawn'] and 'parts' in m else ''
+            lines.append(f'  {m["map"]:<10} {m["reason"]}{parts}' + (f': {m["detail"]}' if m['detail'] and not m['drawn'] else '')
+                         + f'  [{m["casters"]} casters{extra}]{kept if m["drawn"] else ""}')
+        if not r['map_count']:
+            lines.append(f'  no shadow maps this frame (sun: {r["sun"]}; point lights: {r["point_lights"]})')
+        if r.get('dump'):
+            lines.append(f'  dump {r["dump"]}')
+        return '\n'.join(lines)
     if cmd == 'refs':
         lines = [f'{e["distance"]:7.0f}  ' + fmt_ref(e) for e in r['refs']]
         lines.append(f'{r["count"]} within {r["radius"]:.0f}' + (f' ({r["skipped"]} not shown)' if r['skipped'] else ''))
@@ -441,6 +522,14 @@ def fmt_result(cmd, reply):
         return f'{r["path"]} {r["width"]}x{r["height"]}'
     if cmd == 'overlay':
         return f'overlay {"on" if r["visible"] else "off"}'
+    if cmd == 'key':
+        return 'key ' + ('+'.join([m for b, m in ((1, 'shift'), (2, 'ctrl'), (4, 'alt')) if r['mods'] & b] + [r['key']]))
+    if cmd == 'pad':
+        return f'pad {r["button"]}'
+    if cmd == 'click':
+        return f'click {r["x"]:.0f} {r["y"]:.0f} {r["button"]}'
+    if cmd == 'ui':
+        return fmt_ui(r)
     if cmd in ('probe', 'region', 'line', 'temporal', 'pick', 'draws', 'coverage'):
         return fmt_probe(cmd, r)
     if cmd == 'ab':
@@ -502,16 +591,48 @@ def parse_command(words):
         except ValueError:
             raise Failed(usage)
         return cmd, dict(ref=rest[0], **dict(zip(('x', 'y', 'z', 'heading'), nums))), timeout
+    # `ref pick X Y` and `casters pick X Y`: the reference behind a pixel, through the probe draw table (request_ref).
+    if cmd in ('ref', 'casters') and rest[:1] == ['pick']:
+        if len(rest) < 3:
+            raise Failed(f'vibctl {cmd} pick X Y')
+        try:
+            x, y = int(rest[1]), int(rest[2])
+        except ValueError:
+            raise Failed(f'vibctl {cmd} pick X Y')
+        rest = ['__pick__'] + rest[3:]
+        pick = {'_pick': [x, y]}
+    else:
+        pick = {}
+    if cmd == 'casters':
+        p.add_argument('ref', nargs='?')
+        p.add_argument('--dump')
+        p.add_argument('--root')
+        o = parse_args(p, rest)
+        if not o.ref and not o.dump and not o.root:
+            raise Failed('vibctl casters REF|crosshair|pick X Y|--root sky|water|... [--dump FILE] | casters --dump FILE')
+        args = dict(pick)
+        if o.ref and o.ref != '__pick__':
+            args['ref'] = o.ref
+        if o.root:
+            args['root'] = o.root
+        if o.dump:
+            args['dump'] = os.path.abspath(o.dump)
+        return cmd, args, 30.0
+    if cmd == 'ref' and pick:
+        return cmd, pick, 45.0
     if cmd in ('freeze', 'unfreeze', 'ref'):
         if len(rest) != 1:
             raise Failed({'freeze': 'vibctl freeze REF|world', 'unfreeze': 'vibctl unfreeze REF|all|world',
-                          'ref': 'vibctl ref REF'}[cmd])
+                          'ref': 'vibctl ref REF|crosshair|pick X Y'}[cmd])
         return cmd, {'ref': rest[0]}, timeout
     if cmd == 'refs':
         p.add_argument('--radius', type=float)
         p.add_argument('--all', action='store_true')
+        p.add_argument('--model')
         o = parse_args(p, rest)
         args = {'all': 1} if o.all else {}
+        if o.model:
+            args['model'] = o.model
         if o.radius is not None:
             args['radius'] = o.radius
         return cmd, args, timeout
@@ -573,6 +694,53 @@ def parse_command(words):
         if rest not in (['on'], ['off']):
             raise Failed('vibctl overlay on|off')
         return cmd, {'state': rest[0]}, timeout
+    # Input for self-tests: a press, held, then released; the reply comes once the game has seen the release.
+    if cmd == 'key':
+        p.add_argument('key', nargs='+')
+        p.add_argument('--mod', default='')
+        p.add_argument('--hold', type=float)
+        o = parse_args(p, rest)
+        args = {'key': ' '.join(o.key), 'mod': o.mod}
+        if o.hold is not None:
+            args['hold'] = o.hold
+        return cmd, args, timeout
+    if cmd == 'pad':
+        p.add_argument('button')
+        p.add_argument('--hold', type=float)
+        o = parse_args(p, rest)
+        return cmd, {k: v for k, v in (('button', o.button), ('hold', o.hold)) if v is not None}, timeout
+    if cmd == 'click':
+        p.add_argument('x', type=float)
+        p.add_argument('y', type=float)
+        p.add_argument('--right', action='store_true')
+        p.add_argument('--hold', type=float)
+        o = parse_args(p, rest)
+        args = {'x': o.x, 'y': o.y}
+        if o.right:
+            args['right'] = 1
+        if o.hold is not None:
+            args['hold'] = o.hold
+        return cmd, args, timeout
+    # Menus as tiles (README "Input"): list, find and click by id, name or text; open a menu by the player's route.
+    if cmd == 'ui':
+        if not rest or rest[0] not in ('list', 'find', 'click', 'hover', 'open', 'close'):
+            raise Failed('vibctl ui list|find|click|hover|open|close ...')
+        p.add_argument('verb')
+        p.add_argument('arg', nargs='*')
+        p.add_argument('--menu')
+        p.add_argument('--all', action='store_true')
+        p.add_argument('--mouse', action='store_true')
+        o = parse_args(p, rest)
+        args = {'verb': o.verb}
+        if o.arg:
+            args['arg'] = ' '.join(o.arg)
+        if o.menu:
+            args['menu'] = o.menu
+        if o.all:
+            args['all'] = 1
+        if o.mouse:
+            args['mouse'] = 1
+        return cmd, args, max(timeout, 15.0)
     # Render probes (README "Render probes"): the first query turns probe mode on and may wait for its shaders.
     probe_timeout = 45.0
     if cmd in ('probe', 'pick'):
@@ -585,9 +753,13 @@ def parse_command(words):
         p.add_argument('where', nargs='*')
         if cmd == 'temporal':
             p.add_argument('--frames', type=int, default=30)
+        if cmd == 'region':
+            p.add_argument('--where', dest='filter')
         o = parse_args(p, rest)
         words = list(o.where)
         args = {}
+        if getattr(o, 'filter', None):
+            args['where'] = o.filter
         if cmd != 'coverage':
             if not words:
                 raise Failed(f'vibctl {cmd} NAME|X0 Y0 X1 Y1 BUFFER' + (' --frames N' if cmd == 'temporal' else ''))
@@ -687,12 +859,15 @@ def make_run(a, build, exe, gdir):
             shutil.copy2(p, os.path.join(dst_personal, f))
     if os.path.isdir(os.path.join(user, 'Local')):
         link(os.path.join(user, 'Local'), os.path.join(run, 'Local'))   # Plugins.txt, read only
-    save = find_save(os.path.join(src_personal, 'Saves'), a.save)
+    report = getattr(a, 'report_dir', '')
+    save = glob.glob(os.path.join(report, '*.ess'))[0] if report else find_save(os.path.join(src_personal, 'Saves'), a.save)
     for ext in ('.ess', '.obse'):
         p = os.path.splitext(save)[0] + ext
         if os.path.exists(p):
             shutil.copy2(p, os.path.join(dst_personal, 'Saves'))
-    text = open(os.path.join(src_personal, 'Oblivion.ini'), 'rb').read().decode('latin-1')
+    # A report's own Oblivion.ini: its settings as they were.
+    ini = os.path.join(report, 'Oblivion.ini') if report else os.path.join(src_personal, 'Oblivion.ini')
+    text = open(ini, 'rb').read().decode('latin-1')
     # Harness keys other tools may have left, then the run defaults, the fast load, the harness, then --set.
     keys = [('General', 'sHarnessConsole', ''), ('General', 'sHarnessTour', ''), ('General', 'fHarnessTurnRate', '0'),
             ('General', 'fHarnessMoveSpeed', '0'), ('General', 'iHarnessCellTest', '0'),
@@ -743,10 +918,48 @@ def watchdog(run):
     say(state='exited', pid=proc.pid, code=proc.returncode, killed=killed)
 
 
+def report_dirs(build, gdir):
+    """Every report bundle: the user's game folder's Viblivion-reports, then each run's, oldest first."""
+    dirs = glob.glob(os.path.join(gdir, 'Viblivion-reports', '*-*'))
+    dirs += glob.glob(os.path.join(runs_dir(build), '*', 'Viblivion-reports', '*-*'))
+    return sorted((d for d in dirs if os.path.isfile(os.path.join(d, 'report.json'))), key=os.path.basename)
+
+
+def find_report(build, gdir, name):
+    if os.path.isfile(os.path.join(name, 'report.json')):
+        return os.path.abspath(name)
+    hits = [d for d in report_dirs(build, gdir) if os.path.basename(d).startswith(name) or name in os.path.basename(d)]
+    if not hits:
+        raise Failed(f'no report "{name}" (vibctl reports lists them)')
+    return hits[-1]
+
+
+def cmd_reports(a):
+    build = build_dir(a)
+    gdir = game_dir(a, build)
+    found = report_dirs(build, gdir)
+    for d in found[-20:]:
+        try:
+            r = json.load(open(os.path.join(d, 'report.json')))
+        except (OSError, ValueError):
+            continue
+        st = r.get('state', {})
+        cam = st.get('camera', {})
+        draw = r.get('pick', {}).get('draw', {})
+        ref = draw.get('reference', {}).get('ref', '') if isinstance(draw, dict) else ''
+        where = 'user' if os.path.dirname(os.path.dirname(d)) == gdir else 'run'
+        print(f'{os.path.basename(d):<44} {where:<4} {st.get("worldspace") or st.get("cell", "")} '
+              f'{st.get("hour", 0):.2f}h cam {cam.get("x", 0):.0f} {cam.get("y", 0):.0f} {cam.get("z", 0):.0f}'
+              f'{" free" if cam.get("free") else ""}' + (f' | crosshair {ref}' if ref else '') + f'\n    {d}')
+    if not found:
+        print('(no reports)')
+
+
 def cmd_start(a):
     build = build_dir(a)
     exe = exe_path(build)
     gdir = game_dir(a, build)
+    a.report_dir = find_report(build, gdir, a.report) if getattr(a, 'report', '') else ''
     probe = RunLock(gdir)
     if probe.try_take():
         probe.release()
@@ -789,6 +1002,16 @@ def cmd_start(a):
     if a.mark:
         r = call(port, 'mark', {'name': a.mark}, timeout=90)
         print(fmt_result('mark', r))
+    if a.report_dir:
+        # The save puts the player, weather and NPCs back; the free camera and the hour are put back from the state.
+        st = json.load(open(os.path.join(a.report_dir, 'report.json'))).get('state', {})
+        cam = st.get('camera', {})
+        call(port, 'console', {'command': f'set gamehour to {st.get("hour", 12):.3f}'})
+        if cam.get('free'):
+            call(port, 'cam', {k: cam[k] for k in ('x', 'y', 'z', 'heading', 'pitch')})
+        call(port, 'wait', {'what': 'frames', 'frames': 10, 'timeout': 30}, timeout=40)
+        print(f'report {os.path.basename(a.report_dir)}: {st.get("worldspace") or st.get("cell")} '
+              f'{st.get("hour", 0):.2f}h' + (' free camera' if cam.get('free') else ''))
     ev = call(port, 'events', {'type': 'load'})['result']['events']
     print('load: ' + '; '.join(e['text'] for e in ev))
 
@@ -968,12 +1191,53 @@ def check_lines(a, path, started):
     print(f'== {path}')
     fails = 0
     last_cmd, last = None, None
+    kept = {}   # keep NAME: a result to compare later ones with, as ${NAME.path}
     port = None
+
+    def substitute(text):
+        def value(m):   # ${NAME.path} or ${NAME.path*FACTOR}
+            ref, _, factor = m.group(1).partition('*')
+            name, _, key = ref.partition('.')
+            if name not in kept:
+                raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: nothing kept as {name}')
+            try:
+                v = get_path(kept[name], key) if key else kept[name]
+            except (KeyError, IndexError):
+                raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: no such field')
+            if factor:
+                try:
+                    v = round(float(v) * float(factor), 6)
+                except (TypeError, ValueError):
+                    raise Failed(f'{path}:{n}: ${{{m.group(1)}}}: not a number')
+            return v if isinstance(v, str) else json.dumps(v)
+        return re.sub(r'\$\{([^}]+)\}', value, text)
+
     for n, raw in enumerate(open(path, encoding='utf-8'), 1):
         line = raw.strip()
         if not line or line.startswith('#'):
             continue
+        line = substitute(line)
         words = shlex.split(line)
+        if words[0] == 'keep':
+            if len(words) != 2 or last is None:
+                raise Failed(f'{path}:{n}: keep NAME (after a command)')
+            kept[words[1]] = last.get('result', {})
+            continue
+        if words[0] == 'sh':   # a shell command from the folder vibctl runs in; a non-zero exit fails the check
+            p = subprocess.run(line[2:].strip(), shell=True, capture_output=True, text=True)   # the line as written
+            res = {'exit': p.returncode, 'out': p.stdout.strip()}
+            try:   # a command that prints one JSON object: its fields, for expect
+                parsed = json.loads(res['out'].splitlines()[-1]) if res['out'] else None
+                if isinstance(parsed, dict):
+                    res.update(parsed)
+            except ValueError:
+                pass
+            last_cmd, last = 'sh', {'ok': p.returncode == 0, 'result': res}
+            if p.returncode:
+                print(f'FAIL {path}:{n}: {line}: exit {p.returncode} {p.stderr.strip()}')
+                return fails + 1
+            print(f'ok   {line}')
+            continue
         if words[0] == 'start':
             sub = argparse.Namespace(**vars(a))
             o = start_parser().parse_args(words[1:])
@@ -1001,10 +1265,12 @@ def check_lines(a, path, started):
                 ok = compare(actual, op, expected)
             except (KeyError, IndexError):
                 actual, ok = '<missing>', False
-            except ValueError as e:
+            except (ValueError, TypeError) as e:
                 actual, ok = f'<not comparable: {e}>', False
             if ok:
-                print(f'PASS {p} {op} {expected}')
+                shown = json.dumps(actual)
+                print(f'PASS {p} {op} {expected}' + (f' ({shown})' if shown != json.dumps(expected) and len(shown) < 80
+                                                     else ''))
             else:
                 fails += 1
                 print(f'FAIL {p}: {actual if isinstance(actual, str) and actual.startswith("<") else json.dumps(actual)}'
@@ -1020,7 +1286,7 @@ def check_lines(a, path, started):
             print(f'ok   {line}')
             continue
         cmd, args, timeout = parse_command(words)
-        r = request(port, cmd, args, timeout)
+        r = request_ref(port, cmd, args, timeout)
         if cmd == 'ab':
             ab_composite(r)
         last_cmd, last = cmd, r
@@ -1037,6 +1303,8 @@ def check_lines(a, path, started):
 def start_parser():
     p = argparse.ArgumentParser(prog='vibctl start', add_help=False)
     p.add_argument('--save', default='')
+    p.add_argument('--report', default='', help='start from an issue report bundle (vibctl reports): its save, '
+                   'settings, camera and hour')
     p.add_argument('--mark', default='')
     p.add_argument('--set', action='append', default=[])
     p.add_argument('--label', default='')
@@ -1073,6 +1341,9 @@ def main(argv):
         if a.words[0] == 'runs':
             cmd_runs(a)
             return EXIT_OK
+        if a.words[0] == 'reports':
+            cmd_reports(a)
+            return EXIT_OK
         if a.words[0] == 'sweep-settings':
             return EXIT_OK if not cmd_sweep(a, a.words[1:])['failures'] else EXIT_FAILED
         if a.words[0] == 'check':
@@ -1080,7 +1351,7 @@ def main(argv):
             return EXIT_OK if not fails else EXIT_FAILED
         cmd, args, timeout = parse_command(a.words)
         port, _ = find_target(a)
-        r = request(port, cmd, args, timeout)
+        r = request_ref(port, cmd, args, timeout)
         if cmd == 'ab':
             ab_composite(r)
         if a.json:

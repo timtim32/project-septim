@@ -280,6 +280,7 @@ void Tick()
     SetFrame(GetFrame() + 1);
     CommandsFrame();
     WatcherFrame();
+    ReportFrame();
     // At most a few commands a frame, so a burst cannot stall it; a pending one holds the queue until it finishes.
     for (int i = 0; i < 16; i++)
     {

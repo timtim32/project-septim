@@ -1,0 +1,91 @@
+# Caster inspector agent check (add-caster-inspector 1.1, 2.1-2.3, 3.1, 4.2). One run from Save 9:
+# City Isle at 13:00 (a maple with a visible shadow drawn in its cascades, the dump agreeing; sky and water an excluded
+# root; ref pick and pick naming the same reference; arming the record leaves the image as it was), the Market
+# District's outer wall at the marks ICMarketDistrict-130024 (13:15) and ICMarketDistrict-145432 (15:00), and Vilverin
+# with the player's torch (a wall beside it drawn in the torch's slot, an object beyond its range out of range).
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/caster-inspector.chk
+start --save "Save 9" --label caster-inspector
+wait shaders-idle
+console "set gamehour to 13"
+wait frames 60
+freeze world
+wait frames 20
+shot --scale 0.5 --out build/macos/review/add-caster-inspector/city-isle-13h.png
+# ---- the maple by the dock (TreeSugarMapleFreeSU.spt, 693 units away): drawn in every cascade, and in the dump
+refs --all --radius 1000 --model treesugarmaplefree
+expect refs.refs.0.ref == 000669BD
+expect refs.refs.0.vwd == true
+casters 000669BD --dump build/macos/review/add-caster-inspector/city-isle-casters.txt
+expect casters.cascade0 == drawn
+expect casters.cascade1 == drawn
+expect casters.maps.0.parts >= 1
+sh grep -c '^000669BD' build/macos/review/add-caster-inspector/city-isle-casters.txt
+# ---- sky and water through pixels: no reference, an excluded root
+casters pick 1200 200
+expect casters.root == sky
+expect casters.cascade0 == excluded root
+casters pick 400 1320
+expect casters.root == water
+expect casters.cascade2 == excluded root
+# ---- ref pick names the reference pick finds (the dock's planks)
+pick 1200 1250
+keep picked
+ref pick 1200 1250
+expect ref.ref == ${picked.draw.reference.ref}
+expect ref.model contains .NIF
+# ---- arming the record changes nothing: the held frame before and after casters
+region full world
+keep before
+casters 000669BD
+region full world
+expect region.mean == ${before.mean}
+expect region.p95 == ${before.p95}
+# ---- F10: the sun shadow section's casters line for the crosshair (shot of the panel)
+overlay on
+wait frames 60
+shot --out build/macos/review/add-caster-inspector/overlay-casters.png
+overlay off
+unfreeze world
+# ---- Market District, the outer wall ICOuterWall01 (00165F70), 13:15 and 15:00
+mark ICMarketDistrict-130024
+wait shaders-idle
+console "set gamehour to 13.25"
+wait frames 60
+freeze world
+refs --all --radius 6000 --model icouterwall01
+expect refs.refs.0.ref == 00165F70
+expect refs.refs.0.root contains ObjectLODRoot
+casters 00165F70
+expect casters.cascade0 == drawn
+expect casters.cascade1 == drawn
+expect casters.cascade2 == drawn
+shot --scale 0.5 --out build/macos/review/add-caster-inspector/market-130024.png
+unfreeze world
+mark ICMarketDistrict-145432
+wait shaders-idle
+console "set gamehour to 15"
+wait frames 60
+freeze world
+casters 00165F70
+expect casters.cascade1 == drawn
+expect casters.cascade2 == drawn
+shot --scale 0.5 --out build/macos/review/add-caster-inspector/market-145432.png
+unfreeze world
+cam off
+# ---- Vilverin with the player's torch (slot 0): the entrance door beside it drawn, a barrel 1600 away out of range
+console "coc Vilverin"
+wait in-world
+wait shaders-idle
+console "player.additem 0002CF9F 1"
+console "player.equipitem 0002CF9F"
+wait frames 60
+freeze world
+wait frames 5
+casters 00016B61
+expect casters.slot0 == drawn
+casters 0006EED5
+expect casters.slot0 == light out of range
+casters --dump build/macos/review/add-caster-inspector/vilverin-casters.txt
+expect casters.map_count >= 1
+unfreeze world
+quit

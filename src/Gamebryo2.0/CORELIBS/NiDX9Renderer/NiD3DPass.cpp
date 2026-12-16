@@ -437,6 +437,13 @@ void NiD3DPass::DeleteThis()
         delete this;
         return;
     }
+#ifdef VIBLIVION
+    // Port fix: the shaders' static pass arrays (SpeedTreeBranchShader's g_aspSpeedTreeBranchPasses and the like) are
+    // destroyed by exit() after the renderer's shutdown freed the pass pool; releasing into it then dereferenced NULL.
+    // With the pool gone the process is ending: leave the pass and what it holds to the OS.
+    if (!ms_pkPassPool)
+        return;
+#endif
     m_spPixelConstantMap = 0;
     m_spPixelShader = 0;
     m_spVertexConstantMap = 0;

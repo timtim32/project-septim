@@ -24,6 +24,8 @@
 #include "RHI/RHI.h"
 #include "TESShared/BSTimer.h"
 #include "TESShared/GridCell.h"
+#include "TESShared/ModelLoader.h"
+#include "TESShared/TESModel.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESFullName.h"
 #include "TESShared/TESObjectCELL.h"
@@ -130,6 +132,31 @@ void WriteRefFields(JsonWriter& w, TESObjectREFR* apRef)
     WritePlace(w, apRef);
     w.MemberBool("disabled", apRef->GetDisabled());
     w.MemberBool("actor", apRef->IsActor());
+    // Scene fields (add-caster-inspector): the model, the world bound of the 3D, the reference's "visible when
+    // distant" flag (its LOD stands in for it beyond the loaded cells) and where the 3D hangs in the scene.
+    TESModel* pModel = pBase && pModelLoader ? pModelLoader->GetModelForBoundObject(pBase, apRef) : nullptr;
+    const char* pPath = pModel ? pModel->GetModel() : nullptr;
+    w.Member("model", pPath ? pPath : "");
+    w.MemberBool("vwd", (apRef->GetFormFlags() >> 15) & 1);
+    if (NiAVObject* p3D = apRef->Get3D())
+    {
+        const NiBound& b = p3D->GetWorldBound();
+        w.Key("bound").BeginObject().Member("x", b.m_kCenter.x).Member("y", b.m_kCenter.y);
+        w.Member("z", b.m_kCenter.z).Member("radius", b.m_fRadius).EndObject();
+        // Where it hangs: the node names from below the scene root down (two levels), and its own parent's.
+        std::vector<NiAVObject*> kChain;
+        for (NiAVObject* p = p3D->GetParent(); p && p->GetParent(); p = p->GetParent())
+            kChain.push_back(p);
+        std::string kRoot;
+        for (int i = (int)kChain.size() - 1, n = 0; i >= 0 && n < 2; i--, n++)
+        {
+            const char* pName = kChain[i]->GetName();
+            kRoot += std::string(kRoot.empty() ? "" : " / ") + (pName && *pName ? pName : "(unnamed)");
+        }
+        const char* pParent = p3D->GetParent() ? p3D->GetParent()->GetName() : nullptr;
+        w.Member("root", kRoot).Member("parent", pParent ? pParent : "");
+        w.MemberBool("hidden", p3D->GetAppCulled());
+    }
     if (apRef->IsActor())
     {
         w.MemberBool("processing", ((Actor*)apRef)->bProcessMe);
@@ -345,6 +372,10 @@ CommandStatus CmdRefs(Command& c)
         return c.Fail("not in the world", "state");
     float fRadius = (float)c.Num("radius", 2000.0);
     bool bAll = c.Arg("all") == "1";
+    // --model TEXT: only references whose model path contains it (any case), e.g. "wall".
+    std::string kModel = c.Arg("model");
+    for (char& ch : kModel)
+        ch = (char)tolower((unsigned char)ch);
     NiPoint3 kCam = GetCameraInfo().kPos;
     std::vector<TESObjectCELL*> kCells;
     if (TESObjectCELL* pInterior = tes->GetInterior())
@@ -369,8 +400,19 @@ CommandStatus CmdRefs(Command& c)
             NiPoint3 k = pRef->GetLocationOnReference();
             float dx = k.x - kCam.x, dy = k.y - kCam.y, dz = k.z - kCam.z;
             float fDist = sqrtf(dx * dx + dy * dy + dz * dz);
-            if (fDist <= fRadius)
-                kHits.push_back(std::make_pair(fDist, pRef));
+            if (fDist > fRadius)
+                continue;
+            if (!kModel.empty())
+            {
+                TESBoundObject* pBase = pRef->GetObjectReference();
+                TESModel* pM = pBase && pModelLoader ? pModelLoader->GetModelForBoundObject(pBase, pRef) : nullptr;
+                std::string kPath = pM && pM->GetModel() ? pM->GetModel() : "";
+                for (char& ch : kPath)
+                    ch = (char)tolower((unsigned char)ch);
+                if (kPath.find(kModel) == std::string::npos)
+                    continue;
+            }
+            kHits.push_back(std::make_pair(fDist, pRef));
         }
     }
     std::sort(kHits.begin(), kHits.end(),

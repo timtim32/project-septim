@@ -1,0 +1,59 @@
+# Difference masks of the measured effects (measure-render-costs 4.2), on the ultrawide window (3440x1378, which the
+# 3024-wide display fits as 3024x1210). Each effect A/B on one held frame (vibctl ab); the composites (A, B, difference
+# x8) are copied to build/macos/review/measure-render-costs. City Isle 13:00 clear: ambient occlusion, contact shadows, sky ambient and sun shadows change
+# the scene and leave a patch of open sky (1000 20 1800 140) nearly untouched; Weye in rain at 10:00 with volumetric
+# lighting off: the height fog; Great Forest at 07:00: volumetric lighting.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/cost-masks.chk
+start --save "Save 9" --set "Display:iSize W=3440" --set "Display:iSize H=1378" --label cost-masks
+wait shaders-idle
+console "fw 38eee"
+console "set gamehour to 13"
+wait frames 90
+ab Display:iSSAOStrength 0 111 --buffers final
+expect ab.buffers.final.changed_pct > 5
+sh cp "$(ls -t build/macos/runs/*-cost-masks/Shots/ab-*.png | head -1)" build/macos/review/measure-render-costs/mask-AO-city-isle.png
+ab Display:iSSAOStrength 0 111 --buffers final --region 1000 20 1800 140
+expect ab.buffers.final.changed_pct < 0.5
+ab Display:iContactShadowStrength 0 100 --buffers final
+expect ab.buffers.final.changed_pct > 5
+sh cp "$(ls -t build/macos/runs/*-cost-masks/Shots/ab-*.png | head -1)" build/macos/review/measure-render-costs/mask-CS-city-isle.png
+ab Display:iContactShadowStrength 0 100 --buffers final --region 1000 20 1800 140
+expect ab.buffers.final.changed_pct < 2
+ab Display:iSkyAmbientStrength 0 50 --buffers final
+expect ab.buffers.final.changed_pct > 20
+sh cp "$(ls -t build/macos/runs/*-cost-masks/Shots/ab-*.png | head -1)" build/macos/review/measure-render-costs/mask-SKY-city-isle.png
+ab Display:iSkyAmbientStrength 0 50 --buffers final --region 1000 20 1800 140
+expect ab.buffers.final.changed_pct < 2
+ab Display:iSunShadowQuality 0 2 --buffers final
+expect ab.buffers.final.changed_pct > 5
+sh cp "$(ls -t build/macos/runs/*-cost-masks/Shots/ab-*.png | head -1)" build/macos/review/measure-render-costs/mask-SUN-city-isle.png
+ab Display:iSunShadowQuality 0 2 --buffers final --region 1000 20 1800 140
+expect ab.buffers.final.changed_pct < 0.5
+# ---- height fog at Weye in rain (volumetric lighting replaces it while on, so off here)
+console "coc WeyeExterior"
+wait in-world
+wait shaders-idle
+console "fw 38ef2"
+console "set gamehour to 10"
+console "player.setangle z 90"
+set Display:iVolumetricQuality 0
+wait frames 120
+ab Display:iHeightFogDensity 0 100 --buffers final
+expect ab.buffers.final.changed_pct > 20
+sh cp "$(ls -t build/macos/runs/*-cost-masks/Shots/ab-*.png | head -1)" build/macos/review/measure-render-costs/mask-FOG-weye.png
+# ---- volumetric lighting in the Great Forest
+console "coc CeyatatarExterior"
+wait in-world
+wait shaders-idle
+console "fw 38eee"
+console "set gamehour to 7"
+console "player.setpos x -23620"
+console "player.setpos y 30630"
+console "player.setpos z 3500"
+console "player.setangle z -30"
+wait shaders-idle
+wait frames 120
+ab Display:iVolumetricQuality 0 3 --buffers final
+expect ab.buffers.final.changed_pct > 20
+sh cp "$(ls -t build/macos/runs/*-cost-masks/Shots/ab-*.png | head -1)" build/macos/review/measure-render-costs/mask-VOL-forest.png
+quit

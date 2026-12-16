@@ -1,0 +1,218 @@
+# Video menu agent check (modernize-video-menu 3.3 and 5.2), with vibctl ui (menus by tile). Run one: a 21:9 window
+# (3024x1296) from Save 9 at noon: the menu opens on Display and fits; every tab by text, by mouse, by pad (LB/RB) and
+# keys (Q/E) with wrap-around and the pad focus on the first row; MSAA 4x greys the depth effects with the reason in
+# the panel; High then Low changes the world behind the menu; one row change reads Custom; Revert brings back the
+# opening image; a new resolution left alone reverts after 15 s. Run two: 1920x1080 at UI Scale 150%: the menu fits
+# on two tabs (frame, list, panel, tabs and footer inside the window; no row label running into its arrow). Shots in build/macos/review/modernize-video-menu/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/video-menu.chk
+start --save "Save 9" --label video-menu --set "Display:iSize W=3024" --set "Display:iSize H=1296" --set Display:iPostAA=2
+wait shaders-idle
+console "set gamehour to 12"
+wait frames 60
+region full world
+keep before
+ui open video
+expect ui.menus.0 == VideoMenu
+ui find sp_tab0_sel --all
+expect ui.tile.alpha == 255
+# The world behind the menu is drawn into a texture (no probe taps): its shots outside the frame are compared.
+shot --scale 0.25 --out build/macos/review/modernize-video-menu/q-open.png
+shot --scale 0.5 --out build/macos/review/modernize-video-menu/open-21x9.png
+sh python3 toolchain/tools/checks/ui_fits.py
+expect sh.found >= 6
+expect sh.outside == 0
+expect sh.overlaps == 0
+# ---- tabs by their text, then by the mouse
+ui click Graphics
+ui find sp_tab1_sel --all
+expect ui.tile.alpha == 255
+ui click Lighting
+ui find sp_tab2_sel --all
+expect ui.tile.alpha == 255
+ui click Effects
+ui find sp_tab3_sel --all
+expect ui.tile.alpha == 255
+ui click Detail
+ui find sp_tab4_sel --all
+expect ui.tile.alpha == 255
+ui click Interface
+ui find sp_tab5_sel --all
+expect ui.tile.alpha == 255
+ui click Display --mouse
+wait frames 5
+ui find sp_tab0_sel --all
+expect ui.tile.alpha == 255
+ui click Effects --mouse
+wait frames 5
+ui find sp_tab3_sel --all
+expect ui.tile.alpha == 255
+# ---- pad and keys, both ends wrap; the pad focus goes to the first row
+ui click Display
+pad LB
+ui find sp_tab5_sel --all
+expect ui.tile.alpha == 255
+pad RB
+ui find sp_tab0_sel --all
+expect ui.tile.alpha == 255
+ui find "#1000"
+keep first
+ui find sp_row_sel --all
+expect ui.tile.cy ~= ${first.tile.cy} +- 20
+key E
+ui find sp_tab1_sel --all
+expect ui.tile.alpha == 255
+key Q
+ui find sp_tab0_sel --all
+expect ui.tile.alpha == 255
+key Q
+ui find sp_tab5_sel --all
+expect ui.tile.alpha == 255
+key E
+ui find sp_tab0_sel --all
+expect ui.tile.alpha == 255
+# ---- MSAA 4x (SMAA, two steps right) greys the depth effects; the panel gives the reason
+ui click Graphics
+ui click "#1082"
+ui click "#1082"
+ui find Anti-Aliasing
+expect ui.tile.text contains MSAA 4x
+ui click Effects
+ui find "Height Fog"
+expect ui.tile.user0 == 1
+ui find "Volumetric Lighting"
+expect ui.tile.user0 == 1
+ui find "Screen-Space Reflections"
+expect ui.tile.user0 == 1
+ui hover "Height Fog"
+ui find sp_help_reason --all
+expect ui.tile.text contains MSAA
+shot --scale 0.5 --out build/macos/review/modernize-video-menu/msaa-panel.png
+ui click Lighting
+ui find "Contact Shadows"
+expect ui.tile.user0 == 1
+# Ambient Occlusion sits below the fold: the pad scrolls the list to it.
+pad LB
+pad RB
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+ui find "Ambient Occlusion"
+expect ui.tile.user0 == 1
+ui click Revert
+ui click Graphics
+ui find Anti-Aliasing
+expect ui.tile.text contains SMAA
+# ---- live behind the menu: Volumetric Lighting off changes the world drawn behind it, Revert brings back the
+# opening image (rows that reload world data, as the presets' distance rows, show once the menu closes)
+ui click Effects
+shot --scale 0.25 --out build/macos/review/modernize-video-menu/q-open.png
+ui click "#1351"
+ui click "#1351"
+ui click "#1351"
+ui find "Volumetric Lighting"
+expect ui.tile.text contains Off
+wait frames 40
+shot --scale 0.25 --out build/macos/review/modernize-video-menu/q-volume-off.png
+sh python3 toolchain/tools/checks/shot_diff.py build/macos/review/modernize-video-menu/q-open.png build/macos/review/modernize-video-menu/q-volume-off.png --tile sp_frame --scale 0.25
+expect sh.diff > 0.003
+ui click Revert
+wait frames 40
+shot --scale 0.25 --out build/macos/review/modernize-video-menu/q-revert.png
+sh python3 toolchain/tools/checks/shot_diff.py build/macos/review/modernize-video-menu/q-open.png build/macos/review/modernize-video-menu/q-revert.png --tile sp_frame --scale 0.25
+expect sh.diff < 0.001
+# ---- presets: High then Low, one row changed reads Custom, Revert puts back the opening values (seen in the world)
+ui click Graphics
+ui click "#10992"
+ui click "#10992"
+ui click "#10992"
+ui find "Quality Preset"
+expect ui.tile.text contains High
+ui click "#10991"
+ui click "#10991"
+ui find "Quality Preset"
+expect ui.tile.text contains Low
+ui click Effects
+ui click "#1412"
+ui find "Quality Preset"
+expect ui.tile.text contains Custom
+ui click Revert
+ui close
+wait shaders-idle
+wait frames 60
+region full world
+expect region.mean ~= ${before.mean} +- 0.003
+expect region.p95 ~= ${before.p95} +- 0.003
+# ---- High against Low in the world
+ui open video
+ui click Graphics
+ui click "#10992"
+ui click "#10992"
+ui click "#10992"
+ui close
+wait shaders-idle
+wait frames 60
+region full world
+keep high
+shot --scale 0.5 --out build/macos/review/modernize-video-menu/preset-high.png
+ui open video
+ui click Graphics
+ui click "#10991"
+ui click "#10991"
+ui find "Quality Preset"
+expect ui.tile.text contains Low
+ui close
+wait shaders-idle
+wait frames 60
+region full world
+keep low
+shot --scale 0.5 --out build/macos/review/modernize-video-menu/preset-low.png
+sh python3 -c "import json; print(json.dumps({'diff': abs(${low.mean} - ${high.mean}) + abs(${low.p95} - ${high.p95})}))"
+expect sh.diff > 0.005
+ui open video
+# ---- a new resolution, left alone, reverts after 15 s
+ui click Display
+ui click "#1002"
+ui click Apply
+wait frames 30
+get "Display:iSize W"
+expect get.value != 3024
+ui find sp_confirm --all
+expect ui.tile.text contains Reverting
+wait seconds 17
+get "Display:iSize W"
+expect get.value == 3024
+get "Display:iSize H"
+expect get.value == 1296
+ui close
+quit
+# ---- run two: 1920x1080 at UI Scale 150%
+start --save "Save 9" --label video-menu-150 --set "Display:iSize W=1920" --set "Display:iSize H=1080" --set Display:iUIScale=150
+wait shaders-idle
+ui open video
+expect ui.menus.0 == VideoMenu
+shot --out build/macos/review/modernize-video-menu/open-1080p-150.png
+sh python3 toolchain/tools/checks/ui_fits.py
+expect sh.found >= 6
+expect sh.outside == 0
+expect sh.overlaps == 0
+ui click Effects
+ui hover "Volumetric Lighting"
+shot --out build/macos/review/modernize-video-menu/effects-1080p-150.png
+sh python3 toolchain/tools/checks/ui_fits.py
+expect sh.outside == 0
+expect sh.overlaps == 0
+ui close
+quit

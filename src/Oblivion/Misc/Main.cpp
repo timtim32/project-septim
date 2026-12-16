@@ -2638,6 +2638,10 @@ static void DebugOverlayTick()
         for (const TeleportPreset& p : kaTeleports)
             overlay::AddButton("Cheats/Teleport", p.pName, CheatTeleport, (void*)&p, !p.bNewRow);
         overlay::AddButton("Cheats/Teleport", "Mark spot", CheatMarkSpot, nullptr, false);
+#ifdef VIBLIVION_DEV_TOOLS
+        overlay::AddButton("Debug/Issue report", "Report issue (Shift+F10)", [](void*) { devtools::RequestReport(); },
+                           nullptr, false);
+#endif
         AddCheatButtons("Cheats/Time", kaTimeCheats, sizeof(kaTimeCheats) / sizeof(kaTimeCheats[0]));
         AddCheatButtons("Cheats/Weather", kaWeatherCheats, sizeof(kaWeatherCheats) / sizeof(kaWeatherCheats[0]));
         AddCheatToggles("Cheats/Player and camera", kaPlayerCheats, sizeof(kaPlayerCheats) / sizeof(kaPlayerCheats[0]));
@@ -2650,6 +2654,13 @@ static void DebugOverlayTick()
     devtools::Start(BSUtilities::pPersonalPath);
     devtools::Tick();
 }
+#endif
+
+#ifdef VIBLIVION
+// Frames left in which the menu background is drawn again: the background is a still of the world taken when the menu
+// opened, so a setting changed live from the Video menu would show only after the menu closed. A few frames let
+// temporal effects (TAA, the volume, GTAO) settle in the new still.
+static SInt32 s_iMenuBGRefreshFrames;
 #endif
 
 // Name src: OR PDB.
@@ -2827,6 +2838,13 @@ void Main::OnIdle()
     }
 #else
     bool bBackground;
+#ifdef VIBLIVION
+    if (s_iMenuBGRefreshFrames > 0 && Main::bMenuBGReady && Interface::GetMenuMode())
+    {
+        s_iMenuBGRefreshFrames--;
+        Main::bMenuBGReady = false;   // drawn again below with the new settings
+    }
+#endif
     if (Interface::GetMenuMode() && InterfaceManager::Instance(false, true)->GetMenuMode() != 4 && !Interface::InDialog()
         && !Interface::IsMenuIDVisible(Interface::eRaceSexMenu, 0) && !Interface::IsMenuIDVisible(Interface::eMainMenu, 0)
         && !Interface::IsMenuIDVisible(Interface::eGenericMenu, 0) && !Interface::IsMenuIDVisible(Interface::eMessageMenu, 0) && !Interface::IsConsoleVisible())
@@ -4866,6 +4884,7 @@ struct SunCascade
     float afView[16] = {}, afProj[16] = {};  // its D3D view (rotation only: rendering is camera-relative) and projection
     float fRadius = 0.0f, fTexel = 0.0f, fRange = 0.0f, fSplitFar = 0.0f;
     UInt32 uiCasters = 0;
+    uint64_t uiDrawnFrame = 0;   // the dev tools frame of its last render (vibctl casters)
     float fMs = 0.0f;               // this frame's cull and submit time (0 when the cascade was not redrawn)
     // Caching (cascades 2 and 3): the map stays valid while the light direction is the one it was drawn with and the
     // camera stays within its margin.
@@ -4941,6 +4960,10 @@ void SunShadowsRegister()
     overlay::AddChoice(kSection, "Debug view", &iSunShadowDebug.uValue.i, kapDebug, 3);
     overlay::AddBool(kSection, "Two-sided casters", &bShadowTwoSided.uValue.b);
     overlay::AddText(kSection, SunShadowStatus);
+#ifdef VIBLIVION_DEV_TOOLS
+    // vibctl casters' answer for the crosshair reference: per cascade and point-light slot, drawn or why not.
+    overlay::AddText(kSection, devtools::CasterCrosshairText);
+#endif
 }
 
 void MulD44(const double* a, const double* b, double* out)
@@ -4952,6 +4975,19 @@ void MulD44(const double* a, const double* b, double* out)
     memcpy(out, r, sizeof(r));
 }
 }  // namespace
+
+// The roots the shadow passes hide, for vibctl casters (named as it reports them).
+static void CasterExcludedRoots(NiAVObject* apSky, NiAVObject* apWeather, NiAVObject* apGrass, NiAVObject* apFirst,
+                                NiAVObject* apBody, NiAVObject* apLandLOD)
+{
+    devtools::CasterExcluded("sky", apSky);
+    devtools::CasterExcluded("weather", apWeather);
+    devtools::CasterExcluded("water", TESWaterSystem::GetWaterRoot());
+    devtools::CasterExcluded("grass", apGrass);
+    devtools::CasterExcluded("first person", apFirst);
+    devtools::CasterExcluded("player body (first person view)", apBody);
+    devtools::CasterExcluded("distant land and LOD (LODRoot)", apLandLOD);
+}
 
 // Renders the frame's cascades before the world (exteriors by day with a quality set), or turns them off.
 void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
@@ -5103,6 +5139,8 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
     bool bLandLODCulled = pLandLOD ? pLandLOD->GetAppCulled() : true;
     if (pLandLOD)
         pLandLOD->SetAppCulled(true);
+    if (devtools::g_bCasterArmed)
+        CasterExcludedRoots(pSkyRoot, pWeather, pGrass, pFirstPerson, pBody, pLandLOD);
     bool bFade = BSFadeNode::bFadeEnabled;
     BSFadeNode::bFadeEnabled = false;
     BSFadeNode::pShadowViewCamera = apCamera;
@@ -5166,6 +5204,14 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             if (!bRedraw)
             {
                 c.fMs = 0.0f;
+                if (devtools::g_bCasterArmed)
+                {
+                    devtools::CasterMap kMap;
+                    kMap.iIndex = i;
+                    kMap.uiDrawnFrame = c.uiDrawnFrame;
+                    devtools::CasterMapBegin(kMap);
+                    devtools::CasterMapEnd();
+                }
                 continue;
             }
         }
@@ -5210,8 +5256,28 @@ void Main::RenderSunShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         spAccum->StartAccumulating(pCam);
         spAccum->m_bClearZEnabled = true;
         UInt32 uiBefore = g_uiAccumObjectCount;
+        c.uiDrawnFrame = devtools::GetFrame();
+        if (devtools::g_bCasterArmed)
+        {
+            devtools::CasterMap kMap;
+            kMap.iIndex = i;
+            kMap.bDrawn = true;
+            kMap.uiDrawnFrame = c.uiDrawnFrame;
+            for (int k = 0; k < 3; k++)
+            {
+                kMap.afCenter[k] = (float)adCenter[k];
+                kMap.afDir[k] = (&kL.x)[k];
+                kMap.afRight[k] = (&kRight.x)[k];
+                kMap.afUp[k] = (&kUp.x)[k];
+            }
+            kMap.fRadius = fR;
+            kMap.fBack = fBack;
+            devtools::CasterMapBegin(kMap);
+        }
         NiCullingProcess kCuller(0);
         NiDrawScene(pCam, (NiAVObject*)(SceneGraph*)Main::spWorldRoot, kCuller, 0);
+        if (devtools::g_bCasterArmed)
+            devtools::CasterMapEnd();
         c.uiCasters = g_uiAccumObjectCount - uiBefore;
         spAccum->bDrawOnFinish = true;
         spAccum->FinishAccumulating();
@@ -5386,6 +5452,7 @@ struct PointShadowPlace
     float fWeight = 0.0f;                  // fade in / out
     bool bLeaving = false;
     float fStrength = 0.0f;                // weight x outshine, this frame
+    uint64_t uiDrawnFrame = 0;             // the dev tools frame its faces were last drawn (vibctl casters)
     bool bValid = false;                   // the faces hold this light's cube
     double adPos[3] = {};                  // where the faces were drawn from
     float fRadius = 0.0f;
@@ -5971,6 +6038,18 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         }
         abRedraw[r] = bRedraw;
         bAny |= bRedraw;
+        if (!bRedraw && devtools::g_bCasterArmed)
+        {
+            devtools::CasterMap kMap;
+            kMap.iKind = 1;
+            kMap.iIndex = r;
+            kMap.uiDrawnFrame = k.uiDrawnFrame;
+            kMap.afLight[0] = p.x, kMap.afLight[1] = p.y, kMap.afLight[2] = p.z;
+            kMap.fRange = fRadius;
+            kMap.pLight = pNi;
+            devtools::CasterMapBegin(kMap);
+            devtools::CasterMapEnd();
+        }
     }
     s_uiPshFaceDraws = 0;
     if (bAny)
@@ -6021,6 +6100,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
         bool bLandLODCulled = pLandLOD ? pLandLOD->GetAppCulled() : true;
         if (pLandLOD)
             pLandLOD->SetAppCulled(true);
+        if (devtools::g_bCasterArmed)
+            CasterExcludedRoots(pSkyRoot, pWeather, pGrass, pFirstPerson, bBodyHidden ? pBody : nullptr, pLandLOD);
         bool bFade = BSFadeNode::bFadeEnabled;
         BSFadeNode::bFadeEnabled = false;
         BSFadeNode::pShadowViewCamera = apCamera;
@@ -6074,6 +6155,19 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
             kFrustum.m_fNear = kPshNear;
             kFrustum.m_fFar = fRadius;
             k.uiCasters = 0;
+            k.uiDrawnFrame = devtools::GetFrame();
+            if (devtools::g_bCasterArmed)
+            {
+                devtools::CasterMap kMap;
+                kMap.iKind = 1;
+                kMap.iIndex = r;
+                kMap.bDrawn = true;
+                kMap.uiDrawnFrame = k.uiDrawnFrame;
+                kMap.afLight[0] = p.x, kMap.afLight[1] = p.y, kMap.afLight[2] = p.z;
+                kMap.fRange = fRadius;
+                kMap.pLight = pNi;
+                devtools::CasterMapBegin(kMap);
+            }
             for (int f = 0; f < 6; f++)
             {
                 pCam->SetTranslate(p);
@@ -6098,6 +6192,8 @@ void Main::RenderPointShadows(NiD3DRenderer* apRenderer, NiCamera* apCamera)
                 BSRenderedTexture::StopOffscreen();
                 s_uiPshFaceDraws++;
             }
+            if (devtools::g_bCasterArmed)
+                devtools::CasterMapEnd();
             if (pFixture)
                 pFixture->SetAppCulled(bFixtureCulled);
             k.adPos[0] = p.x;
@@ -6627,8 +6723,12 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     }
     Main::DrawWorld_UpdateOffscreenBuffers(this);
 #ifdef VIBLIVION
+    if (devtools::g_bCasterArmed)
+        devtools::CasterFrameBegin(!apDestination);
     RenderSunShadows((NiD3DRenderer*)NiRenderer::GetRenderer(), Main::spWorldRoot->GetCamera());
     RenderPointShadows((NiD3DRenderer*)NiRenderer::GetRenderer(), Main::spWorldRoot->GetCamera());
+    if (devtools::g_bCasterArmed && !apDestination)
+        devtools::CasterFrameDone(s_acSunStatus, s_acPshStatus);
 #endif
     if (rhi::g_pActiveDevice)
     {
@@ -9940,6 +10040,12 @@ void Main::SwapSwitchProfile(bool abDocked)
 
 void Main::ApplyVideoSettings(bool abFromIni)
 {
+#ifdef VIBLIVION
+    // A change that reloads world data (distant LOD, grass, textures, the water's resolution) finishes in world updates,
+    // which menu mode skips: drawing the world before then reads half-replaced cells. The menu background is drawn
+    // again only for changes without one; the rest show once the menu closes, as before.
+    bool bWorldReload = abFromIni;
+#endif
     Main::SnapshotVideoSettings();
     if (abFromIni)
     {
@@ -9971,6 +10077,9 @@ void Main::ApplyVideoSettings(bool abFromIni)
     {
         g_iTexMipMapSkip = Renderer::iTexMipMapSkip.uValue.i;
         ReloadFileTextures();
+#ifdef VIBLIVION
+        bWorldReload = true;
+#endif
     }
     UInt16 usShadow = (UInt16)Renderer::iShadowMapResolution.uValue.u;
     if (usShadow >= 128 && usShadow <= 4096 && usShadow != BSShaderManager::usShadowMapResolution && BSShaderManager::pTextureManager)
@@ -9983,11 +10092,19 @@ void Main::ApplyVideoSettings(bool abFromIni)
         BSShaderManager::pTextureManager->FreeUnusedSized(usOld, usOld);
     }
     if (iMinGrassSize.uValue.i != s_iSnapMinGrass || abFromIni)
+    {
         ApplyGrassDensity();
+#ifdef VIBLIVION
+        bWorldReload = true;
+#endif
+    }
     bool bResize = uGridDistantCount.uValue.u != s_uiSnapGridDistant;
     if (bResize || bDisplayLODBuildings.uValue.b != s_bSnapLODBuildings || bDisplayLODTrees.uValue.b != s_bSnapLODTrees)
     {
         ReloadDistantLOD(bResize);
+#ifdef VIBLIVION
+        bWorldReload = true;
+#endif
         s_uiSnapGridDistant = uGridDistantCount.uValue.u;
         s_bSnapLODBuildings = bDisplayLODBuildings.uValue.b;
         s_bSnapLODTrees = bDisplayLODTrees.uValue.b;
@@ -9997,6 +10114,10 @@ void Main::ApplyVideoSettings(bool abFromIni)
         s_fSnapFOV = SceneGraph::fDefaultFOV.uValue.f;
         pPlayer->SetFOV(s_fSnapFOV);
     }
+#ifdef VIBLIVION
+    if (Interface::GetMenuMode())
+        s_iMenuBGRefreshFrames = bWorldReload ? 0 : 20;
+#endif
     // Saved now when anything changed, not only at a clean quit.
     // Not while a repro script runs: its changes are undone when it ends.
     uint64_t uiHash = IniSettingsHash();

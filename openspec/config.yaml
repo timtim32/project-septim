@@ -33,6 +33,8 @@ context: |
   add-replacement-shaders (go/no-go for the lighting changes), add-sun-shadows (its exterior actor-shadow
   switch-off waits for extend-replacement-shaders, the terrain replacement class), add-sky-ambient,
   add-volumetric-lighting (froxel volume, needs the sun cascades), add-sun-shafts (cheap option for lower presets), then later add-screen-space-reflections, add-depth-of-field.
+  The open changes are finished in the order of openspec/ROADMAP.md, which ends with review-with-user: the one
+  change in which the agent needs the user.
   Post stage order: AA, depth of field, grading, sharpening, lens effects.
 
   Rendering research rules (docs/rendering-research/): label every number as measured, verified,
@@ -45,6 +47,11 @@ rules:
   proposal:
     - State the visual goal and how to verify it in game (where to stand, what to compare).
   tasks:
-    - End with build, an in-game check on the ultrawide window, and README/setting docs.
+    - "End with build, an agent check on the ultrawide window, and README/setting docs. The agent check runs without
+      the user - one short vibctl run, spots reached by console/mark/cam, numbers first (ab, region, line, pick,
+      state), shots only where numbers cannot tell, written as toolchain/tools/checks/<change>.chk, evidence in
+      build/macos/review/<change>/."
+    - "Never make a task wait on the user. A check that needs the user's eyes, hands, marks or hardware goes to the
+      review-with-user change (openspec/ROADMAP.md), not into the change itself."
     - Verify with one short smoke run at City Isle (Save 9, 60 fps cap, settings switched by harness console
       commands within the run); no multi-scene benchmark suites per change (measure-render-costs does that).

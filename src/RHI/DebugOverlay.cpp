@@ -426,6 +426,12 @@ bool PackFrame(const ImDrawData* apData)
 bool HandleEvent(const SDL_Event& e)
 {
     std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    // Shift+F10: an issue report bundle (src/DevTools/Report.cpp; nothing without VIBLIVION_DEV_TOOLS).
+    if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym == SDLK_F10 && (e.key.keysym.mod & KMOD_SHIFT))
+    {
+        devtools::RequestReport();
+        return true;
+    }
     if (e.type == SDL_KEYDOWN && !e.key.repeat && IsToggle(e.key))
     {
         EnsureContext();

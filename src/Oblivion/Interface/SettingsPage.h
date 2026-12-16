@@ -213,6 +213,8 @@ private:
     std::vector<RowTiles> kTiles;     // the rows' tiles, then the preset row's
     SInt32 iTab, iScroll, iScrollRead, iSlots;
     std::vector<SInt32> kTabSlots;
+    bool bRefit = false;      // the frame changed size: the menu fits itself again
+    SInt32 iRefitFrames = 0;
     float fCanvasW, fCanvasH;
     std::string akShown[3];
     SInt32 iShownLeft;

@@ -1,0 +1,88 @@
+# Shader families agent check (replace-lighting-shader-families 8.3). One run from Save 9: coverage (no lit original
+# shader on screen) at each spot, an NPC moved into a building's shadow in the Market District at noon (her face takes
+# the cascades and darkens), the Elven Gardens trees (leaves in shadow darken about as the ground does), the Anvil
+# castle great hall and Vilverin at 23:00 (point-shadow receivers). Values measured 2026-12-15 in the comments.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/shader-families.chk
+# Pixel boxes are for the 3024x1834 back buffer.
+start --save "Save 9" --label shader-families
+wait shaders-idle
+# ---- Market District street at noon (the user's mark, camera over the street, the crosshair on shaded cobbles).
+mark ICMarketDistrict-145432
+console "set gamehour to 12"
+wait frames 60
+coverage full
+expect coverage.original_lit_pct == 0
+shot --scale 0.5 --out build/macos/review/replace-lighting-shader-families/market-street-12h.png
+# Rochelle Bantien moved to the crosshair, held, framed at 45 degrees.
+move 00022BB3 --to crosshair
+freeze 00022BB3
+wait frames 30
+focus 00022BB3 --angle 45
+wait frames 30
+freeze world
+pick 1490 300
+expect pick.draw.reference.ref == 00022BB3
+expect pick.terms.sunVis.value < 0.1
+coverage 1300 150 1700 1400
+expect coverage.original_lit_pct == 0
+# Face (with the hair) and the street beside her, sun shadows off against High: face 0.210 -> 0.109, street
+# 0.730 -> 0.278. A face that missed the cascades would stay near its unshadowed value.
+set Display:iSunShadowQuality 0
+wait frames 20
+region 1450 260 1530 340 world
+keep face0
+region 600 1000 1000 1300 world
+keep ground0
+set Display:iSunShadowQuality 2
+wait frames 20
+shot --scale 0.5 --out build/macos/review/replace-lighting-shader-families/market-npc-in-shadow.png
+region 1450 260 1530 340 world
+expect region.mean < ${face0.mean*0.7}
+region 600 1000 1000 1300 world
+expect region.mean < ${ground0.mean*0.7}
+sh python3 toolchain/tools/checks/shade_families.py --grid 12x16 --box 1300 150 1700 1400
+expect sh.families.SM3Lighting.no_sun < 3
+expect sh.families.SM3Lighting.shaded > 3
+unfreeze world
+unfreeze all
+# ---- Elven Gardens trees at noon: the leaves take the cascades (19-29 samples shaded, none without the sun term;
+# where some were lit, their shadow ratio was 0.41 against the buildings' 0.38).
+cam off
+console "coc ICElvenGardensDistrict01"
+wait in-world
+wait shaders-idle
+console "set gamehour to 12"
+cam 22800 69300 4000 200 30
+wait frames 60
+freeze world
+coverage full
+expect coverage.original_lit_pct == 0
+shot --scale 0.5 --out build/macos/review/replace-lighting-shader-families/elven-gardens-12h.png
+sh python3 toolchain/tools/checks/shade_families.py --grid 32x18
+expect sh.families.leaf.no_sun == 0
+expect sh.families.leaf.shaded > 5
+expect sh.families.ADTS.ratio < 0.7
+unfreeze world
+# ---- Anvil castle great hall at 20:00 and Vilverin at 23:00: every lit draw replaced, point shadows received.
+cam off
+console "coc AnvilCastleGreatHall"
+wait in-world
+wait shaders-idle
+console "set gamehour to 20"
+wait frames 60
+coverage full
+expect coverage.original_lit_pct == 0
+region full point
+expect region.with_value > 1000
+shot --scale 0.5 --out build/macos/review/replace-lighting-shader-families/anvil-great-hall.png
+console "coc Vilverin"
+wait in-world
+wait shaders-idle
+console "set gamehour to 23"
+wait frames 60
+coverage full
+expect coverage.original_lit_pct == 0
+region full point
+expect region.with_value > 1000
+shot --scale 0.5 --out build/macos/review/replace-lighting-shader-families/vilverin-23h.png
+quit
