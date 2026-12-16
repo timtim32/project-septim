@@ -586,7 +586,7 @@ CommandStatus RegionIn(Command& c, int w, int h)
         size_t i = kWhere.find_first_of("<>");
         if (i == std::string::npos || i == 0 || i + 1 >= kWhere.size())
             return c.Fail("--where BUFFER<VALUE or BUFFER>VALUE", "args");
-        kWhereBuf = kWhere.substr(0, i), cWhereOp = kWhere[i], fWhere = atof(kWhere.c_str() + i + 1);
+        kWhereBuf = kWhere.substr(0, i), cWhereOp = kWhere[i], fWhere = strtod(kWhere.c_str() + i + 1, nullptr);
         if (!KnownBuffer(kWhereBuf))
             return c.Fail("unknown buffer " + kWhereBuf + " in --where", "args");
     }

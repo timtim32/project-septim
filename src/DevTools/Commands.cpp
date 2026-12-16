@@ -918,8 +918,8 @@ void SendMods(int aiMods, bool abDown)
 
 // Holds, then calls apfnRelease once, then replies a frame later. afSettle: seconds to wait before the press
 // (apfnPress), for a virtual pad that SDL reports only after its first frames.
-CommandStatus PressAndRelease(Command& c, double afHoldMs, double afSettle, std::function<void()> akPress,
-                              std::function<void()> akRelease)
+CommandStatus PressAndRelease(Command& c, double afHoldMs, double afSettle, const std::function<void()>& akPress,
+                              const std::function<void()>& akRelease)
 {
     afHoldMs = afHoldMs < 0.0 ? 0.0 : afHoldMs;
     struct Step
@@ -1163,7 +1163,7 @@ const UiTile* FindTile(const std::vector<UiTile>& akTiles, const std::string& ak
     riMatches = 0;
     if (akQuery.size() > 1 && akQuery[0] == '#')
     {
-        int iID = atoi(akQuery.c_str() + 1);
+        int iID = (int)strtol(akQuery.c_str() + 1, nullptr, 10);
         const UiTile* pFound = nullptr;
         for (const UiTile& k : akTiles)
             if (k.iID == iID && (riMatches++, !pFound))

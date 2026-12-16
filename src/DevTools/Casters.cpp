@@ -132,6 +132,12 @@ Answer Explain(const FrameRecord& r, const MapRecord& m, TESObjectREFR* apRef)
         return a;
     }
     NiAVObject* p3D = apRef->Get3D();
+    if (!p3D)
+    {
+        a.kReason = "no 3D";
+        a.kDetail = "the reference has no loaded model";
+        return a;
+    }
     for (NiAVObject* p = p3D; p; p = p->GetParent())
         for (const auto& k : r.kExcluded)
             if (k.second == p)
