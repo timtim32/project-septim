@@ -12,6 +12,9 @@
 // the focus. The crosshair's activation point (flag 4) is the target only where one of the inner samples (within half
 // the radius) lies within the deadband of it: the game's pick is a sphere cast and can hit something beside the
 // crosshair (a trunk at the edge of the view while the crosshair is on the distance).
+// In third person (pc.frame.w above 0) the samples within the player's depth range (pc.frame.z..w, over far) are left
+// out of the area, weights included, so the focus lies past the player; with all of them on the player the focus
+// stays where it is.
 // pc.b = (fallback / far, target / far or 0, frame seconds, 1 = reset); pc.c.xy = the image size.
 // The image is 2x1: the second texel is for the focus trace (the centre area's target, the 9-sample median of
 // add-depth-of-field for comparison, this frame's target, the share of the area's weight on the world).
@@ -46,11 +49,13 @@ void main() {
     bool bPick = (flags & 4) != 0 && pc.b.y > 0.0, bPickSeen = false;
     float uPick = bPick ? 1.0 / pc.b.y : 0.0;
     vec2 rad = vec2(0.05 * pc.c.y / pc.c.x, 0.05);
+    bool bIgnore = pc.frame.w > 0.0;
     for (int i = 0; i < N; i++) {
         float r = i == 0 ? 0.0 : sqrt((float(i) - 0.5) / float(N - 1)), t = float(i) * 2.39996323;
         float w = exp(-2.0 * r * r);
-        wAll += w;
         float d = LinearAt(DepthPixel(vec2(0.5) + r * vec2(cos(t), sin(t)) * rad));
+        if (bIgnore && d >= pc.frame.z && d <= pc.frame.w) continue;   // the third person player
+        wAll += w;
         if (d < 0.999) {
             u[n] = 1.0 / max(d, 1e-6);
             if (bPick && r <= 0.5 && abs(u[n] - uPick) < pc.frame.x) bPickSeen = true;
@@ -66,7 +71,9 @@ void main() {
         u[j + 1] = v;
         wt[j + 1] = vw;
     }
-    float centre = pc.b.x;
+    vec4 s = texelFetch(uTex4, ivec2(0), 0);
+    // All of the area on the player: the focus where it is (the fallback when there is none yet).
+    float centre = wAll > 0.0 || !(s.x > 0.0) ? pc.b.x : s.x;
     if (n > 0 && wWorld >= 0.25 * wAll) {
         float acc = 0.0;
         for (int i = 0; i < n; i++) {
@@ -76,11 +83,10 @@ void main() {
     }
     float target = max(pc.b.y > 0.0 && (!bPick || bPickSeen) ? pc.b.y : centre, 1e-6);
     if (gl_FragCoord.x > 1.0) {
-        outColor = vec4(centre, OldMedian(), target, wWorld / wAll);
+        outColor = vec4(centre, OldMedian(), target, wAll > 0.0 ? wWorld / wAll : 0.0);
         return;
     }
 
-    vec4 s = texelFetch(uTex4, ivec2(0), 0);
     if (pc.b.w > 0.5 || !(s.x > 0.0)) {
         outColor = vec4(target, target, 0.0, 0.0);
         return;

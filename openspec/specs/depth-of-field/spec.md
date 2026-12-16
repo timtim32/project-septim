@@ -27,6 +27,10 @@ With depth of field on, the focus SHALL follow what the player looks at, at any 
 - **WHEN** depth of field is on and the crosshair rests on a door or item the player can activate, with a different depth just beside the crosshair
 - **THEN** the focus goes to the activation point on that door or item
 
+#### Scenario: Third person
+- **WHEN** depth of field is on in third person (not the vanity view) and the player's body covers the centre of the screen
+- **THEN** the centre area leaves the player's body out and the focus lies on what is behind or around it; with the whole area on the body the focus stays where it was
+
 ### Requirement: First person sharp
 Pixels of the first-person view (weapon, hands) SHALL never be blurred.
 

@@ -471,11 +471,14 @@ struct PostProcessParams
     // largest blur radius, fDofMotionFade 0..1 fades it (turning or running); bDofHold freezes the focus (fast turn).
     // iDofDebug: 0 off, 1 the linear depth as the stage reads it, 2 the first person mask, 3 the blur amount (far
     // blue, near orange), 4 the focus state read back into g_afDofTrace (a few frames late).
+    // fDofIgnoreNear..fDofIgnoreFar (view depth; both 0 for none): the third person player's depth along the view,
+    // left out of the centre area so the focus lies past the player (all of it inside: the focus stays where it is).
     bool bDof;
     float fDofStrength;
     int iDofDebug;
     float fDofTarget, fDofDialogueRange, fDofDeltaTime;
     float fDofAperture, fDofProjY, fDofDialogueWeight, fDofMotionFade;
+    float fDofIgnoreNear, fDofIgnoreFar;
     bool bDofTargetDialogue, bDofHold;
 };
 

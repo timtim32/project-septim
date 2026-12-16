@@ -4063,6 +4063,39 @@ static void UpdateDofMotion(float dt, bool abReset)
     s_fDofMotionFade += (fWant - s_fDofMotionFade) * (1.0f - expf(-dt / fTau));
 }
 
+// The player's depth along the view in third person (not in vanity view, which looks at the player): the nearest and
+// farthest view depth of the body's bones and carried items, padded by 30 units (the limbs' and blades' reach past
+// their bones). False in first person or without a body. The centre area leaves that depth out, so the focus lies
+// past the player as in first person.
+static bool DofPlayerDepth(float& arNear, float& arFar)
+{
+    if (!pPlayer || !pPlayer->Is3rdPerson() || GetVanityMode())
+        return false;
+    NiNode* pBody = (NiNode*)pPlayer->Get3D(false);
+    if (!pBody || pBody->GetAppCulled())
+        return false;
+    float fMin = 1e30f, fMax = -1e30f;
+    auto Add = [&](NiAVObject* apObject) {
+        if (!apObject)
+            return;
+        float z = DofViewDepth(apObject->GetWorldTranslate());
+        fMin = std::min(fMin, z);
+        fMax = std::max(fMax, z);
+    };
+    for (const char* pName : {"Bip01 Head", "Bip01 Pelvis", "Bip01 Spine2", "Bip01 L Hand", "Bip01 R Hand",
+                              "Bip01 L Foot", "Bip01 R Foot", "Bip01 L Forearm", "Bip01 R Forearm"})
+        Add(pBody->GetObjectByName(pName));
+    if (BipedAnim* pBiped = pPlayer->GetBiped(false))
+        for (BIPED_BONE eBone : {BIPED_BONE_WEAPON, BIPED_BONE_BACK_WEAPON, BIPED_BONE_SIDE_WEAPON, BIPED_BONE_QUIVER,
+                                 BIPED_BONE_SHIELD, BIPED_BONE_TORCH})
+            Add(pBiped->GetParentBone(eBone));
+    if (fMin > fMax)
+        Add(pBody);
+    arNear = std::max(fMin - 30.0f, s_kFrameParams.fNear);
+    arFar = fMax + 30.0f;
+    return arFar > arNear;
+}
+
 // The inputs of this frame's focus (the backend keeps the focus itself: a centre-weighted area of the depth with a
 // deadband and dwell, eased on the GPU): the dialogue partner's head depth (followed directly; the dialogue weight
 // eases the blur toward the dialogue look over 0.15 s), else the crosshair's activation point, plus the eye aperture,
@@ -4119,6 +4152,11 @@ static void UpdateDofFocus(rhi::PostProcessParams& arParams)
         else
             rhi::Log("Depth of field: dialogue focus ended");
     }
+    float fIgnoreNear = 0.0f, fIgnoreFar = 0.0f;
+    if (!s_bDofDialogue && !DofPlayerDepth(fIgnoreNear, fIgnoreFar))
+        fIgnoreNear = fIgnoreFar = 0.0f;
+    arParams.fDofIgnoreNear = fIgnoreNear;
+    arParams.fDofIgnoreFar = fIgnoreFar;
     arParams.bDofTargetDialogue = s_bDofDialogue;
     arParams.fDofTarget = fTarget;
     arParams.fDofDialogueRange = (iDOFDialogueRange.uValue.i < 10 ? 10 : iDOFDialogueRange.uValue.i) / 100.0f;
@@ -4137,9 +4175,10 @@ static void UpdateDofFocus(rhi::PostProcessParams& arParams)
         s_uiTraceSeen = rhi::g_uiDofTraceCount;
         const volatile float* t = rhi::g_afDofTrace;
         rhi::Log("Depth of field trace: focus %.0f candidate %.0f wait %.2f settling %d; target %.0f (centre %.0f, "
-                 "old median %.0f, world %.2f; %s); hold %d fade %.2f; turn %.0f deg/s, move %.0f units/s",
+                 "old median %.0f, world %.2f; %s); hold %d fade %.2f; turn %.0f deg/s, move %.0f units/s; "
+                 "player left out %.0f-%.0f",
                  t[0], t[1], t[2], t[3] > 0.5f ? 1 : 0, t[6], t[4], t[5], t[7], s_pDofSource, s_bDofHold ? 1 : 0,
-                 s_fDofMotionFade, s_fDofTurn, s_fDofMove);
+                 s_fDofMotionFade, s_fDofTurn, s_fDofMove, fIgnoreNear, fIgnoreFar);
     }
     s_bDofRunning = DofOn();
 }

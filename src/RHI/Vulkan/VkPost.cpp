@@ -518,14 +518,16 @@ void VulkanDevice::DofPass(VkCommandBuffer hCmd, const PostProcessParams& k, Gpu
         if (kPrev.layout != eRead)
             Transition(hCmd, kPrev, eRead);   // never written yet: the reset ignores its contents
         // pc.frame = (deadband: 0.3 D over the aperture, as a difference of far / view depth; flags: 1 hold, 2 the
-        // target is the dialogue speaker, 4 the target is the crosshair's activation point).
+        // target is the dialogue speaker, 4 the target is the crosshair's activation point; the third person player's
+        // depth range over far, left out of the centre area, 0 0 for none).
+        bool bIgnore = k.fDofIgnoreFar > k.fDofIgnoreNear && k.fDofIgnoreFar > 0.0f;
         float fAperture = std::max(k.fDofAperture, 0.05f);
         bool bTarget = k.fDofTarget > 0.0f;
         float afFocus[16] = {(0.3f / fAperture) * fFar / 70.0f,
                              (k.bDofHold ? 1.0f : 0.0f) + (bTarget && k.bDofTargetDialogue ? 2.0f : 0.0f) +
                                  (bTarget && !k.bDofTargetDialogue ? 4.0f : 0.0f),
-                             0.0f,
-                             0.0f,
+                             bIgnore ? k.fDofIgnoreNear / fFar : 0.0f,
+                             bIgnore ? k.fDofIgnoreFar / fFar : 0.0f,
                              m_afPyrViewport[0],
                              m_afPyrViewport[1],
                              m_afPyrViewport[2],
