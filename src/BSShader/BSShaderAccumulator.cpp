@@ -1926,6 +1926,18 @@ void BSShaderAccumulator::FinishAccumulating()
         for (int i = 0x154; i <= 0x155; ++i)
             RenderPassList(i, 0);
         ClearRenderPasses();
+#ifdef VIBLIVION
+        // The sun cascades and point-light faces cull the whole world, so blended geometry (flames, particles,
+        // effects) was queued in the sorted alpha lists too. A depth pass draws none of it, and ClearRenderPasses
+        // leaves those lists alone: left there, the next scene pass drew each piece once more per cascade or face
+        // that saw it, and an additive flame flashed in every frame a shadow map was redrawn.
+        if (BSShaderManager::bSunShadowPass)
+        {
+            kUnderWaterAlphaGeometry.RemoveAll();
+            kAboveWaterAlphaGeometry.RemoveAll();
+            kNoZTestPasses.RemoveAll();
+        }
+#endif
         return;
     }
     NiD3DShader* pDefaultShader = (NiD3DShader*)BSShaderManager::GetSDInfo(1)->spShader;
