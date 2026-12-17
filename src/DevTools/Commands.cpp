@@ -1,4 +1,4 @@
-// The control channel's commands (README "Live control"). Each runs on the main thread at the frame's safe point
+// The control channel's commands (docs/live-control.md). Each runs on the main thread at the frame's safe point
 // (Server.cpp's Tick); one that needs later frames (wait, shot, mark to another place) returns CMD_PENDING with a poll.
 // The harness's own console commands (FlyCam, Heading, RunScriptFile, ...) are FpsUnlock::RunCommand, shared with the
 // sHarnessConsole timeline, so `vibctl console` runs exactly what a bench scene runs.
@@ -387,7 +387,7 @@ CommandStatus CmdSet(Command& c)
     std::string kName = DisplayKey(p->Key()), kNew = ValueText(p);
     const char* pApplies = Applies(p);
     Event(EV_SETTING, "%s %s -> %s (%s)", kName.c_str(), kOld.c_str(), kNew.c_str(), pApplies);
-    // The reply waits until the value has been drawn (README "Live control"): this frame reads it, so once the frame
+    // The reply waits until the value has been drawn (docs/live-control.md): this frame reads it, so once the frame
     // counter has moved on it was presented. A value that builds a shader, pipeline or resource lazily waits until no
     // shader or pipeline event for 2 frames, at most 1 s. applied_frame is the last frame that built something for it
     // (the set's own frame when nothing was built).

@@ -1,4 +1,4 @@
-# Frozen A/B check (README "Frozen frames and A/B"): City Isle from Save 9 at 13:00 with the probes.chk camera, the
+# Frozen A/B check (docs/live-control.md "Frozen frames and A/B"): City Isle from Save 9 at 13:00 with the probes.chk camera, the
 # world held, the held frame still over 30 frames, contact shadows compared with themselves (no difference) and off
 # against on (a small share of the screen), the world released, quit.
 #   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/ab.chk

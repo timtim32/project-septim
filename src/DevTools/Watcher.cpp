@@ -1,8 +1,8 @@
-// Shader reload from DevTools (README "Shader reload"): the `reload-shaders` command and the file watcher, which
-// checks the modification times under the shader source folder every 500 ms and asks for a reload when a file
-// changed. Saves within 200 ms are taken together (editors often write twice). The reload itself runs on the render
-// worker (rhi::Device::ReloadShaders); this side waits for it and for the passes to build again, then reports the
-// files, what was rebuilt and any compile error.
+// Shader reload from DevTools (docs/live-control.md "Shader reload"): the `reload-shaders` command and the file
+// watcher, which checks the modification times under the shader source folder every 500 ms and asks for a reload when a
+// file changed. Saves within 200 ms are taken together (editors often write twice). The reload itself runs on the
+// render worker (rhi::Device::ReloadShaders); this side waits for it and for the passes to build again, then reports
+// the files, what was rebuilt and any compile error.
 #include "DevTools/DevTools.h"
 #include "DevTools/Channel.h"
 #include "RHI/RHI.h"

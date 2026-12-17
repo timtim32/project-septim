@@ -1,4 +1,4 @@
-# Render probes check (README "Render probes"): a short run at City Isle from the newest save at 13:00, the camera
+# Render probes check (docs/live-control.md "Render probes"): a short run at City Isle from the newest save at 13:00, the camera
 # where Save 9 starts, probe mode turned on by the first probe, sun visibility over the dock's shadow and over sunlit
 # grass, coverage, a pick on the dock, probe mode off, quit. The pixel coordinates are for the 3024x1834 back buffer
 # of the default window on this Mac.

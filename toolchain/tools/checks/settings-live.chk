@@ -1,4 +1,4 @@
-# Settings sweep: every F10 setting row to its extremes and back in one run at City Isle (README "Settings sweep").
+# Settings sweep: every F10 setting row to its extremes and back in one run at City Isle (docs/live-control.md "Settings sweep").
 # Fails on a validation, warning or failed-shader event during a step, or a value that does not read back.
 #   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/settings-live.chk
 start --save "Save 9" --label settings-live

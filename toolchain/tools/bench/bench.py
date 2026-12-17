@@ -1,4 +1,4 @@
-# Render benchmark runner for macOS. See README.md "Render benchmarks" and
+# Render benchmark runner for macOS. See docs/benchmarks.md and
 # docs/rendering-research/09-benchmarking-methodology.md.
 #
 #   python3 -I toolchain/tools/bench/bench.py run --game-dir DIR [--scenes B1,B6|all] [--configs off,user]

@@ -1,5 +1,5 @@
 // Render probes (add-render-probes): the renderer's intermediate values as numbers, per pixel, region, line and over
-// frames, and the draw behind a pixel (README "Live control", "Render probes"). The backend side is
+// frames, and the draw behind a pixel (docs/live-control.md "Render probes"). The backend side is
 // RHI/Vulkan/VkProbes.cpp; RHI.h "Render probes" has the buffers and the tag's packing.
 //
 // Every query asks the backend for a capture of a rectangle (RequestProbe) and stays pending until one arrives from a

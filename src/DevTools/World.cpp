@@ -1,4 +1,4 @@
-// The channel's world commands (README "Live control"): move a reference or the player, freeze single actors in place,
+// The channel's world commands (docs/live-control.md): move a reference or the player, freeze single actors in place,
 // and read references as numbers, so a render check can set up a scene and keep it still.
 // A freeze is the actor's own processing switch (bProcessMe, what `tai <actor>` flips): Actor::Process returns early
 // and TESObjectCELL::RunAnimations skips the actor, so AI, movement and animation stop in the current pose. The game

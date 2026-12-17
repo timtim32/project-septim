@@ -1,4 +1,4 @@
-// Shadow caster record (add-caster-inspector, README "Live control"): `vibctl casters REF` answers, per sun cascade and
+// Shadow caster record (add-caster-inspector, docs/live-control.md): `vibctl casters REF` answers, per sun cascade and
 // per shadowed point-light slot, whether the reference was drawn into that shadow map this frame, and if not the first
 // reason why. `casters --dump FILE` writes every map's casters.
 //

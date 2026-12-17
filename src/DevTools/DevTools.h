@@ -61,7 +61,7 @@ struct EventRecord
 #ifdef VIBLIVION_DEV_TOOLS
 // The control channel. Start (once, with the user folder that gets vibctl.port) begins listening on 127.0.0.1;
 // Tick runs on the main thread at the frame's safe point (after the overlay's button actions): it stamps the frame
-// and runs the commands that arrived. See README "Live control".
+// and runs the commands that arrived. See docs/live-control.md.
 void Start(const char* apUserDir);
 void Tick();
 // Interface::PrintLine's text, so `vibctl console` can return what a command printed.

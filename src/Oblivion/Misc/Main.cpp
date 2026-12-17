@@ -4592,7 +4592,7 @@ static void SendFrameParams(NiD3DRenderer* apRenderer, NiCamera* apCamera, Sun* 
         overlay::AddChoice(kSky, "Debug view", &iSkyAmbientDebug.uValue.i, kapSkyDebug, 3);
         overlay::AddText(kSky, SkyAmbientText);
 #ifdef VIBLIVION_DEV_TOOLS
-        // Render probes (DevTools/Probes.cpp, README "Render probes"): probe mode, one buffer full screen, and the
+        // Render probes (DevTools/Probes.cpp, docs/live-control.md "Render probes"): probe mode, one buffer full screen, and the
         // crosshair's draw and terms.
         static const char kProbes[] = "Debug/Render probes";
         overlay::AddToggle(kProbes, "Probe mode", [](void*) { return (bool)rhi::g_bProbeMode; },

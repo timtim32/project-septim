@@ -1,5 +1,6 @@
-// Issue reports (add-issue-report-bundle, README "Issue reports"): Shift+F10 or F10 > Debug > Report issue saves a
-// bundle in Viblivion-reports/<yyyymmdd-hhmmss>-<place>/ (next to Viblivion-marks.txt, in the working folder):
+// Issue reports (add-issue-report-bundle, docs/live-control.md "Issue reports"): Shift+F10 or F10 > Debug > Report
+// issue saves a bundle in Viblivion-reports/<yyyymmdd-hhmmss>-<place>/ (next to Viblivion-marks.txt, in the working
+// folder):
 //   report.json  the state (place, player, camera, hour, weather), the crosshair's pick and casters answers
 //   shot.png     the frame without the overlay
 //   events.txt   the last 200 events;  rhi-tail.log  the last 200 RHI.log lines

@@ -1,4 +1,4 @@
-// The control channel's server (DevTools.h, README "Live control"): a thread that listens on 127.0.0.1 on a port the
+// The control channel's server (DevTools.h, docs/live-control.md): a thread that listens on 127.0.0.1 on a port the
 // OS picks, writes it to <user folder>/vibctl.port, takes one client at a time and queues its requests. The main
 // thread runs them in Tick, in order, and writes each reply back: one JSON object per line both ways.
 //

@@ -1,4 +1,4 @@
-# vibctl: talks to a running development build over its control channel (src/DevTools, README "Live control").
+# vibctl: talks to a running development build over its control channel (src/DevTools, docs/live-control.md).
 #
 #   vibctl start [--save NAME] [--mark NAME] [--set Section:Key=Value ...] [--label L]   a short run of its own
 #   vibctl state | get Section:Key | set Section:Key VALUE | console [--ref REF] "CMD"
@@ -722,7 +722,7 @@ def parse_command(words):
         if o.hold is not None:
             args['hold'] = o.hold
         return cmd, args, timeout
-    # Menus as tiles (README "Input"): list, find and click by id, name or text; open a menu by the player's route.
+    # Menus as tiles (docs/live-control.md "Input"): list, find and click by id, name or text; open a menu by the player's route.
     if cmd == 'ui':
         if not rest or rest[0] not in ('list', 'find', 'click', 'hover', 'open', 'close'):
             raise Failed('vibctl ui list|find|click|hover|open|close ...')
@@ -742,7 +742,7 @@ def parse_command(words):
         if o.mouse:
             args['mouse'] = 1
         return cmd, args, max(timeout, 15.0)
-    # Render probes (README "Render probes"): the first query turns probe mode on and may wait for its shaders.
+    # Render probes (docs/live-control.md "Render probes"): the first query turns probe mode on and may wait for its shaders.
     probe_timeout = 45.0
     if cmd in ('probe', 'pick'):
         if cmd == 'probe' and rest == ['off']:
@@ -1080,7 +1080,7 @@ def cmd_runs(a):
 # ---- settings sweep -------------------------------------------------------------------------------------------------
 
 def sweep_values(row):
-    """The values a row is set to, in order, ending with its original value (README "Settings sweep")."""
+    """The values a row is set to, in order, ending with its original value (docs/live-control.md "Settings sweep")."""
     v = int(row['value'])
     if row['kind'] == 'bool':
         return [1 - v, v]

@@ -62,7 +62,7 @@ one run), B6 created 1–7, B4 3 in one run. B3 and B6 therefore still miss pipe
 
 B1 and B6, one run each per configuration, on the same build on 2026-12-11. MoltenVK 1.4.2 (driver 0x000028A2,
 API 1.2) against KosmicKrisp from Homebrew Mesa 26.3.2 (driver 0x06803002, API 1.4.363), selected with
-`VK_DRIVER_FILES` (README, "Render benchmarks").
+`VK_DRIVER_FILES` (docs/benchmarks.md).
 
 | Scene | config | MoltenVK fps | MoltenVK CPU ms | MoltenVK GPU ms | KosmicKrisp fps | KosmicKrisp CPU ms | KosmicKrisp GPU ms |
 |---|---|---|---|---|---|---|---|

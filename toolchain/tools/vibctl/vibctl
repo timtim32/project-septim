@@ -1,3 +1,3 @@
 #!/bin/sh
-# vibctl: the game's live control channel (README "Live control"). Standard-library Python, run isolated.
+# vibctl: the game's live control channel (docs/live-control.md). Standard-library Python, run isolated.
 exec python3 -I "$(dirname "$0")/vibctl.py" "$@"

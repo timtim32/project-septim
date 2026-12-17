@@ -1,6 +1,6 @@
-// Shader reload (vibctl reload-shaders and the DevTools file watcher; README "Shader reload"). On the worker, in
-// stream order: the shader files are read again (shaders::Reload), and what was built from a changed one is let go,
-// so it is built again from the new text when next drawn:
+// Shader reload (vibctl reload-shaders and the DevTools file watcher; docs/live-control.md "Shader reload"). On the
+// worker, in stream order: the shader files are read again (shaders::Reload), and what was built from a changed one is
+// let go, so it is built again from the new text when next drawn:
 // - a pass's pipelines and shader modules (post, SSAO, contact shadows, height fog, sun shafts, SSR, volumetrics,
 //   the depth pyramid and debug views, the overlay); its layouts, samplers and images stay;
 // - the replacement shaders, rebuilt at once for every engine shader that has one (RebuildReplacements).

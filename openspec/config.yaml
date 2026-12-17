@@ -47,7 +47,7 @@ rules:
   proposal:
     - State the visual goal and how to verify it in game (where to stand, what to compare).
   tasks:
-    - "End with build, an agent check on the ultrawide window, and README/setting docs. The agent check runs without
+    - "End with build, an agent check on the ultrawide window, and docs (docs/settings.md for settings). The agent check runs without
       the user - one short vibctl run, spots reached by console/mark/cam, numbers first (ab, region, line, pick,
       state), shots only where numbers cannot tell, written as toolchain/tools/checks/<change>.chk, evidence in
       build/macos/review/<change>/."
