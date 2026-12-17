@@ -290,8 +290,3 @@ the port:
 - [GameFeel] iGFMeleeStrength=100, iGFHRStrength=100, iGFMagicStrength=100, iGFMovementStrength=100,
   iGFCameraStrength=100: each group's Strength in percent, 0-150
 
-On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
-
-- [Switch] bAutoResolution=1: 720p handheld, 1080p docked
-- [Switch] iRenderScale=100: percent of that resolution
-- [Switch] iHandheldGpuMHz=460: handheld GPU clock

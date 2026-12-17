@@ -1,6 +1,7 @@
 // The launcher's screen (openspec: launcher): direction A "Illuminated Codex" of the mockups (canvas "viblivion
 // launcher mockups", artboard Main). Everything is laid out on a 1280x800 design and scaled with the window; the frame
 // keeps to the window's corners, the content stays centred. No file of the game is read for the look.
+#include "Launcher/FolderPicker.h"
 #include "Launcher/Fonts.h"
 #include "Launcher/ImGuiSdl.h"
 #include "Launcher/Launcher.h"
@@ -10,13 +11,20 @@
 #include "imgui_internal.h"
 #include <SDL.h>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #ifdef __APPLE__
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
+#include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <system_error>
+#include <utility>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 // NOLINTBEGIN(bugprone-signed-bitwise): ImGui's IM_COL32 and its and SDL's flag enums are signed ints by design.
 
@@ -42,6 +50,15 @@ const ImU32 kNotice = IM_COL32(0xf3, 0xd4, 0x8c, 0xff);
 
 const char* const kapTabs[TAB_COUNT] = {"Play", "Expansions", "Mods", "Profiles", "About"};
 
+// The setup wizard's pages (openspec: game-folder, "Setup wizard"); PAGE_TABS is the launcher itself.
+enum Page
+{
+    PAGE_TABS,
+    PAGE_INSTALLS,
+    PAGE_FOLDER,
+    PAGE_BROWSER
+};
+
 struct Ui
 {
     State* s = 0;
@@ -53,11 +70,18 @@ struct Ui
     ImVec2 kSize;          // window size
     Fonts kFonts;
     int iTab = TAB_PLAY;
+    int iPage = PAGE_TABS;
+    int iPageFrames = 0;   // frames since the page opened: the first ones set the focus
+    int iFocusPlay = 3;    // frames left that give PLAY the focus
+    std::string kBrowse;   // the own folder browser's folder
+    std::vector<std::string> kBrowseDirs;   // its sub-folders, sorted
+    std::vector<std::pair<std::string, std::string>> kRoots;   // label, path
     bool bPlay = false, bQuit = false, bFirst = true;
     int iFrames = 0;
     int iFocusMod = -1;    // keep focus on a moved mod row
     std::string kMessage;  // one line on the footer
     std::string kRenaming; // profile being renamed
+    bool bFocusRename = false;   // give the rename field the keyboard on its first frame
     char acRename[64] = {};
     char acPath[1024] = {};
     std::vector<int> kSaves;   // per profile
@@ -235,10 +259,32 @@ bool GoldButton(Ui& u, const char* id, const char* label, float x, float y, floa
             d->AddRectFilled(u.P(x, y), u.P(x + w, y + h), IM_COL32(0xd4, 0xaf, 0x64, 0x30));
         d->AddRect(u.P(x, y), u.P(x + w, y + h), enabled ? kGold : kGoldDim, 0, 0, u.S(1));
     }
+    // the label fits with a margin on both sides: a label that would not is drawn smaller (and logged once)
+    float pad = primary ? 24 : 14;
     float tw = SpacedWidth(f, u.S(size), label, u.S(spacing)) / u.fScale;
+    if (tw > w - 2 * pad)
+    {
+        float k = (w - 2 * pad) / tw;
+        static std::vector<std::string> s_kLogged;
+        if (std::find(s_kLogged.begin(), s_kLogged.end(), id) == s_kLogged.end())
+        {
+            s_kLogged.push_back(id);
+            fprintf(stderr, "launcher: label of %s is %.0f wide in a %.0f button, drawn at %.0f%%\n", id, tw, w,
+                    k * 100);
+        }
+        size *= k;
+        spacing *= k;
+        tw = SpacedWidth(f, u.S(size), label, u.S(spacing)) / u.fScale;
+    }
     SpacedText(d, f, u.S(size), u.P(x + (w - tw) / 2, y + (h - size * 1.15f) / 2),
                primary ? kInk : (enabled ? kText : kFaint), label, u.S(spacing));
     return b && enabled;
+}
+
+// The width a secondary GoldButton needs for its label, margins included.
+float ButtonW(Ui& u, const std::string& akLabel, float aMin)
+{
+    return std::max(aMin, SpacedWidth(u.kFonts.pNav, u.S(17), akLabel.c_str(), u.S(2)) / u.fScale + 2 * 14 + 8);
 }
 
 void Heading(Ui& u, float x, float y, const char* t)
@@ -410,10 +456,18 @@ void TabProfiles(Ui& u, float x, float y, float w)
             ImGui::SetCursorScreenPos(u.P(x, yy + 4));
             ImGui::PushItemWidth(u.S(w * 0.5f));
             ImGui::PushFont(u.kFonts.pBody);
-            if (u.bFirst || ImGui::IsWindowAppearing())
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(u.S(10), u.S(6)));
+            if (u.bFocusRename)
+            {
                 ImGui::SetKeyboardFocusHere();
-            bool done =
-                ImGui::InputText("##rename", u.acRename, sizeof(u.acRename), ImGuiInputTextFlags_EnterReturnsTrue);
+                u.bFocusRename = false;
+            }
+            bool done = ImGui::InputText("##rename", u.acRename, sizeof(u.acRename),
+                                         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+            Report(u, "profile-rename-field", p, u.acRename);
+            if (ImGui::IsItemDeactivated() && !done && ImGui::IsKeyPressed(ImGuiKey_Escape))
+                u.kRenaming.clear();   // Escape (B on a pad) keeps the old name
+            ImGui::PopStyleVar();
             ImGui::PopFont();
             ImGui::PopItemWidth();
             if (done)
@@ -428,7 +482,8 @@ void TabProfiles(Ui& u, float x, float y, float w)
         }
         if (RowButton(u, id.c_str(), x, yy, w * 0.5f, 38))
             ChangeProfile(u, p);
-        std::string kSaves = std::to_string(i < u.kSaves.size() ? u.kSaves[i] : 0) + " saves";
+        int iN = i < u.kSaves.size() ? u.kSaves[i] : 0;
+        std::string kSaves = std::to_string(iN) + (iN == 1 ? " save" : " saves");
         Report(u, id, p, (active ? "active, " : "") + kSaves);
         if (active)
         {
@@ -438,7 +493,7 @@ void TabProfiles(Ui& u, float x, float y, float w)
                                                       ImVec2(c.x - r, c.y), kHeading);
         }
         Text(u, u.kFonts.pBody, 19, x + 20, yy + 8, active ? kHeading : kText, p);
-        std::string k = std::to_string(i < u.kSaves.size() ? u.kSaves[i] : 0) + " saves";
+        const std::string& k = kSaves;
         Text(u, u.kFonts.pItalic, 15, x + w * 0.5f - TextW(u, u.kFonts.pItalic, 15, k), yy + 11, kFaint, k);
         ImGui::GetWindowDrawList()->AddLine(u.P(x, yy + 38), u.P(x + w * 0.5f, yy + 38), kGoldLine, 1.0f);
         yy += 40;
@@ -455,6 +510,7 @@ void TabProfiles(Ui& u, float x, float y, float w)
     if (GoldButton(u, "profile-rename", "Rename", bx, by + 56, 220, 44, named, false))
     {
         u.kRenaming = s.kProfile;
+        u.bFocusRename = true;
         snprintf(u.acRename, sizeof(u.acRename), "%s", s.kProfile.c_str());
     }
     if (GoldButton(u, "profile-remove", "Remove", bx, by + 112, 220, 44, named, false))
@@ -471,6 +527,8 @@ void TabProfiles(Ui& u, float x, float y, float w)
              "Default is the folder the game has always used; it cannot be renamed or removed.", 300);
 }
 
+void OpenWizard(Ui& u);
+
 void TabAbout(Ui& u, float x, float y, float w)
 {
     State& s = *u.s;
@@ -484,6 +542,10 @@ void TabAbout(Ui& u, float x, float y, float w)
     Line("Version", product::kVersion);
     Line("Game folder", s.kGameFolder.empty() ? "(not found)" : s.kGameFolder);
     Line("Launcher folder", s.kLauncherDir);
+    float bwFolder = ButtonW(u, "Game folder\xE2\x80\xA6", 200);
+    if (GoldButton(u, "about-game-folder", "Game folder\xE2\x80\xA6", x + w - bwFolder, y + 34, bwFolder, 40, true,
+                   false))
+        OpenWizard(u);
     Text(u, u.kFonts.pItalic, 17, x, yy + 4, kMuted, product::kOrigin, w);
     yy += 40;
     Toggle(u, "opt:skip", "Skip the launcher at start (hold Shift to see it)", s.bSkip, x, yy, w * 0.62f);
@@ -497,37 +559,248 @@ void TabAbout(Ui& u, float x, float y, float w)
          w);
 }
 
-void GameFolderScreen(Ui& u, float x, float y, float w)
+// ---- the setup wizard ----
+void OpenPage(Ui& u, int iPage)
+{
+    u.iPage = iPage;
+    u.iPageFrames = 0;
+    u.kMessage.clear();
+}
+
+void OpenWizard(Ui& u)
+{
+    State& s = *u.s;
+    s.kTried.clear();
+    s.kInstalls = FindInstalls(&s.kTried);
+    OpenPage(u, s.kInstalls.empty() ? PAGE_FOLDER : PAGE_INSTALLS);
+}
+
+// The folder becomes the game folder: remembered, its profile loaded, the tabs open with PLAY focused.
+void FinishWizard(Ui& u, const std::string& akFolder)
+{
+    State& s = *u.s;
+    s.kGameFolder = akFolder;
+    s.kGone.clear();
+    s.bSetupDone = true;
+    s.bWizard = false;
+    SaveIni(s);
+    LoadProfile(s);
+    u.kSaves.clear();
+    for (const std::string& p : s.kProfiles)
+        u.kSaves.push_back(SaveCount(s, p));
+    fprintf(stderr, "launcher: game folder %s\n", akFolder.c_str());
+    OpenPage(u, PAGE_TABS);
+    u.iTab = TAB_PLAY;
+    u.iFocusPlay = 3;
+    u.kMessage = "Game folder chosen. Press Play to start.";
+}
+
+// A folder the player chose (typed, picked or browsed): used when it is Oblivion, otherwise the reason on the footer.
+void TryFolder(Ui& u, const std::string& akFolder)
+{
+    FolderCheck c = CheckGameFolder(akFolder);
+    if (c.bOk)
+        FinishWizard(u, c.kFolder);
+    else
+        u.kMessage = c.kMessage;
+}
+
+std::string HomeDir()
+{
+#ifdef _WIN32
+    const char* p = getenv("USERPROFILE");
+#else
+    const char* p = getenv("HOME");
+#endif
+    return p ? p : "";
+}
+
+void BrowseTo(Ui& u, const std::string& akFolder)
+{
+    std::error_code e;
+    fs::path p = fs::absolute(akFolder, e).lexically_normal();
+    std::string k = p.string();
+    while (k.size() > 1 && (k.back() == '/' || k.back() == '\\') && !(k.size() == 3 && k[1] == ':'))
+        k.pop_back();
+    std::vector<std::string> kDirs;
+    fs::directory_iterator it(k, fs::directory_options::skip_permission_denied, e);
+    if (e)
+    {
+        u.kMessage = "Cannot open " + k + ": " + e.message();
+        return;
+    }
+    for (; it != fs::directory_iterator(); it.increment(e))
+    {
+        if (e)
+            break;
+        std::string n = it->path().filename().string();
+        std::error_code e2;
+        if (!n.empty() && n[0] != '.' && n[0] != '$' && it->is_directory(e2))
+            kDirs.push_back(n);
+        if (kDirs.size() >= 2000)
+            break;
+    }
+    std::sort(kDirs.begin(), kDirs.end(), [](const std::string& a, const std::string& b) {
+        std::string x = a, y = b;
+        std::transform(x.begin(), x.end(), x.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        std::transform(y.begin(), y.end(), y.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return x < y;
+    });
+    u.kBrowse = k;
+    u.kBrowseDirs = std::move(kDirs);
+    u.iPageFrames = 0;
+    u.kMessage.clear();
+}
+
+// Drives on Windows; the root, home and mounted disks elsewhere (the Deck's SD card is under /run/media).
+void FindRoots(Ui& u)
+{
+    u.kRoots.clear();
+    std::error_code e;
+#ifdef _WIN32
+    DWORD uiDrives = GetLogicalDrives();
+    for (int i = 0; i < 26; i++)
+        if (uiDrives & (1u << i))
+        {
+            std::string d = std::string(1, (char)('A' + i)) + ":\\";
+            u.kRoots.push_back({d, d});
+        }
+    u.kRoots.push_back({"Home", HomeDir()});
+#else
+    u.kRoots.push_back({"Home", HomeDir()});
+    u.kRoots.push_back({"/", "/"});
+    std::vector<std::string> kMounts = {"/Volumes", "/media", "/run/media"};
+    const char* pUser = getenv("USER");
+    if (pUser)
+    {
+        kMounts.push_back(std::string("/media/") + pUser);
+        kMounts.push_back(std::string("/run/media/") + pUser);
+    }
+    for (const std::string& m : kMounts)
+        for (const auto& d : fs::directory_iterator(m, e))
+        {
+            std::error_code e2;
+            std::string n = d.path().filename().string();
+            if (d.is_directory(e2) && !n.empty() && n[0] != '.' && (pUser == 0 || n != pUser))
+                u.kRoots.push_back({n, d.path().string()});
+        }
+#endif
+}
+
+void OpenBrowser(Ui& u)
+{
+    std::error_code e;
+    std::string k = u.acPath;
+    FindRoots(u);
+    OpenPage(u, PAGE_BROWSER);
+    BrowseTo(u, !k.empty() && fs::is_directory(k, e) ? k : HomeDir());
+}
+
+// Focus the row just drawn during a page's first frames, so one confirm (Enter, A) takes it.
+void FocusFirst(Ui& u)
+{
+    if (u.iPageFrames >= 3)
+        return;
+    ImGui::FocusWindow(ImGui::GetCurrentWindow());
+    ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+    ImGui::SetNavCursorVisible(true);
+    if (!u.kRows.empty())
+        u.kRows.back().bFocused = true;
+}
+
+void PageInstalls(Ui& u, float x, float y, float w)
+{
+    State& s = *u.s;
+    bool bChange = s.bSetupDone && s.kGone.empty() && ValidGameFolder(s.kGameFolder);
+    Heading(u, x, y, s.kGone.empty() ? (bChange ? "Game folder" : "Welcome") : "The game folder is gone");
+    std::string kIntro =
+        s.kGone.empty()
+            ? std::string(product::kProductName) +
+                  " plays your own copy of the 2006 Oblivion. Choose the install to use; you can change it later "
+                  "on About."
+            : s.kGone + " no longer holds Oblivion. Choose another install.";
+    Text(u, u.kFonts.pBody, 18, x, y + 40, kText, kIntro, w);
+    Report(u, "setup-gone", "Gone", s.kGone);
+    Text(u, u.kFonts.pItalic, 16, x, y + 100, kFaint, "Found on this computer:");
+    float yy = y + 128;
+    for (size_t i = 0; i < s.kInstalls.size() && i < 6; i++)
+    {
+        const Install& k = s.kInstalls[i];
+        std::string id = "install:" + std::to_string(i);
+        bool b = RowButton(u, id.c_str(), x, yy, w, 52);
+        Report(u, id, k.kSource, k.kPath);
+        if (i == 0)
+            FocusFirst(u);
+        SpacedText(ImGui::GetWindowDrawList(), u.kFonts.pNav, u.S(17), u.P(x + 8, yy + 6), kHeading, k.kSource.c_str(),
+                   u.S(1));
+        Text(u, u.kFonts.pBody, 16, x + 8, yy + 28, kMuted, k.kPath, w - 16);
+        ImGui::GetWindowDrawList()->AddLine(u.P(x, yy + 52), u.P(x + w, yy + 52), kGoldLine, 1.0f);
+        if (b)
+            TryFolder(u, k.kPath);
+        yy += 58;
+    }
+    yy += 16;
+    float bwOther = ButtonW(u, "Choose another folder", 240), bwKeep = ButtonW(u, "Keep the current folder", 240);
+    if (GoldButton(u, "setup-other", "Choose another folder", x, yy, bwOther, 44, true, false))
+        OpenPage(u, PAGE_FOLDER);
+    if (bChange &&
+        GoldButton(u, "setup-cancel", "Keep the current folder", x + bwOther + 16, yy, bwKeep, 44, true, false))
+        OpenPage(u, PAGE_TABS);
+}
+
+void PageFolder(Ui& u, float x, float y, float w)
 {
     State& s = *u.s;
     Heading(u, x, y, "Where is Oblivion?");
     Text(u, u.kFonts.pBody, 18, x, y + 40, kText,
-         "The game's files were not found. Point to the folder that holds Data/Oblivion.esm.", w);
-    ImGui::SetCursorScreenPos(u.P(x, y + 84));
-    ImGui::PushItemWidth(u.S(w - 240));
+         s.kInstalls.empty()
+             ? "Oblivion was not found on this computer. Choose the folder that holds Data/Oblivion.esm "
+               "(the 2006 game from Steam, GOG or the disc, not Oblivion Remastered)."
+             : "Choose the folder that holds Data/Oblivion.esm.",
+         w);
+    ImGui::SetCursorScreenPos(u.P(x, y + 100));
+    ImGui::PushItemWidth(u.S(w));
     ImGui::PushFont(u.kFonts.pBody);
-    if (u.bFirst)
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(u.S(12), u.S(10)));
+    if (u.iPageFrames == 0)
         ImGui::SetKeyboardFocusHere();
     bool go = ImGui::InputText("##path", u.acPath, sizeof(u.acPath), ImGuiInputTextFlags_EnterReturnsTrue);
+    Report(u, "folder-path", "Folder", u.acPath);
+    float by = (ImGui::GetItemRectMax().y - u.kOrigin.y) / u.fScale + 18;   // below the field, never over it
+    ImGui::PopStyleVar();
     ImGui::PopFont();
     ImGui::PopItemWidth();
-    go |= GoldButton(u, "folder-use", "Use this folder", x + w - 220, y + 82, 220, 40, true, false);
-    if (go)
+    float bx = x;
+    float bwBrowse = ButtonW(u, "Browse\xE2\x80\xA6", 150), bwOwn = ButtonW(u, "Folder browser", 150);
+    float bwBack = ButtonW(u, "Back", 110), bwUse = ButtonW(u, "Use this folder", 200);
+    if (GoldButton(u, "folder-browse", "Browse\xE2\x80\xA6", bx, by, bwBrowse, 44, true, false))
     {
-        std::string k = u.acPath;
-        if (ValidGameFolder(k))
+        std::string k;
+        switch (PickFolder(u.acPath[0] ? std::string(u.acPath) : HomeDir(), k))
         {
-            s.kGameFolder = fs::absolute(k).lexically_normal().string();
-            SaveIni(s);
-            LoadProfile(s);
-            u.kMessage = "Found the game in " + s.kGameFolder;
+            case PICK_OK:
+                snprintf(u.acPath, sizeof(u.acPath), "%s", k.c_str());
+                TryFolder(u, k);
+                break;
+            case PICK_NONE: OpenBrowser(u); break;
+            default: break;
         }
-        else
-            u.kMessage = "No Data/Oblivion.esm in that folder.";
+        if (u.pWindow)
+            SDL_RaiseWindow(u.pWindow);
     }
-    Text(u, u.kFonts.pItalic, 16, x, y + 140, kFaint, "Looked in:");
-    float yy = y + 166;
-    for (size_t i = 0; i < s.kTried.size() && i < 8; i++)
+    bx += bwBrowse + 16;
+    if (GoldButton(u, "folder-own-browser", "Folder browser", bx, by, bwOwn, 44, true, false))
+        OpenBrowser(u);
+    bx += bwOwn + 16;
+    go |= GoldButton(u, "folder-use", "Use this folder", x + w - bwUse, by, bwUse, 44, true, false);
+    if (go)
+        TryFolder(u, u.acPath);
+    if (!s.kInstalls.empty() || (s.bSetupDone && ValidGameFolder(s.kGameFolder)))
+        if (GoldButton(u, "setup-back", "Back", bx, by, bwBack, 44, true, false))
+            OpenPage(u, s.kInstalls.empty() ? PAGE_TABS : PAGE_INSTALLS);
+    Text(u, u.kFonts.pItalic, 16, x, by + 66, kFaint, "Looked in:");
+    float yy = by + 92;
+    for (size_t i = 0; i < s.kTried.size() && i < 7; i++)
     {
         std::string id = "tried:" + std::to_string(i);
         if (RowButton(u, id.c_str(), x, yy, w, 28))
@@ -535,6 +808,80 @@ void GameFolderScreen(Ui& u, float x, float y, float w)
         Report(u, id, s.kTried[i], "");
         Text(u, u.kFonts.pBody, 16, x + 8, yy + 4, kMuted, s.kTried[i]);
         yy += 30;
+    }
+}
+
+void PageBrowser(Ui& u, float x, float y, float w)
+{
+    Heading(u, x, y, "Choose a folder");
+    Text(u, u.kFonts.pBody, 17, x, y + 38, kText, u.kBrowse, w);
+    Report(u, "browse-folder", "Folder", u.kBrowse);
+    float by = y + 70;
+    float bwUse = ButtonW(u, "Use this folder", 200), bwUp = ButtonW(u, "Up", 90), bwBack = ButtonW(u, "Back", 110);
+    bool bUse = GoldButton(u, "browse-use", "Use this folder", x, by, bwUse, 40, true, false);
+    FocusFirst(u);
+    if (GoldButton(u, "browse-up", "Up", x + bwUse + 16, by, bwUp, 40, true, false))
+    {
+        fs::path p = fs::path(u.kBrowse).parent_path();
+        if (!p.empty() && p.string() != u.kBrowse)
+            BrowseTo(u, p.string());
+    }
+    if (GoldButton(u, "setup-back", "Back", x + bwUse + bwUp + 32, by, bwBack, 40, true, false))
+        OpenPage(u, PAGE_FOLDER);
+    float rx = x;
+    float ry = by + 54;
+    for (size_t i = 0; i < u.kRoots.size() && i < 10; i++)
+    {
+        std::string id = "browse-root:" + std::to_string(i);
+        float rw = ButtonW(u, u.kRoots[i].first, 70);
+        if (rx + rw > x + w)
+            break;
+        bool b = GoldButton(u, id.c_str(), u.kRoots[i].first.c_str(), rx, ry, rw, 32, true, false);
+        u.kRows.back().kValue = u.kRoots[i].second;
+        if (b)
+        {
+            BrowseTo(u, u.kRoots[i].second);
+            break;
+        }
+        rx += rw + 10;
+    }
+    // the sub-folders, in a scrolling list
+    float ly = ry + 48, lh = 676 - ly;
+    ImGui::SetCursorScreenPos(u.P(x - 6, ly));
+    ImGui::BeginChild("browse-list", ImVec2(u.S(w + 12), u.S(lh)), ImGuiChildFlags_NavFlattened,
+                      ImGuiWindowFlags_NoBackground);
+    std::string kTo;
+    for (size_t i = 0; i < u.kBrowseDirs.size(); i++)
+    {
+        const std::string& n = u.kBrowseDirs[i];
+        ImGui::SetCursorPos(ImVec2(u.S(6), u.S(i * 32.0f)));
+        std::string id = "browse:" + n;
+        bool b = ImGui::InvisibleButton(id.c_str(), ImVec2(u.S(w), u.S(30)));
+        ImVec2 a = ImGui::GetItemRectMin(), z = ImGui::GetItemRectMax();
+        if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
+            ImGui::GetWindowDrawList()->AddRectFilled(a, z, IM_COL32(0xd4, 0xaf, 0x64, 0x22));
+        if (ImGui::IsItemVisible())
+            Report(u, id, n, "");
+        ImGui::GetWindowDrawList()->AddText(u.kFonts.pBody, u.S(17), ImVec2(a.x + u.S(8), a.y + u.S(5)), kText,
+                                            n.c_str());
+        if (b)
+            kTo = (fs::path(u.kBrowse) / n).string();
+    }
+    if (u.kBrowseDirs.empty())
+        ImGui::GetWindowDrawList()->AddText(u.kFonts.pItalic, u.S(16), u.P(x + 4, ly + 6), kFaint, "No folders here.");
+    ImGui::EndChild();
+    if (!kTo.empty())
+        BrowseTo(u, kTo);
+    if (bUse)
+    {
+        snprintf(u.acPath, sizeof(u.acPath), "%s", u.kBrowse.c_str());
+        TryFolder(u, u.kBrowse);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft))   // X: up one folder
+    {
+        fs::path p = fs::path(u.kBrowse).parent_path();
+        if (!p.empty() && p.string() != u.kBrowse)
+            BrowseTo(u, p.string());
     }
 }
 
@@ -588,6 +935,35 @@ void Frame(Ui& u)
     }
     Rule(u, 72, 1208, 152);
 
+    // the setup wizard: its page instead of the tabs, the footer only for messages
+    if (u.iPage != PAGE_TABS)
+    {
+        int iPage = u.iPage;
+        float wx = 160, wy = 178, ww = 960;
+        if (iPage == PAGE_INSTALLS)
+            PageInstalls(u, wx, wy, ww);
+        else if (iPage == PAGE_FOLDER)
+            PageFolder(u, wx, wy, ww);
+        else
+            PageBrowser(u, wx, wy, ww);
+        if (u.iPage == iPage && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))   // B: back one page
+        {
+            if (iPage == PAGE_BROWSER)
+                OpenPage(u, PAGE_FOLDER);
+            else if (iPage == PAGE_FOLDER && !s.kInstalls.empty())
+                OpenPage(u, PAGE_INSTALLS);
+        }
+        if (u.iPage != PAGE_TABS)
+            Text(u, u.kFonts.pItalic, 17, 160, 696, u.kMessage.empty() ? kFaint : kBad,
+                 u.kMessage.empty() ? std::string("Choose your Oblivion to continue. Close the window to quit.")
+                                    : u.kMessage,
+                 960);
+        Report(u, "setup-message", "Message", u.kMessage);
+        u.iPageFrames++;
+        ImGui::End();
+        return;
+    }
+
     // side menu
     for (int t = 0; t < TAB_COUNT; t++)
     {
@@ -620,7 +996,7 @@ void Frame(Ui& u)
         if (u.iTab == TAB_ABOUT)
             TabAbout(u, cx, cy, cw);
         else
-            GameFolderScreen(u, cx, cy, cw);
+            PageFolder(u, cx, cy, cw);   // not reached: the wizard opens first without a game
     }
     else
         switch (u.iTab)
@@ -655,13 +1031,14 @@ void Frame(Ui& u)
     bool busy = UnpackBusy(0);
     if (GoldButton(u, "play", "PLAY", 968, 676, 240, 60, bGame && !busy, true))
         u.bPlay = true;
-    if (u.iFrames < 3 && bGame)   // PLAY has the focus at start: Enter or A plays
+    if (u.iFocusPlay > 0 && bGame)   // PLAY has the focus at start and after the wizard: Enter or A plays
     {
         ImGui::FocusWindow(ImGui::GetCurrentWindow());
         ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
         ImGui::SetNavCursorVisible(true);
         if (!u.kRows.empty())
             u.kRows.back().bFocused = true;
+        u.iFocusPlay--;
     }
     ImGui::End();
 }
@@ -745,6 +1122,8 @@ bool RunScreen(State& s)
     s_pRows = &u.kRows;
     if (!s.kGameFolder.empty())
         LoadProfile(s);
+    if (s.bWizard)
+        OpenPage(u, s.kInstalls.empty() ? PAGE_FOLDER : PAGE_INSTALLS);
     for (const std::string& p : s.kProfiles)
         u.kSaves.push_back(SaveCount(s, p));
     StartUnpacking(s);
@@ -782,7 +1161,7 @@ bool RunScreen(State& s)
         if (std::fabs(fFont - u.fFontScale) > 0.05f * u.fFontScale || !u.fFontScale)
         {
             u.fFontScale = fFont;
-            u.kFonts.Load(fFont, ww ? (float)pw / ww : 1.0f);
+            u.kFonts.Load(u.fScale, ww ? (float)pw / ww : 1.0f);   // Load applies the pixel density itself
             ImGuiSdlRebuildFonts();
         }
         if (UnpackGeneration() != iGeneration)
@@ -806,7 +1185,7 @@ bool RunScreen(State& s)
             SDL_SetWindowSize(w, iReqW, iReqH);
         switch (TakeAction())
         {
-            case 1: u.bPlay = !s.kGameFolder.empty() && !UnpackBusy(0); break;
+            case 1: u.bPlay = u.iPage == PAGE_TABS && ValidGameFolder(s.kGameFolder) && !UnpackBusy(0); break;
             case 2: u.bQuit = true; break;
             default: break;
         }
@@ -825,8 +1204,9 @@ bool RunScreen(State& s)
             int sw, sh;
             SDL_GetRendererOutputSize(r, &sw, &sh);
             SDL_Surface* pS = SDL_CreateRGBSurfaceWithFormat(0, sw, sh, 32, SDL_PIXELFORMAT_ARGB8888);
-            if (pS && SDL_RenderReadPixels(r, 0, SDL_PIXELFORMAT_ARGB8888, pS->pixels, pS->pitch) == 0)
-                SDL_SaveBMP(pS, kShot.c_str());
+            if (!pS || SDL_RenderReadPixels(r, 0, SDL_PIXELFORMAT_ARGB8888, pS->pixels, pS->pitch) != 0 ||
+                SDL_SaveBMP(pS, kShot.c_str()) != 0)
+                fprintf(stderr, "launcher: shot %s failed: %s\n", kShot.c_str(), SDL_GetError());
             if (pS)
                 SDL_FreeSurface(pS);
         }

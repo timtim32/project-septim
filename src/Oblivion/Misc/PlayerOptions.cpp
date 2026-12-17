@@ -192,18 +192,21 @@ Slot* SlotOf(const void* apValue)
 void SwapOn()
 {
     for (UInt32 i = 0; i < s_uiSlots; i++)
-        if (Slot& s = s_aSlots[i]; s.pSetting)
+    {
+        Slot& s = s_aSlots[i];
+        if (s.pSetting)
         {
             s.iStored = ValueOf(s.pSetting);
             SetValueOf(s.pSetting, s.iVanilla);
         }
+    }
 }
 
 void SwapOff()
 {
     for (UInt32 i = 0; i < s_uiSlots; i++)
-        if (Slot& s = s_aSlots[i]; s.pSetting)
-            SetValueOf(s.pSetting, s.iStored);
+        if (s_aSlots[i].pSetting)
+            SetValueOf(s_aSlots[i].pSetting, s_aSlots[i].iStored);
 }
 }
 
@@ -298,7 +301,9 @@ void Tick()
     if (!s_bOn || s_bWriting)
         return;
     for (UInt32 i = 0; i < s_uiSlots; i++)
-        if (Slot& s = s_aSlots[i]; s.pSetting)
+    {
+        Slot& s = s_aSlots[i];
+        if (s.pSetting)
         {
             SInt32 v = ValueOf(s.pSetting);
             if (v != s.iVanilla)   // written since (F10, vibctl, the console): it is the player's new choice
@@ -307,6 +312,7 @@ void Tick()
                 SetValueOf(s.pSetting, s.iVanilla);
             }
         }
+    }
 }
 
 void BeforeIniWrite()
@@ -316,8 +322,8 @@ void BeforeIniWrite()
         return;
     s_bWriting = true;
     for (UInt32 i = 0; i < s_uiSlots; i++)
-        if (Slot& s = s_aSlots[i]; s.pSetting)
-            SetValueOf(s.pSetting, s.iStored);
+        if (s_aSlots[i].pSetting)
+            SetValueOf(s_aSlots[i].pSetting, s_aSlots[i].iStored);
 }
 
 void AfterIniWrite()
@@ -326,8 +332,8 @@ void AfterIniWrite()
         return;
     s_bWriting = false;
     for (UInt32 i = 0; i < s_uiSlots; i++)
-        if (Slot& s = s_aSlots[i]; s.pSetting)
-            SetValueOf(s.pSetting, s.iVanilla);
+        if (s_aSlots[i].pSetting)
+            SetValueOf(s_aSlots[i].pSetting, s_aSlots[i].iVanilla);
 }
 
 bool IsMember(const void* apValue) { return SlotOf(apValue) != 0; }

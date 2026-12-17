@@ -147,6 +147,7 @@ def collect(selected, file_filter):
             units.append(Unit(name, pdir, src, flags, finc))
         if rhi:
             units += rhi_units(flags_base=cl_flags(dict(tool.attrib)), inc=inc, file_filter=file_filter)
+            units += launcher_units(flags_base=cl_flags(dict(tool.attrib)), inc=inc, file_filter=file_filter)
     return units
 
 
@@ -180,6 +181,43 @@ def rhi_units(flags_base, inc, file_filter):
         flags += ['/TC'] if src.endswith('.c') else ['/std:c++17', '/Zc:__cplusplus']
         flags += ['/DVK_NO_PROTOTYPES', '/DVK_USE_PLATFORM_WIN32_KHR', '/DNOMINMAX']
         res.append(Unit('RHI', os.path.dirname(src), src, flags, inc + extra_inc))
+    return res
+
+
+# The launcher (src\Launcher, openspec: launcher) is not in the VS2005 projects either: project "Launcher", C++17,
+# the embedded fonts and the build version, as CMakeLists.txt.
+LAUNCHER_DIR = os.path.join(ROOT, 'src', 'Launcher')
+
+
+def build_version():
+    v = re.sub(r'^(septim-)?v', '', os.environ.get('VIBLIVION_VERSION', ''))
+    if v:
+        return v
+    try:
+        return subprocess.check_output(['git', 'describe', '--tags', '--always', '--dirty'], cwd=ROOT,
+                                       text=True, stderr=subprocess.DEVNULL).strip() or 'dev'
+    except (OSError, subprocess.CalledProcessError):
+        return 'dev'
+
+
+def launcher_units(flags_base, inc, file_filter):
+    generated = os.path.join(OUT, 'Launcher', 'generated')
+    fonts = [os.path.join(LAUNCHER_DIR, 'fonts', f) for f in
+             ('Cinzel-Bold.ttf', 'EBGaramond-Regular.ttf', 'EBGaramond-Italic.ttf')]
+    defines = ['/DNOMINMAX', '/DVIBLIVION_BUILD_VERSION="%s"' % build_version()]
+    if all(os.path.exists(f) for f in fonts):
+        inc_file = os.path.join(generated, 'launcher_fonts.inc')
+        if not os.path.exists(inc_file) or any(os.path.getmtime(f) > os.path.getmtime(inc_file) for f in fonts):
+            subprocess.check_call([sys.executable, '-I', os.path.join(ROOT, 'toolchain', 'tools', 'embed_fonts.py'),
+                                   inc_file] + fonts)
+        defines.append('/DLAUNCHER_FONTS_EMBEDDED')
+    extra_inc = [os.path.join(ROOT, 'src'), os.path.join(THIRD_PARTY, 'imgui'), generated]
+    res = []
+    for src in sorted(glob.glob(os.path.join(LAUNCHER_DIR, '*.cpp'))):
+        if file_filter and file_filter.lower() not in src.lower():
+            continue
+        flags = [f for f in flags_base if f not in ('/TC', '/TP', '/EHs-c-', '/EHsc')] + ['/std:c++17', '/Zc:__cplusplus', '/EHsc']
+        res.append(Unit('Launcher', os.path.dirname(src), src, flags + defines, inc + extra_inc))
     return res
 
 

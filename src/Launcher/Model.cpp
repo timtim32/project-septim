@@ -110,19 +110,20 @@ std::string ShellFolderPath(int aiCsidl)
 
 std::string DefaultLauncherDir()
 {
-    // A "Launcher" folder inside the folder older builds used for saves ("viblivion"), so the two never mix.
+    // The product's own folder. Never inside "viblivion": on macOS and Linux the engine takes that folder as the user
+    // folder as soon as it exists (FilesPosix.cpp, for older builds), so creating it would move Default's saves.
 #ifdef _WIN32
     const char* p = getenv("APPDATA");
-    return p ? std::string(p) + "\\viblivion\\Launcher" : std::string();
+    return p ? std::string(p) + "\\Project Septim" : std::string();
 #elif defined(__APPLE__)
     const char* p = getenv("HOME");
-    return p ? std::string(p) + "/Library/Application Support/viblivion/Launcher" : std::string();
+    return p ? std::string(p) + "/Library/Application Support/Project Septim" : std::string();
 #else
     const char* x = getenv("XDG_DATA_HOME");
     if (x && *x)
-        return std::string(x) + "/viblivion/Launcher";
+        return std::string(x) + "/project-septim";
     const char* p = getenv("HOME");
-    return p ? std::string(p) + "/.local/share/viblivion/Launcher" : std::string();
+    return p ? std::string(p) + "/.local/share/project-septim" : std::string();
 #endif
 }
 
@@ -142,6 +143,8 @@ void LoadIni(State& s)
             s.kProfile = v;
         else if (k == "bSkip")
             s.bSkip = v == "1";
+        else if (k == "bSetupDone")
+            s.bSetupDone = v == "1";
         else if (k == "bUpdateCheck")
             s.bUpdateCheck = v != "0";
         else if (k == "iLastUpdateCheck")
@@ -160,6 +163,7 @@ void SaveIni(const State& s)
         "sGameFolder=" + s.kGameFolder,
         "sProfile=" + s.kProfile,
         std::string("bSkip=") + (s.bSkip ? "1" : "0"),
+        std::string("bSetupDone=") + (s.bSetupDone ? "1" : "0"),
         std::string("bUpdateCheck=") + (s.bUpdateCheck ? "1" : "0"),
         "iLastUpdateCheck=" + std::to_string(s.iLastUpdateCheck),
         "sLatestVersion=" + s.kLatestVersion,
@@ -195,6 +199,17 @@ void ScanProfiles(State& s)
 bool ApplyProfile(const State& s)
 {
     std::string k = ProfileUserDir(s, s.kProfile);
+    // The engine's user-folder fallback on macOS and Linux and its Proton-prefix search start from the game folder,
+    // not the binary's (FilesPosix.cpp): a release unpacked elsewhere keeps Default's saves beside the game. Set here,
+    // so the launcher's own save counts resolve the same folders.
+#ifdef _WIN32
+    _putenv_s("VIBLIVION_GAME_FOLDER", s.kGameFolder.c_str());
+#else
+    if (s.kGameFolder.empty())
+        unsetenv("VIBLIVION_GAME_FOLDER");
+    else
+        setenv("VIBLIVION_GAME_FOLDER", s.kGameFolder.c_str(), 1);
+#endif
 #ifdef _WIN32
     if (k.empty())
     {
@@ -274,6 +289,7 @@ void LoadProfile(State& s)
     for (const Official& o : kaOfficial)
         if (std::find(kInData.begin(), kInData.end(), Lower(o.pFile)) != kInData.end())
             s.kExpansions.push_back({o.pFile, o.pLabel, bHaveTxt ? Listed(o.pFile) : true});
+    s.kMods.clear();   // this profile's own mods and order (Mods.txt), not the profile shown before
     ScanMods(s);
     for (const std::string& l : kLines)
     {

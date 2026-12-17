@@ -33,12 +33,29 @@ struct Mod
     bool bReady;          // unpacked
 };
 
+struct Install
+{
+    std::string kSource;   // Steam, GOG, Bethesda, "CrossOver (bottle)", "This folder"
+    std::string kPath;
+};
+
+struct FolderCheck
+{
+    bool bOk = false;
+    std::string kFolder;    // the game folder to use (a Data folder's parent)
+    std::string kMessage;   // why not, for the wizard
+};
+
 struct State
 {
     std::string kLauncherDir;   // the per-machine launcher folder
     std::string kDefaultUserDir;   // VIBLIVION_USER_DIR the Default profile keeps (a check's run folder), or ""
     std::string kGameFolder;    // holds Data/Oblivion.esm; empty when none found
     std::vector<std::string> kTried;   // places looked in
+    std::vector<Install> kInstalls;    // every install found, for the setup wizard
+    std::string kGone;                 // the remembered game folder, when it no longer holds the game
+    bool bSetupDone = false;           // the setup wizard was finished once (launcher.ini)
+    bool bWizard = false;              // open the setup wizard first
     std::string kProfile;       // "Default" or a folder under Profiles/
     std::vector<std::string> kProfiles;
     std::vector<Expansion> kExpansions;
@@ -74,7 +91,7 @@ std::string ProfileUserDir(const State& s, const std::string& akProfile);   // "
 std::string AddProfile(State& s);
 bool RenameProfile(State& s, const std::string& akFrom, const std::string& akTo);
 bool RemoveProfile(State& s, const std::string& akName, std::string* apWhere);
-bool ValidGameFolder(const std::string& akFolder);
+bool ValidGameFolder(const std::string& akFolder);   // holds Data/Oblivion.esm
 // Engine paths as the engine will resolve them (CSIDL_LOCAL_APPDATA, CSIDL_PERSONAL), after ApplyProfile.
 std::string PluginsTxtPath();
 std::string SavesDir();
@@ -82,6 +99,10 @@ int SaveCount(const State& s, const std::string& akProfile);
 
 // Game folder (GameFolder.cpp): the folder that holds Data/Oblivion.esm, "" with apTried filled.
 std::string FindGameFolder(const std::string& akRemembered, std::vector<std::string>* apTried);
+// Every install found, each folder once, the release's own folder first.
+std::vector<Install> FindInstalls(std::vector<std::string>* apTried);
+// Whether a chosen folder is the 2006 Oblivion (a Data folder gives its parent), with the wizard's message if not.
+FolderCheck CheckGameFolder(const std::string& akFolder);
 
 // Mods (Mods.cpp).
 void ScanMods(State& s);     // Mods/ folder against the profile's Mods.txt

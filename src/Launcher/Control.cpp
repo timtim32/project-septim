@@ -74,6 +74,8 @@ void UiHook(std::vector<Row>& akRows)
     {
         f.seekg(0, std::ios::end);
         size_t n = (size_t)f.tellg();
+        if (s_iFrame == 1)   // a restart (execv) keeps the file: run only what is appended from now on
+            s_uiRead = n;
         if (n > s_uiRead)
         {
             f.seekg((std::streamoff)s_uiRead);
@@ -119,6 +121,21 @@ void UiHook(std::vector<Row>& akRows)
                         ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
                         ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
                     }
+                    else if (l == "key escape")
+                    {
+                        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+                        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+                    }
+                    else if (l == "key selectall")   // Ctrl+A (Cmd+A on macOS) in the focused text field
+                    {
+                        ImGuiKey kMod = ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+                        ImGui::GetIO().AddKeyEvent(kMod, true);
+                        ImGui::GetIO().AddKeyEvent(ImGuiKey_A, true);
+                        ImGui::GetIO().AddKeyEvent(ImGuiKey_A, false);
+                        ImGui::GetIO().AddKeyEvent(kMod, false);
+                    }
+                    else if (l.rfind("type ", 0) == 0)   // text into the focused text field
+                        ImGui::GetIO().AddInputCharactersUTF8(l.c_str() + 5);
                 }
             }
         }

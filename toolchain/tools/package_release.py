@@ -8,7 +8,7 @@
 # Linux and macOS link SDL2, OpenAL Soft and glslang statically (toolchain/tools/build_deps.sh): Linux needs only glibc
 # 2.35, macOS 13.3. macOS bundles MoltenVK as libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew) and
 # any other Homebrew dylib the binary links, with install names rewritten to @loader_path.
-# Writes <out>/<product>-<version>-<platform>.zip (project-septim-...) (.tar.gz on Linux), laid out to extract straight into the game folder:
+# Writes <out>/<product>-<version>-<platform>.zip (project-septim-...) (.tar.gz on Linux), to extract anywhere (or into the game folder):
 # Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
 # Windows DLLs go in viblivion/, the only folder besides System32 the exe loads DLLs from.
 import argparse, glob, hashlib, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
@@ -29,8 +29,8 @@ Based on viblivion (github.com/new-coke/viblivion), a source port of Oblivion.
 Needs the original 2006 Oblivion, not Oblivion Remastered. The game opens with a launcher: expansions, mods (put
 zips, folders or OMODs in its Mods folder; the game's Data stays untouched), profiles and the game folder.
 
-1. Extract this archive into your Oblivion folder, next to Oblivion.exe and Data.
-2. Run Oblivion64.exe.
+1. Extract this archive into any folder (or into your Oblivion folder).
+2. Run Oblivion64.exe. The launcher finds your Oblivion (Steam, GOG) or lets you choose its folder.
 
 Saves are the original game's. Needs Vulkan 1.2.
 """,
@@ -40,9 +40,9 @@ Based on viblivion (github.com/new-coke/viblivion), a source port of Oblivion.
 Needs the original 2006 Oblivion, not Oblivion Remastered. The game opens with a launcher: expansions, mods (put
 zips, folders or OMODs in its Mods folder; the game's Data stays untouched), profiles and the game folder.
 
-1. Extract this archive into your Oblivion folder, next to Data:
-     tar -xzf {slug}-{version}-{platform}.tar.gz -C /path/to/Oblivion
-2. Run ./Oblivion64 in that folder.
+1. Extract this archive into any folder (or into your Oblivion folder):
+     mkdir -p ~/Games/{slug} && tar -xzf {slug}-{version}-{platform}.tar.gz -C ~/Games/{slug}
+2. Run ./Oblivion64 in that folder. The launcher finds your Oblivion (Steam, GOG) or lets you choose its folder.
 
 Saves are the original game's in a Steam install (its Proton prefix), otherwise in the game folder.
 Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and Vulkan 1.2.
@@ -53,10 +53,10 @@ Based on viblivion (github.com/new-coke/viblivion), a source port of Oblivion.
 Needs the original 2006 Oblivion, not Oblivion Remastered. The game opens with a launcher: expansions, mods (put
 zips, folders or OMODs in its Mods folder; the game's Data stays untouched), profiles and the game folder.
 
-1. Extract this archive into a folder holding the game's Data.
-2. Run this once in Terminal:
+1. Extract this archive into any folder.
+2. Run this once in Terminal, with the folder you extracted it to:
      xattr -dr com.apple.quarantine /path/to/that/folder
-3. Double-click Oblivion64.
+3. Double-click Oblivion64. The launcher finds your Oblivion (Steam, CrossOver, Whisky) or lets you choose its folder.
 
 Saves go in the game folder. Needs macOS 13.3 or newer.
 """,
@@ -180,6 +180,8 @@ def main():
     ap.add_argument('version')
     ap.add_argument('--out', default=os.path.join(ROOT, 'dist'))
     ap.add_argument('--extra', action='append', default=[])
+    ap.add_argument('--build', default='', help='the build folder (default build/linux or build/macos), e.g. a '
+                    'local release build next to a development one')
     a = ap.parse_args()
     if not re.fullmatch(r'[\w.+-]+', a.version):
         sys.exit(f'bad version {a.version!r}')
@@ -210,7 +212,7 @@ def main():
             shutil.copyfile(os.path.join(deps, 'openal-soft-1.25.2-bin', 'COPYING'),
                             os.path.join(lic, 'openal-soft-COPYING.txt'))
         else:
-            build = os.path.join(ROOT, 'build', 'linux' if a.platform.startswith('linux') else 'macos')
+            build = a.build or os.path.join(ROOT, 'build', 'linux' if a.platform.startswith('linux') else 'macos')
             check_no_dev_tools(build)
             ffmpeg = os.path.join(TC, 'ffmpeg-' + a.platform)
             soname = r'lib\w+\.so\.\d+' if a.platform.startswith('linux') else r'lib\w+\.\d+\.dylib'

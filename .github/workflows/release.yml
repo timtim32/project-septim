@@ -1,4 +1,4 @@
-# Release binaries. A v* tag builds every platform but macOS (built locally) and publishes a release with the
+# Release binaries. A septim-v* tag (Project Septim; v* tags are upstream viblivion's) builds every platform but macOS (built locally) and publishes a release with the
 # archives and .github/release-notes.md; a manual run builds the platforms ticked, at ref (any commit, branch or
 # tag; empty = the branch the run is started on), and uploads them as artifacts only. A platform job is added by
 # uploading an artifact named viblivion-<platform> and listing the job under the release job's needs.
@@ -6,7 +6,7 @@ name: release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'septim-v*']
   workflow_dispatch:
     inputs:
       ref:
@@ -17,9 +17,6 @@ on:
         type: boolean
         default: true
       linux:
-        type: boolean
-        default: true
-      switch:
         type: boolean
         default: true
       macos:
@@ -35,6 +32,8 @@ concurrency:
 
 env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
+  # The version the binaries report (the launcher's About and update check): the tag without "septim-v" or "v".
+  VIBLIVION_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}   # CMake and build_x64.py strip it
 
 jobs:
   # MinGW cross build on Linux; the Windows job makes MSVC import libs from its .def files.
@@ -69,8 +68,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 240
     env:
-      VULKAN_SDK_VERSION: 1.3.296.0
-      VULKAN_SDK_SHA256: acb4ae0786fd3e558f8b3c36cc3eba91638984217ba8a6795ec64d2f9ffd8c4b
+      VULKAN_SDK_VERSION: 1.4.304.1   # 1.3.296.0 is no longer offered by LunarG
+      VULKAN_SDK_SHA256: 19cc78a4ba59fcd9339d83958e09662f8396a320e4a3e73660ed382627952bfb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,7 +132,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          v=$GITHUB_REF_NAME; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
+          v=${GITHUB_REF_NAME#septim-}; v=${v#v}; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
           extra=(); for f in runtime/*.dll; do extra+=(--extra "$f"); done
           python -I toolchain/tools/package_release.py windows-x64 "$v" --out dist "${extra[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -179,12 +178,12 @@ jobs:
       - run: docker exec build sh toolchain/tools/build_deps.sh linux
       - name: Build
         run: |
-          docker exec build cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+          docker exec -e VIBLIVION_VERSION build cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DVIBLIVION_STATIC_DEPS="$PWD/build/linux-deps" -DVIBLIVION_DEV_TOOLS=OFF
           docker exec build ninja -C build/linux Oblivion
       - name: Package
         run: |
-          v=$GITHUB_REF_NAME; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
+          v=${GITHUB_REF_NAME#septim-}; v=${v#v}; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
           docker exec build python3 -I toolchain/tools/package_release.py linux-${{ matrix.arch }} "$v" --out dist
           docker exec build sh -c 'sh toolchain/linux/check-deps.sh dist/*.tar.gz'
       - name: Return the tree to the runner user
@@ -222,7 +221,7 @@ jobs:
           ninja -C build/macos Oblivion
       - name: Package
         run: |
-          v=$GITHUB_REF_NAME; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
+          v=${GITHUB_REF_NAME#septim-}; v=${v#v}; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
           python3 -I toolchain/tools/package_release.py macos-arm64 "$v" --out dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -230,56 +229,9 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # NVK compiles its Rust for the build host, so arm64; the rest builds in the pinned devkitA64 image from deps.env.
-  switch:
-    if: github.event_name != 'workflow_dispatch' || inputs.switch
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-      # Same inputs as build-nvk.sh's stamp, which skips the build when the restored driver matches.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/nvk-switch
-          key: nvk-switch-${{ hashFiles('toolchain/switch/build-nvk.sh', 'toolchain/switch/package-nvk.sh', 'toolchain/switch/deps.env') }}
-      - run: sh toolchain/switch/build-nvk.sh
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/ffmpeg-switch
-          key: ffmpeg-switch-${{ hashFiles('toolchain/tools/build_ffmpeg.sh', 'toolchain/switch/deps.env') }}
-      - run: python3 -I toolchain/tools/get_deps.py
-      # The image has devkitA64, libnx, the portlibs, cmake and ninja; toolchain-switch.cmake wants clang on PATH.
-      - name: Build and package
-        run: |
-          v=$GITHUB_REF_NAME; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-$(git rev-parse --short=7 HEAD)
-          . toolchain/switch/deps.env
-          docker run --rm -v "$PWD:/src" -w /src -e V="$v" -e OWNER="$(id -u):$(id -g)" "$DEVKITPRO_IMAGE" \
-            bash -euo pipefail -c '
-              trap "chown -R \"\$OWNER\" build dist 2>/dev/null || true" EXIT
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends clang-19 >/dev/null
-              ln -sf /usr/bin/clang-19 /usr/local/bin/clang
-              ln -sf /usr/bin/clang++-19 /usr/local/bin/clang++
-              [ -f build/ffmpeg-switch/lib/libavcodec.a ] ||
-                bash toolchain/tools/build_ffmpeg.sh switch "$PWD/build/ffmpeg-switch"
-              sh toolchain/switch/build-glslang.sh
-              sh toolchain/switch/build-openal.sh
-              cmake --preset switch -DNX_VERSION="${V#v}"
-              ninja -C build/switch nro
-              sh toolchain/switch/package.sh
-              mv dist/oblivion-switch.zip "dist/project-septim-$V-switch.zip"'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: viblivion-switch
-          path: dist/*
-          if-no-files-found: error
-
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, linux, switch]
+    needs: [windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -297,4 +249,7 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file .github/release-notes.md
+        run: |
+          t=$GITHUB_REF_NAME; case $t in septim-v*) t="Project Septim ${t#septim-v}";; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$t" \
+            --notes-file .github/release-notes.md

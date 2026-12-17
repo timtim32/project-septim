@@ -1160,13 +1160,24 @@ HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath)
         kBase = kLegacy;
     else
     {
-        char acExe[PATH_MAX];
-        std::string kExeDir(acExe, GetModuleFileNameA(0, acExe, sizeof(acExe)));
-        kExeDir = kExeDir.substr(0, kExeDir.find_last_of('/'));
-        kBase = ProtonDriveC(kExeDir);
+        // The game folder the launcher chose (a release unpacked elsewhere keeps Default's saves beside the game),
+        // else the binary's folder.
+        std::string kGameDir;
+        const char* g = getenv("VIBLIVION_GAME_FOLDER");
+        if (g && *g)
+            kGameDir = g;
+        else
+        {
+            char acExe[PATH_MAX];
+            kGameDir.assign(acExe, GetModuleFileNameA(0, acExe, sizeof(acExe)));
+            kGameDir = kGameDir.substr(0, kGameDir.find_last_of('/'));
+        }
+        while (kGameDir.size() > 1 && kGameDir.back() == '/')
+            kGameDir.pop_back();
+        kBase = ProtonDriveC(kGameDir);
         bWine = !kBase.empty();
         if (!bWine)
-            kBase = kExeDir;
+            kBase = kGameDir;
     }
     if (kBase.empty())
         return E_FAIL;

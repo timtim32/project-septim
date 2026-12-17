@@ -6,7 +6,7 @@ Build steps for every platform, plus debugging and lint, are in viblivion's wiki
 
 The CMake option VIBLIVION_DEV_TOOLS (default ON) builds the development tools: the live control channel (vibctl) and
 shader reload. Release packages are built with -DVIBLIVION_DEV_TOOLS=OFF; package_release.py refuses a Linux or macOS
-build that has them, and the Switch and the Windows build (build_x64.py) never do.
+build that has them, and the Windows build (build_x64.py) never does.
 
 ## Shader sources
 

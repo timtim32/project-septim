@@ -66,7 +66,7 @@ expect sh.values.profile-remove == enabled
 sh toolchain/tools/vibctl/vibctl launcher shot build/macos/review/add-launcher/launcher-profiles.png
 sh toolchain/tools/vibctl/vibctl launcher click profile:Default
 expect sh.profile == Default
-expect sh.values.profile:Default contains 1 saves
+expect sh.values.profile:Default contains 1 save
 expect sh.values.profile-remove == disabled
 sh toolchain/tools/vibctl/vibctl launcher quit
 expect sh.exited == true

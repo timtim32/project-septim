@@ -130,7 +130,7 @@ void MainMenu::DoClick(SInt32 aiID, Tile* apTarget)
         bBusy = true;
         Interface::CreateMessageMenu(sExitGameQuestion.uValue.str, ClickButtonCancel, 1, sExitGameAffirm.uValue.str, sCancel.uValue.str, 0);
         break;
-#ifdef VIBLIVION
+#if defined(VIBLIVION) && !defined(__SWITCH__)   // no launcher on the Switch
     case 10:   // Launcher (WithLauncherButton)
         bBusy = true;
         Interface::CreateMessageMenu("Restart into the launcher?", ConfirmLauncher, 1, sYes.uValue.str, sNo.uValue.str, 0);
@@ -139,7 +139,7 @@ void MainMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
 }
 
-#ifdef VIBLIVION
+#if defined(VIBLIVION) && !defined(__SWITCH__)   // no launcher on the Switch
 // The settings are saved as on quit, then the binary starts again with the launcher shown (openspec: launcher).
 void MainMenu::ConfirmLauncher()
 {
@@ -151,7 +151,9 @@ void MainMenu::ConfirmLauncher()
         return;
     INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
     ((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile);
-    port::FlushIniWrites();
+#ifndef _WIN32
+    port::FlushIniWrites();   // the posix port caches ini writes; Windows writes them at once
+#endif
     launcher::Restart();
 }
 
@@ -518,7 +520,7 @@ Tile* MainMenu::Create()
     NiRenderer::GetRenderer()->SetSorter(paccum);
     InterfaceManager* pin = InterfaceManager::Instance(false, true);
     float ftop_depth = Tile::GetMaximumDepth();
-#ifdef VIBLIVION
+#if defined(VIBLIVION) && !defined(__SWITCH__)   // no launcher on the Switch
     static const char kacMainPath[] = "Data\\Menus\\Options\\main_menu.xml";
     std::string kPort = WithLauncherButton(ReadMainMenuText(kacMainPath));
     Tile* ptile = kPort.empty() ? 0 : pin->GetMenusRoot()->ReadXMLText(kacMainPath, kPort.c_str());

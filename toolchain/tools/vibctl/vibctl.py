@@ -1365,6 +1365,12 @@ def cmd_launcher(a, words):
         raise Failed('no run')
     run = cur['run']
     what = words[0] if words else 'state'
+    if what in ('key', 'type'):   # key enter|escape|selectall, type TEXT: into the focused field
+        with open(os.path.join(run, 'launcher-commands.txt'), 'a') as f:
+            f.write(f'{what} {" ".join(words[1:])}\n')
+        time.sleep(0.4)
+        launcher_wait(run, 10)
+        what = 'state'
     if what in ('click', 'play', 'quit', 'shot', 'size'):
         line = what if what in ('play', 'quit') else f'{what} {" ".join(words[1:])}'
         if what == 'shot':

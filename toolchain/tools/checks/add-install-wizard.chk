@@ -1,0 +1,40 @@
+# add-install-wizard agent check (tasks 5.2-5.4): the setup wizard and a release run from outside the game folder, on
+# a fake computer (a second Steam library naming "Oblivion GOTY", a CrossOver bottle, an empty and a Remastered
+# folder), with an APFS clone of the game and Save 9 at 60 fps, sound off. Shots of the wizard pages in
+# build/macos/review/add-install-wizard/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/add-install-wizard.chk
+#
+sh python3 -I toolchain/tools/checks/install_wizard.py
+# ---- first start: every install, the Steam one first and focused, no tabs yet
+expect sh.first_installs == 2
+expect sh.first_steam == true
+expect sh.first_crossover == true
+expect sh.first_no_tabs == true
+expect sh.first_focus == install:0
+# ---- the folder page checks what the player chose
+expect sh.msg_empty == No Oblivion here: Data/Oblivion.esm is missing.
+expect sh.msg_remastered == This is Oblivion Remastered. Project Septim needs the original 2006 Oblivion.
+expect sh.data_parent_tabs == true
+expect sh.data_parent_folder == true
+expect sh.setup_done == 1
+# ---- About's Game folder button, and the own folder browser walked to the Steam install
+expect sh.about_reopens == true
+expect sh.browser_walked contains lib2/steamapps/common/Oblivion GOTY
+expect sh.browser_tabs == true
+expect sh.browser_folder == true
+# ---- Default's saves come from the game folder; the next start skips the wizard with PLAY focused
+expect sh.default_saves == active, 1 save
+expect sh.second_tabs == true
+expect sh.second_focus == play
+# ---- Play from outside the game folder: into the world, the LUT from beside the binary, nothing written beside it
+expect sh.game_port == true
+expect sh.in_world == true
+expect sh.lut_beside == true
+expect sh.nothing_beside == true
+expect sh.plugins_in_game == true
+# ---- the game folder moved: the wizard opens and names it
+expect sh.gone_wizard == true
+expect sh.gone_named == true
+expect sh.gone_installs == 1
+# ---- every button label fits its button
+expect sh.labels_too_wide == 0

@@ -252,11 +252,19 @@ list(APPEND VIBLIVION_LIBS RHI)
 # The launcher (openspec: launcher): its own SDL window and ImGui context before any game data; C++17 like the RHI.
 # The fonts are embedded when src/Launcher/fonts/ has them (toolchain/tools/embed_fonts.py).
 file(GLOB LAUNCHER_SOURCES CONFIGURE_DEPENDS ${SRC}/Launcher/*.cpp)
+if(NX)   # no launcher on the Switch: only the mod overlay the engine looks up and the version line
+    set(LAUNCHER_SOURCES ${SRC}/Launcher/ModOverlay.cpp ${SRC}/Launcher/Version.cpp)
+endif()
 add_library(Launcher STATIC ${LAUNCHER_SOURCES})
 set_target_properties(Launcher PROPERTIES CXX_STANDARD 17)
 target_include_directories(Launcher PRIVATE ${SRC} ${TP}/imgui ${SDL2_INCLUDE_DIRS} ${CMAKE_BINARY_DIR}/generated)
-execute_process(COMMAND git describe --tags --always --dirty WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-                OUTPUT_VARIABLE VIBLIVION_BUILD_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+# The release workflow sets VIBLIVION_VERSION (the tag's version); otherwise git describe.
+if(DEFINED ENV{VIBLIVION_VERSION} AND NOT "$ENV{VIBLIVION_VERSION}" STREQUAL "")
+    string(REGEX REPLACE "^(septim-)?v" "" VIBLIVION_BUILD_VERSION "$ENV{VIBLIVION_VERSION}")
+else()
+    execute_process(COMMAND git describe --tags --always --dirty WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                    OUTPUT_VARIABLE VIBLIVION_BUILD_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
 if(NOT VIBLIVION_BUILD_VERSION)
     set(VIBLIVION_BUILD_VERSION dev)
 endif()
@@ -269,7 +277,7 @@ foreach(F ${LAUNCHER_FONT_FILES})
         set(LAUNCHER_FONTS_FOUND FALSE)
     endif()
 endforeach()
-if(LAUNCHER_FONTS_FOUND)
+if(LAUNCHER_FONTS_FOUND AND NOT NX)
     set(LAUNCHER_FONTS_INC ${CMAKE_BINARY_DIR}/generated/launcher_fonts.inc)
     add_custom_command(OUTPUT ${LAUNCHER_FONTS_INC}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_fonts.py ${LAUNCHER_FONTS_INC}

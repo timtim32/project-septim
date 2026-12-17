@@ -2,9 +2,10 @@ schema: spec-driven
 
 # Project context, shown to AI when creating artifacts.
 context: |
-  viblivion is a source port of The Elder Scrolls IV: Oblivion (native 64-bit, SDL2, Vulkan).
-  This checkout is a personal fork (origin: timtim32/viblivion, upstream: new-coke/viblivion);
-  the work here is graphics features on top of the port. Built and tested on macOS arm64
+  Project Septim is a fork of viblivion, a source port of The Elder Scrolls IV: Oblivion (native 64-bit, SDL2,
+  Vulkan), released for Windows, Linux and macOS (origin: timtim32/project-septim, upstream: new-coke/viblivion).
+  The work here is modern, optional features on top of the port: graphics, game feel, the launcher (mods, profiles,
+  setup wizard) and releases. Built and tested on macOS arm64
   (MoltenVK), CMake + Ninja (`ninja -C build/macos`), game data in /Users/tim.janssen/games/oblivion.
 
   Renderer constraints that are not obvious from one file:

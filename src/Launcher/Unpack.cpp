@@ -519,6 +519,33 @@ bool LzmaDecode(const unsigned char* apIn, size_t auiIn, std::vector<unsigned ch
     return k.Decode(apIn, auiIn, akOut, auiOut);
 }
 
+static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, const std::string& akDest,
+                        UnpackInfo* apInfo, int aiDepth);
+
+// The one archive inside a zip that holds nothing else of a mod (a Nexus download of an OMOD: a zip with one .omod
+// and maybe a readme), or an empty name.
+static std::string NestedArchive(const std::vector<ZipEntry>& k)
+{
+    std::string kFound;
+    for (const ZipEntry& e : k)
+    {
+        if (e.kName.empty() || e.kName.back() == '/')
+            continue;
+        std::string n = Lower(e.kName);
+        std::string x = Lower(fs::path(n).extension().string());
+        if (x == ".omod" || x == ".zip")
+        {
+            if (!kFound.empty())
+                return "";
+            kFound = e.kName;
+        }
+        else if (x != ".txt" && x != ".pdf" && x != ".rtf" && x != ".htm" && x != ".html" && x != ".url" &&
+                 x != ".jpg" && x != ".png" && x != ".doc" && x != ".docx" && x != ".md")
+            return "";  // a mod file of its own: unpack the zip as it is
+    }
+    return kFound;
+}
+
 bool UnpackArchive(const std::string& akArchive, const std::string& akDest, UnpackInfo* apInfo)
 {
     std::vector<unsigned char> z;
@@ -527,9 +554,32 @@ bool UnpackArchive(const std::string& akArchive, const std::string& akDest, Unpa
         apInfo->kError = "cannot read the archive";
         return false;
     }
-    std::string ext = Lower(fs::path(akArchive).extension().string());
+    return UnpackBytes(z, Lower(fs::path(akArchive).extension().string()), akDest, apInfo, 0);
+}
+
+static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, const std::string& akDest,
+                        UnpackInfo* apInfo, int aiDepth)
+{
     if (ext != ".omod")
+    {
+        std::vector<ZipEntry> kList;
+        if (aiDepth < 2 && ZipList(z, kList))
+        {
+            std::string kInner = NestedArchive(kList);
+            for (const ZipEntry& e : kList)
+                if (!kInner.empty() && e.kName == kInner)
+                {
+                    std::vector<unsigned char> b;
+                    if (!ZipRead(z, e, b))
+                    {
+                        apInfo->kError = "cannot read " + e.kName;
+                        return false;
+                    }
+                    return UnpackBytes(b, Lower(fs::path(kInner).extension().string()), akDest, apInfo, aiDepth + 1);
+                }
+        }
         return UnpackZipBytes(z, akDest, &apInfo->kError);
+    }
     std::vector<ZipEntry> k;
     if (!ZipList(z, k))
     {

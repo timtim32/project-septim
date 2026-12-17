@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/Main.cpp).
 #include "Oblivion/Misc/GameFeel.h"
+#include <algorithm>
 #include <chrono>
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkAvoidBox.h"
@@ -3698,7 +3699,23 @@ static void UpdateColorLut()
         if (c == '\\')
             c = '/';
     std::vector<unsigned char> akFile;
-    if (FILE* pFile = fopen(kPath.c_str(), "rb"))
+    // The game's own Data first (a player's replacement wins), then the Data beside the binary: a release unpacked
+    // outside the game folder ships its LUTs there (openspec: game-folder, "Release files next to the binary").
+    FILE* pFile = fopen(kPath.c_str(), "rb");
+    bool bBeside = false;
+    if (!pFile)
+    {
+        char acExe[MAX_PATH] = {};
+        std::string kExe(acExe, GetModuleFileNameA(0, acExe, sizeof(acExe)));
+        size_t uiSlash = kExe.find_last_of("/\\");
+        if (uiSlash != std::string::npos)
+        {
+            std::string kBeside = kExe.substr(0, uiSlash + 1) + kPath;
+            pFile = fopen(kBeside.c_str(), "rb");
+            bBeside = pFile != nullptr;
+        }
+    }
+    if (pFile)
     {
         unsigned char ac[65536];
         size_t n;
@@ -3711,7 +3728,9 @@ static void UpdateColorLut()
         pError = "file not found";
     else if (DecodeLutPng(akFile, s_akLut, s_iLutSize, pError))
     {
-        snprintf(s_acLutStatus, sizeof(s_acLutStatus), "%s (%dx%d)", pName, s_iLutSize * s_iLutSize, s_iLutSize);
+        snprintf(s_acLutStatus, sizeof(s_acLutStatus), "%s (%dx%d%s)", pName, s_iLutSize * s_iLutSize, s_iLutSize,
+                 bBeside ? ", beside the binary" : "");
+        rhi::Log("Color grading: LUT '%s' loaded%s", kPath.c_str(), bBeside ? " from beside the binary" : "");
         return;
     }
     s_akLut.clear();
@@ -4073,7 +4092,7 @@ static void UpdateDofMotion(float dt, bool abReset)
     }
     else if (s_bDofHold && s_fDofTurn < 30.0f && (s_fDofCalm += dt) >= 0.15f)
         s_bDofHold = false;
-    float fWant = 1.0f - std::max(DofSmoothstep(45.0f, 150.0f, s_fDofTurn), DofSmoothstep(150.0f, 300.0f, s_fDofMove));
+    float fWant = 1.0f - (std::max)(DofSmoothstep(45.0f, 150.0f, s_fDofTurn), DofSmoothstep(150.0f, 300.0f, s_fDofMove));
     float fTau = fWant < s_fDofMotionFade ? 0.1f : 0.4f;
     s_fDofMotionFade += (fWant - s_fDofMotionFade) * (1.0f - expf(-dt / fTau));
 }
@@ -4094,8 +4113,8 @@ static bool DofPlayerDepth(float& arNear, float& arFar)
         if (!apObject)
             return;
         float z = DofViewDepth(apObject->GetWorldTranslate());
-        fMin = std::min(fMin, z);
-        fMax = std::max(fMax, z);
+        fMin = (std::min)(fMin, z);
+        fMax = (std::max)(fMax, z);
     };
     for (const char* pName : {"Bip01 Head", "Bip01 Pelvis", "Bip01 Spine2", "Bip01 L Hand", "Bip01 R Hand",
                               "Bip01 L Foot", "Bip01 R Foot", "Bip01 L Forearm", "Bip01 R Forearm"})
@@ -4106,7 +4125,7 @@ static bool DofPlayerDepth(float& arNear, float& arFar)
             Add(pBiped->GetParentBone(eBone));
     if (fMin > fMax)
         Add(pBody);
-    arNear = std::max(fMin - 30.0f, s_kFrameParams.fNear);
+    arNear = (std::max)(fMin - 30.0f, s_kFrameParams.fNear);
     arFar = fMax + 30.0f;
     return arFar > arNear;
 }

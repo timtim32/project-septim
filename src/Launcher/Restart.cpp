@@ -17,8 +17,6 @@
 
 namespace launcher
 {
-std::string ProductLine() { return std::string(product::kProductName) + " " + product::kVersion; }
-
 bool Restart()
 {
     State& s = Get();

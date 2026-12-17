@@ -73,9 +73,22 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
 - [ ] 5a.1 The look against mockup A (Illuminated Codex): build/macos/review/add-launcher/launcher-*.png, with Cinzel Bold
   (titles, headings and menu: Cinzel has no static SemiBold) and EB Garamond embedded.
 - [ ] 5a.2 A real gamepad and the Steam Deck: bumpers switch tabs, A toggles, X/Y move a mod, B goes back, A on PLAY.
-- [ ] 5a.3 A Windows run: the launcher opens, the folder is %APPDATA%\viblivion\Launcher, and the Launcher button
+- [ ] 5a.3 A Windows run: the launcher opens, its folder is %APPDATA%\Project Septim, and the Launcher button
   restarts into it.
 - [ ] 5a.4 The name "Project Septim" with the credit to viblivion on About, and whether the repository is renamed.
+
+## 5b. Setup wizard (add-install-wizard)
+
+Evidence of the agent check: build/macos/review/add-install-wizard/ (wizard-installs, wizard-folder, wizard-browser,
+wizard-gone, launcher-after-wizard).
+
+- [ ] 5b.1 The look of the wizard pages against the launcher (fonts, field, buttons on 1280×800 and a large window).
+- [ ] 5b.2 Windows with a real Steam install, unpacked outside the game folder: the wizard lists Steam through the
+  registry, and a second Steam library on another drive is found too.
+- [ ] 5b.3 The system folder pickers: Browse on Windows (the common dialog), macOS (the open panel comes to the front)
+  and Linux desktop (zenity or kdialog).
+- [ ] 5b.4 The Steam Deck in Game Mode: Browse opens the own folder browser, and the pad walks to the game on the SD
+  card and uses it.
 
 ## 6. Follow-ups
 

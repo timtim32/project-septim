@@ -4,8 +4,8 @@
 
 How I wish Oblivion had been.
 
-Project Septim is a native 64-bit source port of The Elder Scrolls IV: Oblivion (2006) for Windows, Linux, macOS and
-Switch, on Vulkan. It is based on [viblivion](https://github.com/new-coke/viblivion), which is built on
+Project Septim is a native 64-bit source port of The Elder Scrolls IV: Oblivion (2006) for Windows, Linux and macOS
+(the Steam Deck too), on Vulkan. It is based on [viblivion](https://github.com/new-coke/viblivion), which is built on
 [tes4decomp-public](https://github.com/SurDno/tes4decomp-public) by [SurDno](https://github.com/SurDno). All
 decompilation credit goes to that project.
 
@@ -37,8 +37,9 @@ settings, HDR with anti-aliasing, controller support in every menu, and OBSE scr
 You need the original 2006 Oblivion (Game of the Year Deluxe, Steam or GOG), not Oblivion Remastered, and Vulkan 1.2.
 No game data is included.
 
-Download your platform's archive from [Releases](https://github.com/timtim32/project-septim/releases) and extract it
-into your Oblivion folder. The steps per platform are in [docs/running.md](docs/running.md).
+Download your platform's archive from [Releases](https://github.com/timtim32/project-septim/releases), unpack it into
+any folder and start Oblivion64. The launcher finds your Oblivion (Steam, GOG, CrossOver) or helps you choose its
+folder. The steps per platform are in [docs/running.md](docs/running.md).
 
 ## Contributing
 
