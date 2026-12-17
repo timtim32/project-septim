@@ -76,7 +76,7 @@ struct Metrics
     float fSelEndW = 104.0f, fSelEndOverlap = 100.0f;                        // its cut end, as in the retail menus
     float fTabSelInset = 20.0f, fTabSelX = 4.0f, fTabSelY = -6.0f;
     float fFitFloor = 0.8f;         // a page never draws below this share of the UI Scale's size
-    SInt32 iMinRows = 9;            // rows a layout form must show to be chosen
+    SInt32 iMinRows = 9;            // rows a layout form must show to be chosen (a pinned row above the preset counts)
 };
 const Metrics kM;
 
@@ -506,9 +506,20 @@ bool SettingsPage::Shown(SInt32 aiRow) const
 #endif
 }
 
+SInt32 SettingsPage::FixedRows() const
+{
+    SInt32 n = PresetCount() > 0 ? 1 : 0;
+    for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
+        n += Pinned(i);
+    return n;
+}
+
 const char* SettingsPage::Disabled(SInt32 aiRow) const
 {
     const SettingRow& kRow = kRows[aiRow];
+    if (kConfig.pfnForced)
+        if (const char* pReason = kConfig.pfnForced(*this, aiRow))
+            return pReason;
     if (kRow.Disabled)
         if (const char* pReason = kRow.Disabled(*this))
             return pReason;
@@ -704,11 +715,20 @@ void SettingsPage::Revert()
     Apply(false);   // a pending row back at its opening value needs no confirmation
 }
 
+SInt32 SettingsPage::DefaultOf(SInt32 aiRow) const
+{
+    SInt32 iLevel = kConfig.pfnDefaultPreset ? kConfig.pfnDefaultPreset() : -1;
+    const SettingRow& kRow = kRows[aiRow];
+    if (iLevel >= 0 && iLevel < SettingRow::kMaxPresets && kRow.Covered() && kRow.aiPreset[iLevel] != SettingRow::kNone)
+        return kRow.aiPreset[iLevel];
+    return kRow.iDefault;
+}
+
 void SettingsPage::Defaults()
 {
     for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
-        if (kRows[i].eTab == iTab && Shown(i) && Value(i) != kRows[i].iDefault)
-            SetValue(i, kRows[i].iDefault);
+        if (kRows[i].eTab == iTab && !Pinned(i) && Shown(i) && Value(i) != DefaultOf(i))
+            SetValue(i, DefaultOf(i));
 }
 
 void SettingsPage::Return()
@@ -787,6 +807,8 @@ void SettingsPage::SelfCheck()
     bChanged = false;
     rhi::Log("%s self-check: %d rows, %s", kConfig.pMenuName, (int)kRows.size(), iFailures ? "FAILED" : "ok");
     SelfCheckLayout();
+    if (OnSelfCheckDone)
+        OnSelfCheckDone();
 }
 
 // The layout for every aspect from 4:3 to 32:9 at every UI Scale from 75% to 150%, as numbers (openspec:
@@ -814,7 +836,7 @@ void SettingsPage::SelfCheckLayout()
         {
             iCanvases++;
             float fH = 960.0f * 100.0f / (float)iScale;
-            LayoutIn kIn = {fH * kAspect.fAspect, fH, PresetCount() > 0, fLabelW > 0.0f ? fLabelW : 0.0f};
+            LayoutIn kIn = {fH * kAspect.fAspect, fH, FixedRows(), fLabelW > 0.0f ? fLabelW : 0.0f};
             LayoutOut L = ComputeLayout(kIn);
             bool b169 = !strcmp(kAspect.pName, "16:9");
             if (!L.bFits || L.fFit < kM.fFitFloor - 0.0005f)
@@ -957,7 +979,8 @@ void SettingsPage::Attach(Menu* apHost, Tile* apMenuTile)
         if ((bPreset && !PresetCount()) || (!bPreset && !Shown(i)) || !pList || !pFrame)
             continue;
         const SettingRow* pRow = bPreset ? 0 : &kRows[i];
-        Tile* pTile = pHost->RenderTemplate(bPreset ? pFrame : pList, "sp_row", 0);
+        bool bFixed = bPreset || Pinned(i);   // drawn in the frame above the list, on every tab
+        Tile* pTile = pHost->RenderTemplate(bFixed ? pFrame : pList, "sp_row", 0);
         if (!pTile)
             continue;
         kTile.pRow = pTile;
@@ -976,7 +999,7 @@ void SettingsPage::Attach(Menu* apHost, Tile* apMenuTile)
             if (Tile* pDrag = pTile->GetChildByName("sp_row_drag"))
                 pDrag->Set(Tile::eID, (float)(iBase + 3));   // clicks and drags between the arrows
         }
-        if (bPreset)
+        if (bFixed)
             continue;
         if (pRow->pSection)
         {
@@ -1006,13 +1029,16 @@ void SettingsPage::Attach(Menu* apHost, Tile* apMenuTile)
     Update();
 }
 
-// One form in a canvas: false when it does not fit there with at least kM.iMinRows rows.
-static bool TryForm(SInt32 aeForm, float afW, float afH, float afLabelW, bool abPreset,
+// The list rows a form needs: kM.iMinRows, less the pinned rows above the preset row (they are rows in view too).
+static SInt32 NeededRows(SInt32 aiFixed) { return kM.iMinRows - (aiFixed > 1 ? aiFixed - 1 : 0); }
+
+// One form in a canvas: false when it does not fit there with the rows it needs.
+static bool TryForm(SInt32 aeForm, float afW, float afH, float afLabelW, SInt32 aiFixed,
     SettingsPage::LayoutOut& rkOut)
 {
     float fRowW = afLabelW + kM.fLabelGap + kM.fControlW;
     float fListW = fRowW + kM.fScrollGap + kM.fScrollW;
-    float fTop = kM.fTabH + kM.fTabGap + (abPreset ? kM.fRowPitch : 0.0f) + kM.fListGap;
+    float fTop = kM.fTabH + kM.fTabGap + aiFixed * kM.fRowPitch + kM.fListGap;
     float fAvailW = afW - 2.0f * kM.fMargin, fAvailH = afH - 2.0f * kM.fMargin;
     float fFrameH = fAvailH < kM.fFrameMaxH ? fAvailH : kM.fFrameMaxH;
     float fFrameW, fPanelW, fListH;
@@ -1061,7 +1087,7 @@ static bool TryForm(SInt32 aeForm, float afW, float afH, float afLabelW, bool ab
         rkOut.fPanelW = fPanelW;
         rkOut.fPanelH = fFrameH - rkOut.fPanelY - kM.fFooterH;
     }
-    return fFrameW <= fAvailW + 0.5f && iSlots >= kM.iMinRows;
+    return fFrameW <= fAvailW + 0.5f && iSlots >= NeededRows(aiFixed);
 }
 
 // The forms in order: side by side (wide, or compact with a measured label column), the panel under the list, then the
@@ -1074,22 +1100,22 @@ SettingsPage::LayoutOut SettingsPage::ComputeLayout(const LayoutIn& akIn)
     float fW = akIn.fCanvasW, fH = akIn.fCanvasH;
     kOut.fFit = 1.0f;
     kOut.bFits = true;
-    if (TryForm(LF_WIDE, fW, fH, fDefault > fMeasured ? fDefault : fMeasured, akIn.bPreset, kOut))
+    if (TryForm(LF_WIDE, fW, fH, fDefault > fMeasured ? fDefault : fMeasured, akIn.iFixed, kOut))
         return kOut;
-    if (fMeasured < fDefault && TryForm(LF_WIDE, fW, fH, fMeasured, akIn.bPreset, kOut))
+    if (fMeasured < fDefault && TryForm(LF_WIDE, fW, fH, fMeasured, akIn.iFixed, kOut))
     {
         kOut.eForm = LF_COMPACT;
         return kOut;
     }
-    if (TryForm(LF_STACKED, fW, fH, fMeasured, akIn.bPreset, kOut))
+    if (TryForm(LF_STACKED, fW, fH, fMeasured, akIn.iFixed, kOut))
         return kOut;
-    float fTop = kM.fTabH + kM.fTabGap + (akIn.bPreset ? kM.fRowPitch : 0.0f) + kM.fListGap;
+    float fTop = kM.fTabH + kM.fTabGap + akIn.iFixed * kM.fRowPitch + kM.fListGap;
     float fListW = fMeasured + kM.fLabelGap + kM.fControlW + kM.fScrollGap + kM.fScrollW;
     for (SInt32 eForm : {(SInt32)LF_COMPACT, (SInt32)LF_STACKED})
     {
         bool bStacked = eForm == LF_STACKED;
         float fNeedW = 2.0f * (kM.fMargin + kM.fPad) + fListW + (bStacked ? 0.0f : kM.fPanelGap + kM.fPanelMin);
-        float fNeedH = 2.0f * kM.fMargin + fTop + kM.fFooterH + kM.iMinRows * kM.fRowPitch
+        float fNeedH = 2.0f * kM.fMargin + fTop + kM.fFooterH + NeededRows(akIn.iFixed) * kM.fRowPitch
             + (bStacked ? kM.fStackPanelH + kM.fStackGap : 0.0f);
         float fFit = fW / fNeedW < fH / fNeedH ? fW / fNeedW : fH / fNeedH;
         if (fFit > 1.0f)
@@ -1097,7 +1123,7 @@ SettingsPage::LayoutOut SettingsPage::ComputeLayout(const LayoutIn& akIn)
         fFit *= 0.999f;   // the shrunk canvas holds the form with room for rounding
         if (fFit < kM.fFitFloor)
             continue;
-        if (TryForm(bStacked ? LF_STACKED : LF_WIDE, fW / fFit, fH / fFit, fMeasured, akIn.bPreset, kOut))
+        if (TryForm(bStacked ? LF_STACKED : LF_WIDE, fW / fFit, fH / fFit, fMeasured, akIn.iFixed, kOut))
         {
             kOut.eForm = eForm;
             kOut.fFit = fFit;
@@ -1105,7 +1131,7 @@ SettingsPage::LayoutOut SettingsPage::ComputeLayout(const LayoutIn& akIn)
         }
     }
     // Nothing fits at the floor: the stacked form at the floor, reported as not fitting.
-    TryForm(LF_STACKED, fW / kM.fFitFloor, fH / kM.fFitFloor, fMeasured, akIn.bPreset, kOut);
+    TryForm(LF_STACKED, fW / kM.fFitFloor, fH / kM.fFitFloor, fMeasured, akIn.iFixed, kOut);
     kOut.fFit = kM.fFitFloor;
     kOut.bFits = false;
     return kOut;
@@ -1138,7 +1164,7 @@ void SettingsPage::Layout()
     fCanvasW = fW;
     fCanvasH = fH;
     fLabelW = fLabel;
-    LayoutIn kIn = {fW, fH, PresetCount() > 0, fLabel};
+    LayoutIn kIn = {fW, fH, FixedRows(), fLabel};
     kLayout = ComputeLayout(kIn);
     const LayoutOut& L = kLayout;
     iSlots = L.iSlots;
@@ -1194,15 +1220,24 @@ void SettingsPage::Layout()
         pConfirm->Set(Tile::eX, kM.fPad);
         pConfirm->Set(Tile::eY, fButtonY - kM.fRowPitch);
     }
+    float fFixedY = kM.fTabH + kM.fTabGap;   // pinned rows, then the preset row, above the list
+    for (SInt32 i = 0; i <= (SInt32)kRows.size(); i++)
+        if (kTiles[i].pRow && (i == PresetIndex() ? false : Pinned(i)))
+        {
+            kTiles[i].pRow->Set(Tile::eX, L.fListX);
+            kTiles[i].pRow->Set(Tile::eY, fFixedY);
+            fFixedY += kM.fRowPitch;
+        }
     RowTiles& kPreset = kTiles[PresetIndex()];
     if (kPreset.pRow)
     {
         kPreset.pRow->Set(Tile::eX, L.fListX);
-        kPreset.pRow->Set(Tile::eY, kM.fTabH + kM.fTabGap);
+        kPreset.pRow->Set(Tile::eY, fFixedY);
         kPreset.pRow->Set(Tile::eWidth, L.fRowW);
     }
-    for (RowTiles& kTile : kTiles)
+    for (SInt32 i = 0; i < (SInt32)kTiles.size(); i++)
     {
+        RowTiles& kTile = kTiles[i];
         if (kTile.pRow && &kTile != &kPreset)
             kTile.pRow->Set(Tile::eWidth, L.fRowW);
         kTile.iVisible = kTile.iHeadingVisible = -1;   // placed again
@@ -1227,7 +1262,7 @@ void SettingsPage::SelectTab(SInt32 aiTab)
     iFocus = -1;
     if (Controls::PadUI())
         for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
-            if (kRows[i].eTab == iTab && kTiles[i].pRow)
+            if (InList(i))
             {
                 FocusRow(i);
                 break;
@@ -1240,7 +1275,7 @@ void SettingsPage::FocusRow(SInt32 aiRow)
     if (!kTile.pRow)
         return;
     iFocus = aiRow;
-    if (aiRow != PresetIndex())
+    if (aiRow != PresetIndex() && !Pinned(aiRow))
     {
         // Into the scroll window, with its heading when it has one.
         SInt32 iTop = kTile.pHeading ? kTile.iHeadingSlot : kTile.iSlot;
@@ -1318,7 +1353,7 @@ void SettingsPage::SliderFromCursor(SInt32 aiRow)
 SInt32 SettingsPage::FirstRowOfTab() const
 {
     for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
-        if (kRows[i].eTab == iTab && kTiles[i].pRow)
+        if (InList(i))
             return i;
     return -1;
 }
@@ -1356,7 +1391,7 @@ SInt32 SettingsPage::Hovered() const
 {
     if (iFocus < 0 || iFocus >= (SInt32)kTiles.size() || !kTiles[iFocus].pRow || kTiles[iFocus].iVisible == 0)
         return -1;
-    if (iFocus != PresetIndex() && kRows[iFocus].eTab != iTab)
+    if (iFocus != PresetIndex() && !Pinned(iFocus) && kRows[iFocus].eTab != iTab)
         return -1;
     return iFocus;
 }
@@ -1376,6 +1411,8 @@ void SettingsPage::StepRow(SInt32 aiRow, bool abUp)
 {
     if (aiRow == PresetIndex())
     {
+        if (PresetLocked())
+            return;   // greyed by a master switch
         SInt32 iLevel = CurrentPreset();
         if (iLevel == PresetCount())
             iLevel = abUp ? 0 : PresetCount() - 1;   // from Custom: the nearest end
@@ -1431,8 +1468,8 @@ void SettingsPage::Update()
         if (!kTile.pRow)
             continue;
         bool bPreset = i == PresetIndex();
-        bool bVisible = bPreset;
-        if (!bPreset)
+        bool bVisible = bPreset || Pinned(i);
+        if (!bVisible)
         {
             // The shown tab's rows in the scroll window.
             const SettingRow& kRow = kRows[i];
@@ -1470,7 +1507,7 @@ void SettingsPage::Update()
         }
         if (!bVisible)
             continue;
-        bool bDisabled = !bPreset && Disabled(i) != 0;
+        bool bDisabled = bPreset ? PresetLocked() != 0 : Disabled(i) != 0;
         if (kTile.iDisabled != (SInt8)bDisabled)
         {
             kTile.iDisabled = (SInt8)bDisabled;
@@ -1524,6 +1561,7 @@ void SettingsPage::Update()
     {
         apNow[0] = kConfig.pPresetLabel;
         apNow[1] = kConfig.pPresetHelp ? kConfig.pPresetHelp : "";
+        apNow[2] = PresetLocked() ? PresetLocked() : "";
     }
     else if (iDescribe >= 0)
     {
@@ -1701,10 +1739,17 @@ bool SettingsPage::Gamepad(Interface::enumGamepadButtons aeButton)
     {
         // Up and down walk the tab's rows; above the first is the preset row, below the last the footer.
         bool bDown = aeButton == Interface::eButtonDPadDown;
-        SInt32 iTop = PresetCount() ? PresetIndex() : -1;
+        // Above the list: the pinned rows, then the preset row, top to bottom.
+        std::vector<SInt32> kFixed;
+        for (SInt32 i = 0; i < iRows; i++)
+            if (Pinned(i) && kTiles[i].pRow)
+                kFixed.push_back(i);
+        if (PresetCount())
+            kFixed.push_back(PresetIndex());
+        SInt32 iTop = kFixed.empty() ? -1 : kFixed.back();
         SInt32 iFirst = -1, iLast = -1;
         for (SInt32 i = 0; i < iRows; i++)
-            if (kRows[i].eTab == iTab && kTiles[i].pRow)
+            if (InList(i))
             {
                 if (iFirst < 0)
                     iFirst = i;
@@ -1712,14 +1757,23 @@ bool SettingsPage::Gamepad(Interface::enumGamepadButtons aeButton)
             }
         const SInt32 kStay = -2, kFooter = -1;
         SInt32 iNext = kFooter;
+        SInt32 iFixedAt = -1;
+        for (SInt32 k = 0; k < (SInt32)kFixed.size(); k++)
+            if (kFixed[k] == iHover)
+                iFixedAt = k;
         if (iFooterFocus >= 0)
             iNext = bDown ? kStay : iLast;
-        else if (iHover >= 0 && iHover == iTop)
-            iNext = bDown ? iFirst : kStay;
+        else if (iHover >= 0 && iFixedAt >= 0)
+        {
+            if (bDown)
+                iNext = iFixedAt + 1 < (SInt32)kFixed.size() ? kFixed[iFixedAt + 1] : iFirst;
+            else
+                iNext = iFixedAt > 0 ? kFixed[iFixedAt - 1] : kStay;
+        }
         else if (iHover >= 0)
         {
             for (SInt32 i = iHover + (bDown ? 1 : -1); i >= 0 && i < iRows; i += bDown ? 1 : -1)
-                if (kRows[i].eTab == iTab && kTiles[i].pRow)
+                if (InList(i))
                 {
                     iNext = i;
                     break;
@@ -1728,7 +1782,7 @@ bool SettingsPage::Gamepad(Interface::enumGamepadButtons aeButton)
                 iNext = iTop >= 0 ? iTop : kStay;
         }
         else
-            iNext = bDown ? (iTop >= 0 ? iTop : iFirst) : iLast;   // nothing focused yet
+            iNext = bDown ? (kFixed.empty() ? iFirst : kFixed[0]) : iLast;   // nothing focused yet
         if (iNext >= 0)
             FocusRow(iNext);
         else if (iNext == kFooter && iFooter)
@@ -1783,7 +1837,7 @@ void SettingsPage::Log() const
         !PresetCount() ? "-" : iLevel < PresetCount() ? kConfig.ppPresets[iLevel] : "Custom", (int)AnyPending(),
         (int)bConfirm);
     for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
-        if (kRows[i].eTab == iTab && kTiles[i].pRow)
+        if ((kRows[i].eTab == iTab || Pinned(i)) && kTiles[i].pRow)
         {
             ValueText(i, Value(i), acValue, sizeof(acValue));
             const char* pReason = Disabled(i);
@@ -1828,7 +1882,7 @@ void SettingsPage::Harness(const char* apCommand)
         SInt32 iRow = Find(acRest);
         if (iRow >= 0 && kTiles[iRow].pRow)
         {
-            if (kRows[iRow].eTab != iTab)
+            if (kRows[iRow].eTab != iTab && !Pinned(iRow))
                 SelectTab(kRows[iRow].eTab);
             FocusRow(iRow);
             if (!_stricmp(acWord, "Set"))

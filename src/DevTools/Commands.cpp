@@ -7,6 +7,7 @@
 #include "DevTools/World.h"
 
 #include "FpsUnlock.h"
+#include "Oblivion/Misc/PlayerOptions.h"
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
 #include "BSShared/BSUtilities.h"
@@ -274,8 +275,9 @@ std::string DisplayKey(const char* apKey)
 
 const char* Applies(Setting* apSetting)
 {
-    if (overlay::IsBound(&apSetting->uValue))
-        return "live";
+    if (overlay::IsBound(&apSetting->uValue) || PlayerOptions::IsMember(apSetting) ||
+        !_stricmp(apSetting->Key(), "bOriginalOblivion:General"))
+        return "live";  // members and Original Oblivion itself are read every frame
     for (const char* p : kApplySettings)
         if (!_stricmp(p, apSetting->Key()))
             return "apply";
@@ -349,7 +351,15 @@ CommandStatus CmdGet(Command& c)
     Setting* p = FindSetting(c, kKey);
     if (!p)
         return CMD_FAILED;
-    c.kResult.BeginObject().Member("name", DisplayKey(p->Key())).Member("value", ValueText(p));
+    c.kResult.BeginObject().Member("name", DisplayKey(p->Key()));
+    SInt32 iStored = 0;
+    if (PlayerOptions::IsForced(p) && PlayerOptions::StoredValue(p, iStored))
+    {
+        // Original Oblivion holds it at its vanilla value: "value" is the player's own, "live" what the game uses.
+        c.kResult.Member("value", std::to_string(iStored)).Member("live", ValueText(p));
+    }
+    else
+        c.kResult.Member("value", ValueText(p));
     c.kResult.Member("applies", Applies(p));
     WriteActive(c.kResult, &p->uValue);
     c.kResult.EndObject();
@@ -1230,6 +1240,7 @@ const OpenStep kOpenSteps[] = {
     {"load", Interface::eLoadMenu, Interface::ePauseMenu, 5},
     {"gameplay", Interface::eGameplayMenu, Interface::eOptionsMenu, 5},
     {"video", Interface::eVideoMenu, Interface::eOptionsMenu, 6},
+    {"gamefeel", Interface::eVideoMenu, Interface::eOptionsMenu, 10},  // the Game Feel page, in the Video menu's host
     {"audio", Interface::eAudioMenu, Interface::eOptionsMenu, 7},
     {"controls", Interface::eControlsMenu, Interface::eOptionsMenu, 8},
 };

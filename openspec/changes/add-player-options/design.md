@@ -83,6 +83,11 @@ the single source: a check asserts code default == High column for every graphic
 - Gameplay defaults are already the tuned values. The new group switches default to 1 and the strengths to 100.
 - The presets that leave grading and lens effects off today (Preset 0,0,0,0) get non-zero Medium/High/Ultra values
   chosen with the user's known-good settings. They are recorded in toolchain/tools/bench/settings/known-good.ini.
+- Decided with the user (2026-12-17): the High column follows known-good. SSR is on at High (100), Bloom Style is
+  Soft, Color Grading is on, and Vignette and Film Grain are at 25 (the step nearest the known-good 17 and 19).
+  Tonemapping, Chromatic Aberration and Sun Shafts stay off at High (the original curve, the user's 0, and Volumetric
+  in place of the shafts). Their features carry a "default off" mark, so the self-check accepts them.
+- Also decided: the Video menu's existing child rows stay. Only rows this change adds get at most one strength child.
 
 ### 4. First-start preset: a desktop version of the Switch mechanism
 `Display:iPresetTier` (0 = not chosen yet) and `Display:iPresetVersion` sit next to the existing Switch keys. At start,
@@ -124,6 +129,11 @@ new menu type or Interface id.
   retail ids) and moving the buttons below it by one pitch.
 - With a modded options_menu.xml whose shape is not the retail one, the clone is placed after the last button. If no
   Video button is found, the Game Feel page is reachable from a "Game Feel" footer link on the Video menu instead.
+- As built: the button is added to the file's text before it is read (OptionsMenu.cpp `WithGameFeelButton`), not by
+  cloning tiles: a copy of the Video button's rect right under it (id 10), the buttons below one place down, the pad's
+  up/down chain through it, the visible count and the background one button taller. The retail menu and DarNified UI's
+  (same shape) both take it. A file without an `options_video_button` rect loads as it is, without the button; the
+  Video-menu footer link was dropped, since such a menu has no way to the Video menu either.
 
 Alternative considered: a new Menu class and an Interface id. That means more retail plumbing (menu ids, GamepadUI
 layout lists, harness `ui open` routes) for no visible gain.

@@ -20,6 +20,8 @@ namespace GameFeel
 void RegisterOverlay();
 // True while the pack is on (the A/B switch).
 bool IsOn();
+// The Hit Reactions group's strength as a factor (0 to 1.5); HitReaction scales its turns by it.
+float HitReactionStrength();
 
 // ---- combat ----
 // The swing is not frozen at its start while the attack button is held.

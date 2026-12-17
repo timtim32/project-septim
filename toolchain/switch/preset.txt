@@ -4,7 +4,7 @@
 # Oblivion's default grid. iSize follows the dock state and Switch:iRenderScale unless Switch:bAutoResolution=0.
 General:bUseMyGamesDirectory=0
 Switch:bAutoResolution=1
-Switch:iPresetVersion=8
+Switch:iPresetVersion=9
 Switch:iRenderScale=100
 Switch:iHandheldGpuMHz=460
 Display:iSceneScale=75
@@ -47,6 +47,36 @@ Grass:fGrassEndDistance=1400.0000
 Grass:fGrassStartFadeDistance=900.0000
 Grass:iMinGrassSize=140
 Audio:iSoundCacheKB=8192
+# The port's features (src/Oblivion/Misc/PlayerOptions.cpp), every one on at the Video menu's Medium values (version 9;
+# their code defaults are the High values). FXAA in place of SMAA; Tonemapping and Bloom Style need HDR, which is off.
+Display:bReplaceSLS=1
+Display:bReplaceLand=1
+Display:bReplaceParallax=1
+Display:bReplaceSkin=1
+Display:bReplaceVegetation=1
+Display:bReplaceWater=1
+Display:iWaterStyle=2
+Display:iSunShadowQuality=1
+Display:iPointShadowQuality=1
+Display:bShadowTwoSided=1
+Display:iContactShadowStrength=50
+Display:iSSAOStrength=200
+Display:iSkyAmbientStrength=50
+Display:iVolumetricQuality=0
+Display:iVolumetricDensity=100
+Display:iSunShafts=100
+Display:iHeightFogDensity=100
+Display:iSSR=0
+Display:iPostAA=1
+Display:iSharpen=25
+Display:bColorGrading=1
+Display:iVignette=25
+Display:iFilmGrain=25
+Display:iChromaticAberration=0
+Display:iDOF=1
+Display:iTonemap=0
+Display:iTonemapExposure=0
+Display:iBloom=1
 # Vulkan RHI memory caps (toolchain/tools/presets/handheld.txt, doubled for 4 GB)
 Display:iRHIUploadRingMB=4
 Display:iRHIStagingMB=16

@@ -240,9 +240,15 @@ void MousePos(SInt32 aiX, SInt32 aiY)
     ImGui::GetIO().AddMousePosEvent(fX * s_uiImageW, fY * s_uiImageH);
 }
 
-bool RowActive(const Row& r) { return !r.pfnActive || r.pfnActive(); }
-
 const void* RowValue(const Row& r) { return r.pInt ? (const void*)r.pInt : (const void*)r.pBool; }
+
+bool (*s_pfnForced)(const void*);   // SetForced: values a master switch holds (Original Oblivion)
+const char* s_pForcedNeeds = "";
+char s_acForcedOff[64];             // "<name> off", what such a row needs
+
+bool RowForced(const Row& r) { return s_pfnForced && (r.pInt || r.pBool) && s_pfnForced(RowValue(r)); }
+bool RowActive(const Row& r) { return !RowForced(r) && (!r.pfnActive || r.pfnActive()); }
+const char* RowNeeds(const Row& r) { return RowForced(r) ? s_acForcedOff : (r.pNeeds ? r.pNeeds : ""); }
 
 Row* FindRow(const void* apValue)
 {
@@ -292,7 +298,10 @@ void BuildRows(Section& s)
         if (bInactive)
         {
             ImGui::SameLine();
-            ImGui::Text("(needs %s)", r.pNeeds ? r.pNeeds : "?");
+            if (RowForced(r))
+                ImGui::Text("(%s on)", s_pForcedNeeds);
+            else
+                ImGui::Text("(needs %s)", r.pNeeds ? r.pNeeds : "?");
             ImGui::PopStyleVar();
         }
         ImGui::PopID();
@@ -634,8 +643,16 @@ bool IsActive(const void* apValue, const char** appNeeds)
     if (!p || RowActive(*p))
         return true;
     if (appNeeds)
-        *appNeeds = p->pNeeds ? p->pNeeds : "";
+        *appNeeds = RowNeeds(*p);
     return false;
+}
+
+void SetForced(bool (*apfnForced)(const void*), const char* apName)
+{
+    std::lock_guard<std::recursive_mutex> kLock(s_kLock);
+    s_pfnForced = apfnForced;
+    s_pForcedNeeds = apName;
+    snprintf(s_acForcedOff, sizeof(s_acForcedOff), "%s off", apName);
 }
 
 void ForEachRow(void (*apfnRow)(const RowInfo& akRow, void* apContext), void* apContext)
@@ -661,7 +678,7 @@ void ForEachRow(void (*apfnRow)(const RowInfo& akRow, void* apContext), void* ap
                 k.pLabel = r.pLabel;
                 k.pValue = RowValue(r);
                 k.bActive = RowActive(r);
-                k.pNeeds = k.bActive ? nullptr : (r.pNeeds ? r.pNeeds : "");
+                k.pNeeds = k.bActive ? nullptr : RowNeeds(r);
                 apfnRow(k, apContext);
             }
         }
@@ -706,6 +723,7 @@ void RunActions() {}
 bool IsBound(const void*) { return false; }
 void SetDependency(const void*, bool (*)(), const char*) {}
 bool IsActive(const void*, const char**) { return true; }
+void SetForced(bool (*)(const void*), const char*) {}
 void ForEachRow(void (*)(const RowInfo&, void*), void*) {}
 void Show(bool) {}
 }

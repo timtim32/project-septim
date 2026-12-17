@@ -444,7 +444,8 @@ def fmt_result(cmd, reply):
     if cmd == 'state':
         return fmt_state(r) + f' | frame {reply["frame"]}'
     if cmd == 'get':
-        return f'{r["name"]} = {r["value"]} ({r["applies"]}){fmt_inactive(r)}'
+        held = f', live {r["live"]} while Original Oblivion is on' if 'live' in r else ''
+        return f'{r["name"]} = {r["value"]} ({r["applies"]}{held}){fmt_inactive(r)}'
     if cmd == 'set':
         tail = '' if r['applies'] == 'live' else f' (needs {"Apply" if r["applies"] == "apply" else "restart"})'
         tail += fmt_inactive(r)

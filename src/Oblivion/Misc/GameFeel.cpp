@@ -24,6 +24,17 @@ struct GameFeelAccess
 // The whole pack: 0 restores vanilla behaviour everywhere below (A/B). Defaults: the user's tuning of 2026-12-16
 // in the Arena (see docs/combat-feel-research.md section 8.2).
 SettingT<INISettingCollection> iGFEnabled("iGFEnabled:GameFeel", 1);
+// The player's groups (the Game Feel page; openspec: gameplay-settings-menu): on/off, and a strength in percent that
+// scales how far each tuned value lies from its vanilla value (0 vanilla, 100 the tuned values, up to 150).
+SettingT<INISettingCollection> iGFMelee("iGFMelee:GameFeel", 1);
+SettingT<INISettingCollection> iGFMagic("iGFMagic:GameFeel", 1);
+SettingT<INISettingCollection> iGFMovement("iGFMovement:GameFeel", 1);
+SettingT<INISettingCollection> iGFCamera("iGFCamera:GameFeel", 1);
+SettingT<INISettingCollection> iGFMeleeStrength("iGFMeleeStrength:GameFeel", 100);
+SettingT<INISettingCollection> iGFHRStrength("iGFHRStrength:GameFeel", 100);
+SettingT<INISettingCollection> iGFMagicStrength("iGFMagicStrength:GameFeel", 100);
+SettingT<INISettingCollection> iGFMovementStrength("iGFMovementStrength:GameFeel", 100);
+SettingT<INISettingCollection> iGFCameraStrength("iGFCameraStrength:GameFeel", 100);
 // Combat timing.
 SettingT<INISettingCollection> iGFAttackOnPress("iGFAttackOnPress:GameFeel", 0);  // no freeze at the swing's start
 SettingT<INISettingCollection> iGFAttackBlendMs("iGFAttackBlendMs:GameFeel", 23);  // vanilla 100 (fAnimationDefaultBlend)
@@ -68,6 +79,26 @@ namespace
 {
 inline bool On() { return iGFEnabled.uValue.i != 0; }
 inline float Clamp01(float f) { return f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f; }
+
+// The player's groups (openspec: gameplay-settings-menu). A group's strength s is 0 while the pack or the group is
+// off, else its Strength setting as a factor (0 to 1.5). Every tuned value v with vanilla value b is used as
+// Toward(b, v, s) = b + (v - b) * s: s = 1 gives v exactly, s = 0 gives b (a duration whose vanilla is 0: v * s; a
+// value whose vanilla is a game setting, such as the attack blend or the knockback time: that setting's value as b).
+enum FeelGroup { FG_MELEE, FG_MAGIC, FG_MOVEMENT, FG_CAMERA };
+float Strength(FeelGroup aeGroup)
+{
+    static SettingT<INISettingCollection>* const kapSwitch[] = {&iGFMelee, &iGFMagic, &iGFMovement, &iGFCamera};
+    static SettingT<INISettingCollection>* const kapStrength[] = {&iGFMeleeStrength, &iGFMagicStrength,
+                                                                  &iGFMovementStrength, &iGFCameraStrength};
+    if (!On() || !kapSwitch[aeGroup]->uValue.i)
+        return 0.0f;
+    int i = kapStrength[aeGroup]->uValue.i;
+    return (i < 0 ? 0 : i > 150 ? 150 : i) / 100.0f;
+}
+inline float Toward(float afVanilla, float afTuned, float afS)
+{
+    return afS == 1.0f ? afTuned : afVanilla + (afTuned - afVanilla) * afS;
+}
 double Seconds()
 {
     static const auto s_kStart = std::chrono::steady_clock::now();
@@ -138,6 +169,12 @@ const char* Status()
 
 bool IsOn() { return On(); }
 
+float HitReactionStrength()
+{
+    int i = iGFHRStrength.uValue.i;
+    return (i < 0 ? 0 : i > 150 ? 150 : i) / 100.0f;
+}
+
 void RegisterOverlay()
 {
     static const char kPack[] = "Feel/Pack";
@@ -185,27 +222,29 @@ void RegisterOverlay()
 
 // ---- combat ----
 
-bool AttackOnPress() { return On() && iGFAttackOnPress.uValue.i != 0; }
+bool AttackOnPress() { return Strength(FG_MELEE) > 0.0f && iGFAttackOnPress.uValue.i != 0; }
 
 static bool IsMeleeAttackGroup(int aiGroup) { return aiGroup >= 0x14 && aiGroup <= 0x1A; }
 
 float AttackBlend(int aiGroup, float afDefault)
 {
-    if (On() && aiGroup >= 0x22 && aiGroup <= 0x27)   // cast groups: same 12 ms floor as below
-        return (iGFCastBlendMs.uValue.i < 12 ? 12 : iGFCastBlendMs.uValue.i) / 1000.0f;
-    if (!On() || !IsMeleeAttackGroup(aiGroup))
-        return afDefault;
     // At least 12 ms: StartGroup treats a blend under 10 ms as "switch at once" and then leaves the previous
     // sequence playing next to the new one (only the game's skip-blend path clears it first), so the two would mix.
-    int ims = iGFAttackBlendMs.uValue.i < 12 ? 12 : iGFAttackBlendMs.uValue.i;
-    return ims / 1000.0f;
+    bool bcast = aiGroup >= 0x22 && aiGroup <= 0x27;
+    float fs = bcast ? Strength(FG_MAGIC) : IsMeleeAttackGroup(aiGroup) ? Strength(FG_MELEE) : 0.0f;
+    if (fs <= 0.0f)
+        return afDefault;
+    int ims = bcast ? iGFCastBlendMs.uValue.i : iGFAttackBlendMs.uValue.i;
+    float fblend = Toward(afDefault, (ims < 12 ? 12 : ims) / 1000.0f, fs);
+    return fblend < 0.012f ? 0.012f : fblend;
 }
 
 float AttackPhaseMult(int aiGroup, int aiAction)
 {
-    if (!On() || !IsMeleeAttackGroup(aiGroup))
+    float fs = IsMeleeAttackGroup(aiGroup) ? Strength(FG_MELEE) : 0.0f;
+    if (fs <= 0.0f)
         return 1.0f;
-    return (aiAction == 0 ? iGFWindupSpeed.uValue.i : iGFRecoverySpeed.uValue.i) / 100.0f;
+    return Toward(1.0f, (aiAction == 0 ? iGFWindupSpeed.uValue.i : iGFRecoverySpeed.uValue.i) / 100.0f, fs);
 }
 
 float AnimTimeScale(const TESObjectREFR* apRef)
@@ -219,7 +258,8 @@ float AnimTimeScale(const TESObjectREFR* apRef)
             if (fNow == 0.0)
                 fNow = Seconds();
             if (h.fUntil > fNow)
-                return iGFHitStopScale.uValue.i / 100.0f;
+                return Toward(1.0f, iGFHitStopScale.uValue.i / 100.0f, Strength(FG_MELEE) > 0.0f ? Strength(FG_MELEE)
+                                                                                                  : Strength(FG_MAGIC));
         }
     return 1.0f;
 }
@@ -229,7 +269,8 @@ void OnMeleeHit(Actor* apAttacker, Actor* apTarget, bool abPower, bool abBlocked
     if (!On() || !apAttacker || !apTarget)
         return;
     bool bheavy = abPower || abTwoHanded || abKilled;
-    float fstop = iGFHitStopMs.uValue.i / 1000.0f * (bheavy ? iGFHitStopHeavy.uValue.i / 100.0f : 1.0f);
+    float fs = Strength(FG_MELEE), fcam = Strength(FG_CAMERA);
+    float fstop = iGFHitStopMs.uValue.i / 1000.0f * fs * (bheavy ? Toward(1.0f, iGFHitStopHeavy.uValue.i / 100.0f, fs) : 1.0f);
     if (abBlocked)
         fstop *= 0.6f;
     if (fstop > 0.0f)
@@ -239,43 +280,45 @@ void OnMeleeHit(Actor* apAttacker, Actor* apTarget, bool abPower, bool abBlocked
         StartStop(apTarget, fUntil);
     }
     bool bplayerHits = apAttacker == (Actor*)pPlayer, bplayerHit = apTarget == (Actor*)pPlayer;
-    if (bplayerHits || bplayerHit)
+    if ((bplayerHits || bplayerHit) && fcam > 0.0f)   // Camera Punch: its own group, also with Melee Feel off
     {
         float ftrauma = bplayerHit ? 0.45f : abBlocked ? 0.15f : bheavy ? 0.45f : 0.28f;
         s_fTrauma = Clamp01(s_fTrauma + ftrauma);
         if (bheavy && !abBlocked)
-            s_fPunch = 1.0f, s_fPunchTenths = (float)iGFFovPunch.uValue.i;
+            s_fPunch = 1.0f, s_fPunchTenths = iGFFovPunch.uValue.i * fcam;
     }
-    devtools::Event(devtools::EV_COMBAT, "feel hitstop=%.0fms heavy=%d blocked=%d trauma=%.2f", fstop * 1000.0f, (int)bheavy,
-                    (int)abBlocked, s_fTrauma);
+    devtools::Event(devtools::EV_COMBAT, "feel hitstop=%.0fms heavy=%d blocked=%d trauma=%.2f melee=%.2f windup=%.3f camera=%.2f",
+                    fstop * 1000.0f, (int)bheavy, (int)abBlocked, s_fTrauma, fs, AttackPhaseMult(0x14, 0), fcam);
 }
 
 void OnWeaponBounce(Actor* apAttacker)
 {
     if (!On() || !apAttacker)
         return;
-    float fstop = iGFHitStopMs.uValue.i / 1000.0f * 0.8f;
+    float fstop = iGFHitStopMs.uValue.i / 1000.0f * 0.8f * Strength(FG_MELEE);
     if (fstop > 0.0f)
         StartStop(apAttacker, Seconds() + fstop);
-    if (apAttacker == (Actor*)pPlayer)
+    if (apAttacker == (Actor*)pPlayer && Strength(FG_CAMERA) > 0.0f)
         s_fTrauma = Clamp01(s_fTrauma + 0.3f);
     devtools::Event(devtools::EV_COMBAT, "feel bounce hitstop=%.0fms trauma=%.2f", fstop * 1000.0f, s_fTrauma);
 }
 
 bool FlinchForce(float afDamage, float& arForce)
 {
-    if (!On() || (iGFFlinchMin.uValue.i == 0 && iGFFlinchMax.uValue.i == 0))
+    float fs = Strength(FG_MELEE);
+    if (fs <= 0.0f || (iGFFlinchMin.uValue.i == 0 && iGFFlinchMax.uValue.i == 0))
         return false;
     float f = Clamp01(afDamage / 100.0f);
-    arForce = iGFFlinchMin.uValue.i + (iGFFlinchMax.uValue.i - iGFFlinchMin.uValue.i) * f;
+    arForce = Toward(arForce, iGFFlinchMin.uValue.i + (iGFFlinchMax.uValue.i - iGFFlinchMin.uValue.i) * f, fs);
     return true;
 }
 
 float KnockbackTime(float afGameTime)
 {
-    if (!On() || iGFKnockbackMs.uValue.i <= 0)
+    float fs = Strength(FG_MELEE);
+    if (fs <= 0.0f || iGFKnockbackMs.uValue.i <= 0)
         return afGameTime;
-    return iGFKnockbackMs.uValue.i / 1000.0f;
+    return Toward(afGameTime, iGFKnockbackMs.uValue.i / 1000.0f, fs);
 }
 
 // ---- magic ----
@@ -284,22 +327,24 @@ static bool IsCastGroup(int aiGroup) { return aiGroup >= 0x22 && aiGroup <= 0x27
 
 float CastPhaseMult(int aiGroup, int aiAction)
 {
-    if (!On() || !IsCastGroup(aiGroup))
+    float fs = IsCastGroup(aiGroup) ? Strength(FG_MAGIC) : 0.0f;
+    if (fs <= 0.0f)
         return 1.0f;
-    return (aiAction == 0 ? iGFCastWindupSpeed.uValue.i : iGFCastRecoverySpeed.uValue.i) / 100.0f;
+    return Toward(1.0f, (aiAction == 0 ? iGFCastWindupSpeed.uValue.i : iGFCastRecoverySpeed.uValue.i) / 100.0f, fs);
 }
 
 void NoteCastPress()
 {
-    if (On() && iGFCastBufferMs.uValue.i > 0)
+    if (Strength(FG_MAGIC) > 0.0f && iGFCastBufferMs.uValue.i > 0)
         s_fCastBuffered = Seconds();
 }
 
 bool TakeCastBuffer()
 {
-    if (s_fCastBuffered < 0.0 || !On())
+    float fs = Strength(FG_MAGIC);
+    if (s_fCastBuffered < 0.0 || fs <= 0.0f)
         return false;
-    bool bfresh = Seconds() - s_fCastBuffered <= iGFCastBufferMs.uValue.i / 1000.0;
+    bool bfresh = Seconds() - s_fCastBuffered <= iGFCastBufferMs.uValue.i * fs / 1000.0;
     s_fCastBuffered = -1.0;
     if (bfresh)
         devtools::Event(devtools::EV_COMBAT, "feel cast-buffer fired");
@@ -310,18 +355,20 @@ void ClearCastBuffer() { s_fCastBuffered = -1.0; }
 
 void OnCastRelease(TESObjectREFR* apCaster)
 {
-    if (!On() || apCaster != (TESObjectREFR*)pPlayer)
+    float fcam = Strength(FG_CAMERA);   // the cast kick and FOV pulse belong to Camera Punch
+    if (fcam <= 0.0f || apCaster != (TESObjectREFR*)pPlayer)
         return;
-    s_fTrauma = Clamp01(s_fTrauma + 0.22f * iGFCastKick.uValue.i / 100.0f);
+    s_fTrauma = Clamp01(s_fTrauma + 0.22f * iGFCastKick.uValue.i / 100.0f * fcam);
     if (iGFCastFov.uValue.i > 0)
-        s_fPunch = 1.0f, s_fPunchTenths = (float)iGFCastFov.uValue.i;
+        s_fPunch = 1.0f, s_fPunchTenths = iGFCastFov.uValue.i * fcam;
 }
 
 float ProjectileSpeedMult(float afAge)
 {
-    if (!On())
+    float fs = Strength(FG_MAGIC);
+    if (fs <= 0.0f)
         return 1.0f;
-    float flaunch = iGFProjLaunch.uValue.i / 100.0f, fcruise = iGFProjCruise.uValue.i / 100.0f;
+    float flaunch = Toward(1.0f, iGFProjLaunch.uValue.i / 100.0f, fs), fcruise = Toward(1.0f, iGFProjCruise.uValue.i / 100.0f, fs);
     float fease = (iGFProjEaseMs.uValue.i > 0 ? iGFProjEaseMs.uValue.i : 1) / 1000.0f;
     return fcruise + (flaunch - fcruise) * expf(-afAge / fease);
 }
@@ -354,19 +401,21 @@ void OnSpellHit(TESObjectREFR* apCaster, Actor* apTarget, const NiPoint3& arCont
     if (!On() || !apTarget)
         return;
     float fmag = afMagnitude < 0.0f ? 0.0f : afMagnitude;
-    float fstop = iGFSpellHitStopMs.uValue.i / 1000.0f * (fmag >= 20.0f ? 1.5f : 1.0f);
+    float fs = Strength(FG_MAGIC), fcam = Strength(FG_CAMERA);
+    float fstop = iGFSpellHitStopMs.uValue.i / 1000.0f * (fmag >= 20.0f ? 1.5f : 1.0f) * fs;
     if (fstop > 0.0f)
         StartStop(apTarget, Seconds() + fstop);
-    float fflinch = iGFSpellFlinch.uValue.i * (0.4f + Clamp01(fmag / 25.0f) * 0.6f);
+    float fflinch = iGFSpellFlinch.uValue.i * (0.4f + Clamp01(fmag / 25.0f) * 0.6f) * fs;
     bool bplayer = apTarget == (Actor*)pPlayer;
     float fknock = 0.0f;
     int iknockMag = iGFSpellKnockMag.uValue.i < 1 ? 1 : iGFSpellKnockMag.uValue.i;
     if (!bplayer && iGFSpellKnockForce.uValue.i > 0 && fmag >= iknockMag)
-        fknock = iGFSpellKnockForce.uValue.i * (fmag / iknockMag > 2.0f ? 2.0f : fmag / iknockMag);
-    GameFeelSpellReaction(apTarget, arContact, arDir, fflinch, fknock);
-    if (bplayer)
+        fknock = iGFSpellKnockForce.uValue.i * (fmag / iknockMag > 2.0f ? 2.0f : fmag / iknockMag) * fs;
+    if (fflinch > 0.0f || fknock > 0.0f)
+        GameFeelSpellReaction(apTarget, arContact, arDir, fflinch, fknock);
+    if (fcam > 0.0f && bplayer)
         s_fTrauma = Clamp01(s_fTrauma + 0.3f + Clamp01(fmag / 40.0f) * 0.3f);
-    else if (apCaster == (TESObjectREFR*)pPlayer)
+    else if (fcam > 0.0f && apCaster == (TESObjectREFR*)pPlayer)
         s_fTrauma = Clamp01(s_fTrauma + 0.12f);
     devtools::Event(devtools::EV_COMBAT, "feel spell-hit target=%08X magnitude=%.0f hitstop=%.0fms flinch=%.0f knock=%.0f",
                     apTarget->GetFormID(), fmag, fstop * 1000.0f, fflinch, fknock);
@@ -377,22 +426,23 @@ void OnSpellHit(TESObjectREFR* apCaster, Actor* apTarget, const NiPoint3& arCont
 static void SmoothImpl(NiPoint3& arDelta, float afFrameTime, float afFallTime, bool abSwimming)
 {
     // Landing: the fall ended this frame; the dip scales with how long the fall lasted.
-    if (s_fLastFall > 0.15f && afFallTime <= 0.0f && !abSwimming)
+    if (s_fLastFall > 0.15f && afFallTime <= 0.0f && !abSwimming && Strength(FG_MOVEMENT) > 0.0f)
         s_fDipVel -= Clamp01(s_fLastFall / 1.0f) * 60.0f + 25.0f;
     s_fLastFall = afFallTime;
     if (afFrameTime <= 0.0f)
         return;
     NiPoint3 ktarget(arDelta.x / afFrameTime, arDelta.y / afFrameTime, arDelta.z / afFrameTime);
     bool bgrounded = afFallTime <= 0.0f && !abSwimming;
-    if (!On() || !bgrounded || (iGFAccelMs.uValue.i <= 0 && iGFDecelMs.uValue.i <= 0))
+    float fs = Strength(FG_MOVEMENT);
+    if (fs <= 0.0f || !bgrounded || (iGFAccelMs.uValue.i <= 0 && iGFDecelMs.uValue.i <= 0))
     {
         s_kVelocity = ktarget;
         return;
     }
     float ftargetSpeed = sqrtf(ktarget.x * ktarget.x + ktarget.y * ktarget.y);
     float fcurSpeed = sqrtf(s_kVelocity.x * s_kVelocity.x + s_kVelocity.y * s_kVelocity.y);
-    int ims = ftargetSpeed >= fcurSpeed ? iGFAccelMs.uValue.i : iGFDecelMs.uValue.i;
-    float fa = ims <= 0 ? 1.0f : 1.0f - expf(-afFrameTime * 1000.0f / ims);
+    float ims = (ftargetSpeed >= fcurSpeed ? iGFAccelMs.uValue.i : iGFDecelMs.uValue.i) * fs;
+    float fa = ims <= 0.0f ? 1.0f : 1.0f - expf(-afFrameTime * 1000.0f / ims);
     s_kVelocity.x += (ktarget.x - s_kVelocity.x) * fa;
     s_kVelocity.y += (ktarget.y - s_kVelocity.y) * fa;
     s_kVelocity.z = ktarget.z;
@@ -451,14 +501,15 @@ void ApplyCamera(bool ab3rdPerson, NiPoint3& arPos, NiMatrix3& arRot, float afBa
             s_fStepPhase -= 1000.0f;
         float fbobTarget = Clamp01(fspeed / 150.0f);
         s_fBobWeight += (fbobTarget - s_fBobWeight) * Clamp01(dt * 8.0f);
+        float fmove = Strength(FG_MOVEMENT), fcam = Strength(FG_CAMERA);
         float frollTarget = -Clamp01(fabsf(s_kVelocity.x) / 300.0f) * (s_kVelocity.x < 0.0f ? -1.0f : 1.0f)
-                            * iGFStrafeRoll.uValue.i * 0.1f;
+                            * iGFStrafeRoll.uValue.i * 0.1f * fmove;
         s_fRoll += (frollTarget - s_fRoll) * Clamp01(dt * 6.0f);
         // The landing dip: a damped spring back to 0.
         s_fDipVel += (-s_fDip * 220.0f - s_fDipVel * 22.0f) * dt;
-        s_fDip += s_fDipVel * dt * iGFLandingDip.uValue.i / 100.0f;
+        s_fDip += s_fDipVel * dt * iGFLandingDip.uValue.i / 100.0f * fmove;
 
-        float fshake = s_fTrauma * s_fTrauma * iGFShake.uValue.i / 100.0f;
+        float fshake = s_fTrauma * s_fTrauma * iGFShake.uValue.i / 100.0f * fcam;
         const float kDeg = 0.017453292f;
         float t = s_fShakeTime * 9.0f;
         s_afCamAngles[0] = fshake * 1.6f * kDeg * Noise(t, 1.0f);
@@ -467,7 +518,7 @@ void ApplyCamera(bool ab3rdPerson, NiPoint3& arPos, NiMatrix3& arRot, float afBa
         s_kCamOffset = NiPoint3::ZERO;
         if (!ab3rdPerson)
         {
-            float fbob = s_fBobWeight * iGFHeadBob.uValue.i / 100.0f;
+            float fbob = s_fBobWeight * iGFHeadBob.uValue.i / 100.0f * fmove;
             float fp = s_fStepPhase * 3.1415927f;
             s_kCamOffset.z = -fbob * 1.3f * (1.0f - cosf(2.0f * fp)) * 0.5f;
             s_kCamOffset.x = fbob * 0.7f * sinf(fp);

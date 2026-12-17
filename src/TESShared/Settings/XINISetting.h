@@ -27,8 +27,8 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004A83B0 XB1.2.1 0x821D7F90 PC1.2 0x004A8120 PC1.1 0x004A0CB0 PC1.0 0x004A0E00 XB1.0 ?.
     virtual bool Open(bool create);
-#ifdef VIBLIVION_OBSE
-    virtual bool WriteSettings();   // OBSE's SaveIni event around the write
+#ifdef VIBLIVION
+    virtual bool WriteSettings();   // OBSE's SaveIni event and Original Oblivion's stored values around the write
 #endif
 
     // Name src: OR PDB. Args src: FNV PDB.

@@ -516,6 +516,18 @@ struct BloomParams
 };
 extern const char* volatile g_pBloomStatus;
 
+// The kind of GPU the device runs on, for the first-start quality preset (PlayerOptions); set when the device is
+// chosen.
+enum GpuClass
+{
+    GPU_UNKNOWN,
+    GPU_INTEGRATED,  // VkPhysicalDeviceType INTEGRATED (not Apple), or a virtual or CPU device
+    GPU_DISCRETE,
+    GPU_APPLE,  // Apple silicon (MoltenVK)
+    GPU_STEAMDECK  // the Deck's APU (AMD Custom GPU 0405/0932), or SteamDeck=1 in the environment
+};
+extern int g_iGpuClass;
+
 // What the last ambient occlusion pass did, for the debug overlay (set by the render thread).
 extern const char* volatile g_pAmbientOcclusionStatus;
 

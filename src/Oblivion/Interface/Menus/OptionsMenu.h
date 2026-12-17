@@ -18,6 +18,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BD610 XB1.2.1 0x82336000 PC1.2 0x005BD4E0 PC1.1 0x005AEAA0 PC1.0 0x005AEDB0 XB1.0 ?.
     static void Show();
+#ifdef VIBLIVION
+    // Whether the open menu has the Game Feel button (a menu of an unknown shape loads without it).
+    static bool bGameFeelButton;
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static void Hide()

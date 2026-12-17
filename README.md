@@ -74,7 +74,11 @@ overrides all of these.
 
 ## Settings
 
-Most settings change in-game, in the Video and Controls menus. The Video menu has six tabs:
+Most settings change in-game, in the Video, Game Feel and Controls menus. Everything the port adds is optional and on
+by default: at the first start the game picks a quality preset for the hardware (High on a discrete GPU or Apple
+silicon, Medium on an integrated GPU or a Steam Deck; the Switch has its own), and Original Oblivion, a row at the top
+of the Video menu and the Game Feel page, plays the game as the original until it is turned off again, when your own
+choices come back. The Video menu has six tabs:
 
 - Display: Resolution, Window Mode, VSync, Frame Limit, Resolution Scale > Adaptive Resolution, Field of View,
   Brightness
@@ -105,7 +109,21 @@ below 80% of the UI Scale's size; on 16:9 at UI Scale 150% it still shows nine r
 that layout for 20 window shapes and UI Scales and logs `settings layout: 20 canvases ok`. Changes are live. The Quality Preset at the top (Low, Medium, High,
 Ultra) sets the Graphics, Lighting, Effects and Detail rows at once; it never touches Display or Interface, so
 Resolution Scale stays yours. It shows Custom when the rows match no level, worked out from the values, not stored.
-Revert puts back every value from when the menu opened, and Defaults resets the shown tab. Resolution, Window Mode
+Revert puts back every value from when the menu opened, and Defaults sets the shown tab's rows to the preset this
+hardware gets at the first start, so every feature is on again. Original Oblivion sits above the preset row on every
+tab; while it is on, the preset row and the rows of the port's features are greyed ("Original Oblivion is on."), the
+game runs every registered feature (src/Oblivion/Misc/PlayerOptions.cpp) at its original value, and your values stay
+stored: in the ini, in `vibctl get` (with the live value next to it), and in F10, whose rows of those features are
+greyed "(Original Oblivion on)" and still take edits that apply once it is off. The port's bug fixes stay on.
+
+Options > Game Feel has the combat and movement feel in six groups: Melee Feel, Hit Reactions, Weapon Sweep, Magic
+Feel, Movement Feel and Camera Punch, each on or off, and all but Weapon Sweep with a Strength from 0% (the original)
+through 100% (as tuned) to 150%. A group that is off plays as the original for that group only. Changes are live,
+Return saves them, Revert puts back the values from when the page opened, and Defaults turns every group on at 100%
+(Original Oblivion stays as it is). The fine values stay in F10 > Feel and are scaled by the Strength
+(docs/combat-feel-research.md section 11). A mod's options menu of the retail shape (DarNified UI) gets the button too.
+
+In the Video menu, Resolution, Window Mode
 and the MSAA levels of Anti-Aliasing wait for Apply (marked `*`), then ask "Keep these settings?" and go back on their
 own after 15 seconds without an answer. A mod's own video_menu.xml replaces this menu as before. F10 (or Cmd/Ctrl+D) opens a debug overlay with live
 sliders for the render effects; Esc or F10 closes it, and changes are kept like menu changes. The panel stays inside the
@@ -337,6 +355,14 @@ the port:
 - [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
 - [General] bAlwaysActive=0: keep playing while the window is inactive; keyboard and mouse still go to the focused app
+- [General] bOriginalOblivion=0: Original Oblivion, every registered feature at its original value while on; the ini
+  keeps your own values (Video menu and Game Feel page: Original Oblivion)
+- [Display] iPresetTier=0: the quality preset the first start chose, 1-4 Low to Ultra, 5 Custom (an ini from before),
+  0 not chosen yet; iPresetVersion=0: the preset table that last wrote the values ([PlayerPreset] records them)
+- [GameFeel] iGFMelee=1, iGFMagic=1, iGFMovement=1, iGFCamera=1: the Game Feel groups on or off; iGFHREnabled=1 and
+  iGFSweep=1 are Hit Reactions and Weapon Sweep; iGFEnabled=1 is the whole pack (F10 A/B)
+- [GameFeel] iGFMeleeStrength=100, iGFHRStrength=100, iGFMagicStrength=100, iGFMovementStrength=100,
+  iGFCameraStrength=100: each group's Strength in percent, 0-150
 
 On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
 

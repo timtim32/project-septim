@@ -269,7 +269,7 @@ bool GetContact(Actor* apTarget, NiPoint3& arPoint, NiPoint3& arDir)
     return true;
 }
 void StartTrace(Actor* apTarget, NiAVObject* apBone);
-bool Enabled() { return iGFHREnabled.uValue.i != 0; }
+bool Enabled() { return iGFHREnabled.uValue.i != 0 && GameFeel::HitReactionStrength() > 0.0f; }
 
 void RegisterOverlay()
 {
@@ -321,7 +321,8 @@ bool Apply(Actor* apTarget, const NiPoint3& arContact, const NiPoint3& arDir, fl
     NiAVObject* pstart = proot ? BSUtilities::GetObjectByName(proot, (bquad ? BlendHitQuad::sHitStart : BlendHit::sHitStart).uValue.str) : 0;
     if (!pstart)
         return false;
-    float fs = Clamp(afStrength, 0.0f, 2.0f);
+    // The group's Strength scales the blow (100% the tuned reaction; heavy stays as the caller classed it).
+    float fs = Clamp(afStrength, 0.0f, 2.0f) * GameFeel::HitReactionStrength();
     // The struck body: nearest to the contact point, within the hit blend's part of the skeleton.
     NiPoint3 khk = arContact * 0.1428767293691635f;
     hkSphere kspot;

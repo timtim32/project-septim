@@ -79,11 +79,14 @@ It SHALL play with the original melee, magic and movement timing.
 
 ### Requirement: On by default
 A game without stored values for the registered features (a new ini, or keys missing from it) SHALL have every
-registered feature on.
+registered feature at its High-preset value, and every registered feature on. The exceptions are Tonemapping,
+Chromatic Aberration and Sun Shafts: the High preset leaves them at the original look (Sun Shafts give way to
+Volumetric Lighting). They are still registered and follow Original Oblivion.
 
 #### Scenario: New ini
 - **WHEN** the game starts with no Oblivion.ini
-- **THEN** every registered graphics and gameplay feature is on, and Original Oblivion is off
+- **THEN** every registered graphics and gameplay feature is on except Tonemapping, Chromatic Aberration and Sun
+  Shafts, and Original Oblivion is off
 
 ### Requirement: First-start quality
 At the first start without a stored quality choice, the game SHALL choose one quality preset for the hardware: High

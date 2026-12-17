@@ -47,7 +47,7 @@ ui find "| Range"
 expect ui.tile.text contains Custom
 get Display:iSunShadowDistance
 expect get.value == 13474
-ui click "#1182"
+ui click "#1192"   # Range, right arrow (row 19: Original Oblivion is row 0)
 get Display:iSunShadowDistance
 expect get.value == 16000
 ui find "| Range"

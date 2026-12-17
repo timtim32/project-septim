@@ -544,3 +544,36 @@ in melee), **P2 + P3** (direction and kills), **P5 + P4** (audio and contact eff
 impact to these), then **P11/P9** for magic. **P7 and P13** are cheap and needed anyway for the proper implementation.
 P8 is worth a prototype behind a slider because it can easily feel floaty (the Deadly Reflex warning). P6 and P10 are
 the largest and can wait.
+
+## 11. Player groups and strength (add-player-options, 2026-12-17)
+
+The pack is split into six groups the player switches on the Game Feel page (Options > Game Feel). Every group but
+Weapon Sweep has a Strength from 0% to 150% in steps of 10%. The F10 values stay the tuned values; the strength
+scales how far the game moves from vanilla toward them.
+
+| Group | Switch | Strength | What it covers |
+|---|---|---|---|
+| Melee Feel | `GameFeel:iGFMelee` | `GameFeel:iGFMeleeStrength` | wind-up and recovery speed, attack blend-in, swing on press, hit-stop (and its heavy share and speed), flinch, knockback time |
+| Hit Reactions | `GameFeel:iGFHREnabled` | `GameFeel:iGFHRStrength` | the procedural turns of a struck body (HitReaction.cpp); the strength scales the blow |
+| Weapon Sweep | `GameFeel:iGFSweep` | none | blade-path hit detection; off is the vanilla cone at the Hit key |
+| Magic Feel | `GameFeel:iGFMagic` | `GameFeel:iGFMagicStrength` | cast speeds and blend-in, cast buffer, projectile launch and cruise, spell hit-stop, flinch and knockdown |
+| Movement Feel | `GameFeel:iGFMovement` | `GameFeel:iGFMovementStrength` | head bob, strafe roll, landing dip, acceleration and deceleration |
+| Camera Punch | `GameFeel:iGFCamera` | `GameFeel:iGFCameraStrength` | camera shake, FOV punch, the cast kick and FOV pulse |
+
+`GameFeel:iGFEnabled` stays the whole pack's switch (the F10 A/B); Original Oblivion turns it and every group off.
+
+**Scaling.** For a group with strength s (0 when the pack or the group is off, else Strength / 100) and a tuned value
+v whose vanilla value is b, the game uses `b + (v - b) * s` (GameFeel.cpp `Toward`; at s = 1 exactly v):
+- a speed factor or percentage: b = 1 (100%), so a wind-up of 137% at 50% gives 118.5%;
+- a duration or amount the original does not have (hit-stop, cast buffer, bob, roll, dip, shake, acceleration): b = 0,
+  so `v * s`; 46 ms hit-stop at 50% gives 23 ms;
+- a value whose vanilla is a game setting: that setting as b (the attack blend `fAnimationDefaultBlend`, the
+  knockback time `fKnockbackTime`, the game's flinch force).
+
+A group that is off takes its vanilla path where it has one (the sweep's cone, the vanilla hit blend). Hits still
+shake the camera with Melee Feel off when Camera Punch is on: the trauma belongs to Camera Punch.
+
+**Measured** (Arena, restrained Blue Team Combatant, the Save 9 player's own sword at speed 1.2, 60 fps, clicks;
+toolchain/tools/checks/arena_swing.py): press to Hit 283-300 ms at 100% (main before the change: 300 ms), 400-417 ms
+with the pack off, 399-417 ms with Melee Feel off and Camera Punch on (hit-stop 0, the camera still shook on 4 of 4
+hits), 333 ms at Melee Feel 50% with hit-stop 23 ms and wind-up 1.185.

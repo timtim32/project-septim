@@ -785,6 +785,8 @@ class NiAVObject;
 #include "BSShader/SkyShader.h"
 #include "Oblivion/Misc/Main.h"
 #include "Oblivion/Misc/HitReaction.h"
+#include "Oblivion/Misc/PlayerOptions.h"
+#include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/WeaponSweep.h"
 #include "TESShared/TESTerrainLODManager.h"
 #include "TESShared/MenuGameSettings.h"
@@ -2652,6 +2654,13 @@ static void DebugOverlayTick()
         AddCheatToggles("Cheats/Render", kaRenderCheats, sizeof(kaRenderCheats) / sizeof(kaRenderCheats[0]));
     }
     overlay::RunActions();
+    static bool s_bPresetChecked;
+    if (!s_bPresetChecked && rhi::g_pActiveDevice)
+    {
+        s_bPresetChecked = true;
+        VideoMenu::FirstStartPreset();   // a new ini gets the hardware's quality preset, once
+    }
+    PlayerOptions::Tick();   // Original Oblivion: values written since the last frame go to the stored copies
     CheatTeleportTick();
     // vibctl's commands, at the same safe point (src/DevTools; a no-op without VIBLIVION_DEV_TOOLS). The personal
     // path is set by now, so the port file lands in the user folder.
@@ -3422,19 +3431,19 @@ SettingT<INISettingCollection> bSSAODebug("bSSAODebug:Display", false);         
 SettingT<INISettingCollection> iSSAOQuality("iSSAOQuality:Display", 2);            // 0 low, 1 medium, 2 high
 // Contact shadows (RHI/Vulkan/VkContactShadows.cpp: Bend Studio's screen-space shadows toward the sun), in the debug
 // overlay and Oblivion.ini; daytime exteriors only.
-SettingT<INISettingCollection> iContactShadowStrength("iContactShadowStrength:Display", 0);    // percent; 0 = off
+SettingT<INISettingCollection> iContactShadowStrength("iContactShadowStrength:Display", 100);    // percent; 0 = off
 SettingT<INISettingCollection> iContactShadowLength("iContactShadowLength:Display", 60);       // pixels, 16-124
 SettingT<INISettingCollection> iContactShadowThickness("iContactShadowThickness:Display", 5);  // 0.1% of depth to far
 SettingT<INISettingCollection> bContactShadowDebug("bContactShadowDebug:Display", false);      // show the term only
 // Height fog (RHI/Vulkan/VkHeightFog.cpp): fog that thickens toward the ground, in the weather's fog colour and within
 // its fog distance, strongest around dawn; exteriors only. In the debug overlay, the Video menu and Oblivion.ini.
-SettingT<INISettingCollection> iHeightFogDensity("iHeightFogDensity:Display", 0);     // percent; 0 = off
+SettingT<INISettingCollection> iHeightFogDensity("iHeightFogDensity:Display", 100);     // percent; 0 = off
 SettingT<INISettingCollection> iHeightFogFalloff("iHeightFogFalloff:Display", 600);   // world units per e-fold
 SettingT<INISettingCollection> iHeightFogBase("iHeightFogBase:Display", 0);           // world units above the water
 SettingT<INISettingCollection> iHeightFogSky("iHeightFogSky:Display", 100);          // percent of the layer on the sky
 // Volumetric lighting (RHI/Vulkan/VkVolumetric.cpp): light scattered in the air, shadowed by the sun cascades; the
 // medium follows the height fog's layer (falloff and base) plus a haze. In the debug overlay and Oblivion.ini.
-SettingT<INISettingCollection> iVolumetricQuality("iVolumetricQuality:Display", 0);        // 0 off, 1 Medium .. 3 Ultra
+SettingT<INISettingCollection> iVolumetricQuality("iVolumetricQuality:Display", 2);        // 0 off, 1 Medium .. 3 Ultra
 SettingT<INISettingCollection> iVolumetricDensity("iVolumetricDensity:Display", 100);      // percent
 SettingT<INISettingCollection> iVolumetricScattering("iVolumetricScattering:Display", 100); // percent
 SettingT<INISettingCollection> iVolumetricAnisotropy("iVolumetricAnisotropy:Display", 40); // Henyey-Greenstein g x 100
@@ -3450,7 +3459,7 @@ SettingT<INISettingCollection> iSunShaftDebug("iSunShaftDebug:Display", 0);     
 // Screen-space reflections on water (RHI/Vulkan/VkSSR.cpp): what is on screen, reflected in the water, written into the
 // water's own reflection where a ray hits (the game's reflection stays elsewhere); interior water, whose reflection is a
 // fixed map, gets the hits blended over it after the world draw. In the debug overlay and Oblivion.ini.
-SettingT<INISettingCollection> iSSR("iSSR:Display", 0);                   // intensity, percent; 0 = off
+SettingT<INISettingCollection> iSSR("iSSR:Display", 100);                   // intensity, percent; 0 = off
 SettingT<INISettingCollection> iSSRQuality("iSSRQuality:Display", 2);     // 1 low, 2 medium, 3 high (march length)
 SettingT<INISettingCollection> iSSRDebug("iSSRDebug:Display", 0);         // 1 plane tint, 2 hits alone, 3 the march
 // Replacement shaders (RHI/Vulkan/VkReplacement.cpp): hand-written versions of original lighting shaders, per class.
@@ -3492,7 +3501,7 @@ SettingT<INISettingCollection> bShaderUsageLog("bShaderUsageLog:Display", false)
 // Sun shadows: cascaded depth maps from the sun rendered by the engine (RenderSunShadows below), sampled by the
 // replacement SLS shaders for the sun's term only (RHI/Vulkan/VkSunShadows.cpp); daytime exteriors. In the debug
 // overlay and Oblivion.ini.
-SettingT<INISettingCollection> iSunShadowQuality("iSunShadowQuality:Display", 0);      // 0 off, 1 medium, 2 high, 3 ultra
+SettingT<INISettingCollection> iSunShadowQuality("iSunShadowQuality:Display", 2);      // 0 off, 1 medium, 2 high, 3 ultra
 SettingT<INISettingCollection> iSunShadowDistance("iSunShadowDistance:Display", 8000); // world units
 SettingT<INISettingCollection> iSunShadowSoftness("iSunShadowSoftness:Display", 100);  // percent of one texel's filter
 SettingT<INISettingCollection> iSunShadowDebug("iSunShadowDebug:Display", 0);          // 1 tint by cascade, 2 map 0
@@ -3501,7 +3510,7 @@ SettingT<INISettingCollection> bShadowTwoSided("bShadowTwoSided:Display", true);
 // Point-light shadows: the nearest, brightest point lights render cube depth maps into one atlas the backend owns
 // (RenderPointShadows below, RHI/Vulkan/VkPointShadows.cpp), sampled by the replacement SLS and land shaders for that
 // light's term only; indoors and outdoors. In the debug overlay, the Video menu and Oblivion.ini.
-SettingT<INISettingCollection> iPointShadowQuality("iPointShadowQuality:Display", 0);   // 0 off, 1 medium, 2 high, 3 ultra
+SettingT<INISettingCollection> iPointShadowQuality("iPointShadowQuality:Display", 2);   // 0 off, 1 medium, 2 high, 3 ultra
 SettingT<INISettingCollection> iPointShadowSoftness("iPointShadowSoftness:Display", 100); // percent
 SettingT<INISettingCollection> iLightDebugLog("iLightDebugLog:Display", 0);   // light diagnostics in the RHI log
 SettingT<INISettingCollection> iPointShadowDebug("iPointShadowDebug:Display", 0);       // 1 tint by atlas row
@@ -3513,10 +3522,10 @@ SettingT<INISettingCollection> iSkyAmbientInterior("iSkyAmbientInterior:Display"
 SettingT<INISettingCollection> iSkyAmbientContrast("iSkyAmbientContrast:Display", 50); // percent; 0 the flat floor
 SettingT<INISettingCollection> iSkyAmbientDebug("iSkyAmbientDebug:Display", 0);        // spheres: 1 as lit, 2 exaggerated
 // Final post stage (RHI/Vulkan/VkPost.cpp), over the back buffer before the interface.
-SettingT<INISettingCollection> iPostAA("iPostAA:Display", 0);                       // 0 off, 1 FXAA, 2 SMAA
-SettingT<INISettingCollection> iSharpen("iSharpen:Display", 0);                     // CAS strength 0-100, 0 off
+SettingT<INISettingCollection> iPostAA("iPostAA:Display", 2);                       // 0 off, 1 FXAA, 2 SMAA
+SettingT<INISettingCollection> iSharpen("iSharpen:Display", 25);                     // CAS strength 0-100, 0 off
 // Color grading (post stage, between AA and sharpening); neutral values skip the pass.
-SettingT<INISettingCollection> bColorGrading("bColorGrading:Display", false);
+SettingT<INISettingCollection> bColorGrading("bColorGrading:Display", true);
 SettingT<INISettingCollection> iGradeContrast("iGradeContrast:Display", 100);        // percent, 100 neutral
 SettingT<INISettingCollection> iGradeSaturation("iGradeSaturation:Display", 100);    // percent, 0 grey, 100 neutral
 SettingT<INISettingCollection> iGradeVibrance("iGradeVibrance:Display", 0);          // -100..100, boosts dull colours
@@ -3528,9 +3537,9 @@ SettingT<INISettingCollection> iGradeGain("iGradeGain:Display", 100);           
 SettingT<INISettingCollection> sColorLUT("sColorLUT:Display", "");                   // PNG strip under Data, "" none
 SettingT<INISettingCollection> iColorLUTAmount("iColorLUTAmount:Display", 100);      // percent
 // Lens effects (post stage, last), F10 overlay only; all 0 skips the pass.
-SettingT<INISettingCollection> iVignette("iVignette:Display", 0);                   // strength 0-100
+SettingT<INISettingCollection> iVignette("iVignette:Display", 25);                   // strength 0-100
 SettingT<INISettingCollection> iVignetteRadius("iVignetteRadius:Display", 50);      // 0-100, where it starts
-SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 0);                 // strength 0-100
+SettingT<INISettingCollection> iFilmGrain("iFilmGrain:Display", 25);                 // strength 0-100
 SettingT<INISettingCollection> iChromaticAberration("iChromaticAberration:Display", 0);  // strength 0-100
 // Depth of field (post stage, after AA; RHI/Vulkan/VkPost.cpp): auto focus like an eye. What the player looks at is
 // sharp at any distance (a dialogue speaker, the thing under the crosshair, else a centre-weighted area; the sky is far
@@ -3551,7 +3560,7 @@ SettingT<INISettingCollection> iTonemap("iTonemap:Display", 0);                 
 SettingT<INISettingCollection> iTonemapExposure("iTonemapExposure:Display", 0);     // tenths of a stop, -30..30
 SettingT<INISettingCollection> iTonemapWhite("iTonemapWhite:Display", 4);           // HDR value shown as white, 2-6
 // Mip-chain bloom in place of the HDR blur passes (HDRShader); HDR only, the game's Bloom mode is unchanged.
-SettingT<INISettingCollection> iBloom("iBloom:Display", 0);                         // 0 game bloom, 1 mip chain
+SettingT<INISettingCollection> iBloom("iBloom:Display", 1);                         // 0 game bloom, 1 mip chain
 SettingT<INISettingCollection> iBloomIntensity("iBloomIntensity:Display", 100);     // percent, 0-300
 SettingT<INISettingCollection> iBloomThreshold("iBloomThreshold:Display", 0);       // extra threshold 0-100
 SettingT<INISettingCollection> iBloomRadius("iBloomRadius:Display", 50);            // 0-100, glow width
@@ -8241,7 +8250,13 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     spTexturePalette = new BSTexturePalette(0x3F1);
     NiTexturePalette::k_pGlobalPalette = spTexturePalette;
     g_kRegSettingCollection.ReadSettingsFromFile("Software\\Bethesda Softworks\\Oblivion");
+#ifdef VIBLIVION
+    PlayerOptions::BeforeIniLoad();
+#endif
     SettingT<INISettingCollection>::stCollection.ReadSettingsFromFile(acIniPath);
+#ifdef VIBLIVION
+    PlayerOptions::AfterIniLoad();
+#endif
     ReadBlendSettings();
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     FileFinder::CreateFileLoader();

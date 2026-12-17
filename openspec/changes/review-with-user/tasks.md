@@ -40,6 +40,17 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
   The agent's check passed on 16:10 (100 % and 150 %), 21:9 and 4:3/150 %; shots in
   build/macos/review/redesign-settings-menu/. Also: rows the user tuned in F10 off the menu's steps (Contact Shadows
   52, Scattering 99, Local Lights 97, Vignette) now read Custom: is that the wanted wording?
+- [ ] 3.5 Game feel groups (add-player-options): in the Arena (player.PositionCell 314.6 344.2 -14 135 ICArena, a
+  restrained Blue Team Combatant), each Game Feel group at 50% and at 100%, and vanilla (Original Oblivion on) against
+  the switch off side by side. The agent's numbers are in docs/combat-feel-research.md section 11 (press to Hit
+  283-300 ms at 100%, 400-417 ms vanilla, 333 ms at Melee Feel 50% with 23 ms hit-stop); the feel is the user's call.
+- [ ] 3.6 Original Oblivion in the menus (add-player-options): greyed rows show the value the game uses now ("Off"),
+  not the stored choice, which comes back when the switch is off. Is that the wanted reading? Shots in
+  build/macos/review/add-player-options/ (both pages, switch on and off, and the DarNified UI options menu).
+- [ ] 3.7 First-start preset on other hardware (add-player-options): on a Steam Deck or a Windows PC, if one is at
+  hand, a new ini should log "player options: first-start preset: ... -> Medium" (integrated GPU, Deck) or "-> High"
+  (discrete). This Mac logged Apple silicon -> High; a run with SteamDeck=1 logged Medium. The Switch preset (version 9,
+  every feature on at Medium values) has no frame rate measured.
 
 ## 4. The user's own marks and reports
 

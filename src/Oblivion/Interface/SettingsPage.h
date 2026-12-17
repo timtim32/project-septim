@@ -57,6 +57,7 @@ enum SettingRowFlag
     SRF_DESKTOP = 2,       // absent where the output is fixed to the screen (the Switch)
     SRF_NEEDS_PARENT = 4,  // disabled while its parent is off (0 or less) or disabled itself
     SRF_INVERT = 8,        // the right arrow steps to the smaller value (e.g. "High" stored as 0)
+    SRF_PINNED = 16,       // shown on every tab, above the preset row (Original Oblivion); its eTab is ignored
 };
 enum SettingFormat
 {
@@ -137,6 +138,10 @@ public:
         const char* pPresetHelp;
         UInt32 uiConfirmMs;             // how long Apply's confirmation waits before it reverts
         UInt32 uiCommitMs;              // live changes reach OnCommit at most this often
+        SInt32 (*pfnDefaultPreset)();   // Defaults: a row a preset covers takes this level's value; 0 or -1: iDefault
+        // Why a row (or, with aiRow == -1, the preset row) is greyed by a master switch now, or 0; checked before the
+        // row's own rule (Original Oblivion: "Original Oblivion is on.").
+        const char* (*pfnForced)(const SettingsPage&, SInt32 aiRow);
     };
 
     // What the page asks of the host; all optional.
@@ -146,6 +151,7 @@ public:
     std::function<void()> OnReturn;           // Return (button, B, harness): close the menu. The page's last call.
     std::function<void()> OnSelfCheckBegin;   // keep engine values that rows write besides ini settings ...
     std::function<void()> OnSelfCheckEnd;     // ... and put them back
+    std::function<void()> OnSelfCheckDone;    // after the page's own self-check and its log line: the host's checks
 
     // The layout of a page for one canvas (openspec: settings-page), in canvas units. ComputeLayout is a pure function
     // of its input, so the self-check can lay out a page for many canvases without drawing one.
@@ -153,7 +159,7 @@ public:
     struct LayoutIn
     {
         float fCanvasW, fCanvasH;   // InterfaceManager::GetScreenWidth/Height: aspect and UI Scale, not pixels
-        bool bPreset;               // the page has a preset row above the list
+        SInt32 iFixed;              // rows fixed above the list: pinned rows and the preset row
         float fLabelW;              // the widest label with its indent, measured; 0 for the metrics' default
     };
     struct LayoutOut
@@ -193,6 +199,7 @@ public:
     void ApplyPreset(SInt32 aiLevel);
     void Revert();                                 // the values at opening (during a confirmation: the Apply only)
     void Defaults();                               // the shown tab
+    SInt32 DefaultOf(SInt32 aiRow) const;          // the hardware preset's value for a covered row, else iDefault
     bool AnyPending() const;
     void Apply(bool abConfirm);
     void Keep();
@@ -263,6 +270,10 @@ private:
     SInt32 StepValue(SInt32 aiRow, SInt32 aiValue, bool abUp) const;
     void WriteRow(SInt32 aiRow, SInt32 aiValue);
     SInt32 PresetIndex() const { return (SInt32)kRows.size(); }
+    bool Pinned(SInt32 aiRow) const { return aiRow >= 0 && aiRow < (SInt32)kRows.size() && (kRows[aiRow].uiFlags & SRF_PINNED); }
+    bool InList(SInt32 aiRow) const { return kRows[aiRow].eTab == iTab && !Pinned(aiRow) && kTiles[aiRow].pRow; }
+    SInt32 FixedRows() const;   // pinned rows plus the preset row
+    const char* PresetLocked() const { return kConfig.pfnForced ? kConfig.pfnForced(*this, -1) : 0; }
     SInt32 PresetCount() const { return kConfig.ppPresets ? kConfig.iPresets : 0; }
     void SelfCheck();
     void Layout();

@@ -11,6 +11,11 @@
 #include "Oblivion/Interface/TileMenu.h"
 #include "TESShared/MessageHandler.h"
 #include "Types.h"
+#ifdef VIBLIVION
+#include "TESShared/FileIO/FileFinder.h"
+#include <regex>
+#include <string>
+#endif
 #ifdef XENON
 #include "Oblivion/Interface/Menus/DownloadsMenu.h"
 #include "Oblivion/Misc/XGamerProfile.h"
@@ -30,6 +35,106 @@ OptionsMenu::OptionsMenu()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005BD680 XB1.2.1 0x82335B20 PC1.2 0x005BD550 PC1.1 0x005AEAF0 PC1.0 0x005AEE00 XB1.0 ?.
+#ifdef VIBLIVION
+// The Game Feel button (openspec: gameplay-settings-menu): options_menu.xml with a copy of the Video button right
+// under it (id 10, "Game Feel"), the buttons below it one place down, the pad's up/down chain through it, the list's
+// count and the background one button taller. A mod's menu of the same shape (DarNified UI) takes it the same way;
+// "" when the file has no Video button rect, and the menu then loads as it is, without the button.
+static std::string WithGameFeelButton(const std::string& akText)
+{
+    std::string s = akText;
+    size_t a = s.find("<rect name=\"options_video_button\">");
+    if (a == std::string::npos)
+        return "";
+    size_t b = a, iDepth = 0;
+    for (size_t p = a; p < s.size(); p++)   // the matching </rect>
+    {
+        if (!s.compare(p, 5, "<rect"))
+            iDepth++;
+        else if (!s.compare(p, 7, "</rect>") && --iDepth == 0)
+        {
+            b = p + 7;
+            break;
+        }
+    }
+    if (b == a)
+        return "";
+    std::string kVideo = s.substr(a, b - a);
+    std::smatch m;
+    static const std::regex kIndex("<listindex>\\s*(\\d+)\\s*</listindex>");
+    static const std::regex kDown("<xdown>\\s*<ref src=\"([a-z_]+)\"");
+    if (!std::regex_search(kVideo, m, kIndex))
+        return "";
+    int iVideo = atoi(m[1].str().c_str());
+    std::string kBelow = std::regex_search(kVideo, m, kDown) ? m[1].str() : "";
+    std::string kButton = kVideo;
+    kButton = std::regex_replace(kButton, std::regex("options_video_button"), "options_gamefeel_button");
+    kButton = std::regex_replace(kButton, std::regex("<id>\\s*6\\s*</id>"), "<id> 10 </id>");
+    kButton = std::regex_replace(kButton, std::regex("<string>.*?</string>"), "<string> Game Feel </string>");
+    kButton = std::regex_replace(kButton, kIndex, "<listindex>" + std::to_string(iVideo + 1) + "</listindex>");
+    kButton = std::regex_replace(kButton, std::regex("<xup>\\s*<ref src=\"[a-z_]+\""),
+        "<xup> <ref src=\"options_video_button\"");
+    if (!kBelow.empty())
+        kVideo = std::regex_replace(kVideo, kDown, "<xdown> <ref src=\"options_gamefeel_button\"");
+    // The buttons below Video move one place down; the one under it points up to Game Feel.
+    std::string kRest = s.substr(0, a) + "\x01" + s.substr(b);
+    static const std::regex kRect("<rect name=\"(options_[a-z]+_button)\">");
+    std::string kOut;
+    size_t uiPos = 0;
+    for (std::sregex_iterator it(kRest.begin(), kRest.end(), kRect), end; it != end; ++it)
+    {
+        size_t uiStart = (size_t)it->position(0), uiEnd = kRest.find("</rect>", uiStart);
+        if (uiEnd == std::string::npos)
+            return "";
+        std::string kBlock = kRest.substr(uiStart, uiEnd - uiStart);
+        if (std::regex_search(kBlock, m, kIndex) && atoi(m[1].str().c_str()) > iVideo)
+            kBlock = std::regex_replace(kBlock, kIndex, "<listindex>" + std::to_string(atoi(m[1].str().c_str()) + 1)
+                + "</listindex>");
+        if ((*it)[1].str() == kBelow)
+            kBlock = std::regex_replace(kBlock, std::regex("<xup>\\s*<ref src=\"options_video_button\""),
+                "<xup> <ref src=\"options_gamefeel_button\"");
+        kOut += kRest.substr(uiPos, uiStart - uiPos) + kBlock;
+        uiPos = uiEnd;
+    }
+    kOut += kRest.substr(uiPos);
+    size_t uiMark = kOut.find('\x01');
+    kOut.replace(uiMark, 1, kVideo + "\n\t\t" + kButton);
+    // The visible count in _top_button_y, and the background one button taller.
+    size_t uiTop = kOut.find("<_top_button_y>"), uiMult = uiTop == std::string::npos ? uiTop : kOut.find("<mult>", uiTop);
+    if (uiMult == std::string::npos || !std::regex_search(kOut.cbegin() + uiMult, kOut.cend(), m, std::regex("<copy>\\s*(\\d+)\\s*</copy>")))
+        return "";
+    size_t uiCount = uiMult + (size_t)m.position(0);
+    kOut.replace(uiCount, (size_t)m.length(0), "<copy>" + std::to_string(atoi(m[1].str().c_str()) + 1) + "</copy>");
+    size_t uiBack = kOut.find("<rect name=\"options_background\">");
+    size_t uiUser1 = uiBack == std::string::npos ? uiBack : kOut.find("<user1>", uiBack);
+    size_t uiCopyEnd = uiUser1 == std::string::npos ? uiUser1 : kOut.find("</copy>", uiUser1);
+    if (uiCopyEnd == std::string::npos)
+        return "";
+    kOut.insert(uiCopyEnd + 7, "\n\t\t\t<add src=\"OptionsMenu\" trait=\"_button_rect_height\"/>");
+    return kOut;
+}
+
+static std::string ReadMenuText(const char* apPath)
+{
+    BSFile* pFile = FileFinder::GetBSFile(apPath, NiFile::READ_ONLY, 0x2800, 4);
+    if (!pFile || !*pFile)
+    {
+        if (pFile)
+            delete pFile;
+        return "";
+    }
+    UInt32 uiSize = pFile->GetSize();
+    std::string kText(uiSize, '\0');
+    unsigned int uiRead = 1;
+    pFile->BinaryRead(&kText[0], uiSize, &uiRead, 1);
+    delete pFile;
+    kText.resize(strlen(kText.c_str()));
+    return kText;
+}
+
+bool OptionsMenu::bGameFeelButton = false;
+#endif
+
 bool OptionsMenu::Create()
 {
     Tile* old = (Tile*)Tile::GetMenuByClass(Interface::eOptionsMenu);
@@ -37,7 +142,19 @@ bool OptionsMenu::Create()
         delete old;
     InterfaceManager* mgr = InterfaceManager::Instance(false, true);
     float depth = Tile::GetMaximumDepth();
+#ifdef VIBLIVION
+    static const char kacPath[] = "Data\\Menus\\Options\\options_menu.xml";
+    std::string kPort = WithGameFeelButton(ReadMenuText(kacPath));
+    // The same file name, so the button prefabs keep their PC look (GamepadUI's PC layout list).
+    Tile* tile = kPort.empty() ? 0 : mgr->GetMenusRoot()->ReadXMLText(kacPath, kPort.c_str());
+    bGameFeelButton = tile != 0;
+    if (!tile)
+        tile = mgr->GetMenusRoot()->ReadFile(kacPath);
+    if (!tile)
+        return false;
+#else
     Tile* tile = mgr->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\options_menu.xml");
+#endif
     Menu* base = tile->GetMenu();
     if (!base)
         return false;
@@ -161,6 +278,19 @@ void OptionsMenu::DoClick(SInt32 aiID, Tile* apTarget)
         }
         ControlsMenu::Create();
     }
+#ifdef VIBLIVION
+    else if (aiID == 10)   // Game Feel (WithGameFeelButton)
+    {
+        Tile* tile = (Tile*)Tile::GetMenuByClass(Interface::eOptionsMenu);
+        if (tile)
+        {
+            Menu* menu = tile->GetMenu();
+            if (menu)
+                menu->StartFadeOut();
+        }
+        VideoMenu::CreateGameFeel();
+    }
+#endif
 #ifdef XENON // Xbox Live content downloads
     else if (aiID == 9)
     {

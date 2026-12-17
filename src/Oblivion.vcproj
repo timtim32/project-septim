@@ -2205,6 +2205,10 @@
 			RelativePath="Oblivion\Misc\HitReaction.cpp"
 			>
 		</File>
+		<File
+			RelativePath="Oblivion\Misc\PlayerOptions.cpp"
+			>
+		</File>
 				<File
 			RelativePath="Oblivion\Misc\WeaponSweep.cpp"
 			>

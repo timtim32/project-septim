@@ -49,6 +49,9 @@ void SetDependency(const void* apValue, bool (*apfnActive)(), const char* apNeed
 // Whether the row bound to apValue has an effect now; false with *appNeeds set when a dependency is off. A value no
 // row is bound to is active.
 bool IsActive(const void* apValue, const char** appNeeds);
+// Rows whose value apfnForced(value) holds are drawn greyed with "(<apName> on)" and stay editable, whatever their own
+// dependency (a master switch such as Original Oblivion). IsActive's appNeeds is then "<apName> off".
+void SetForced(bool (*apfnForced)(const void*), const char* apName);
 
 // One setting row (a slider, checkbox or choice list; not text, buttons or toggles), for vibctl `rows`.
 struct RowInfo

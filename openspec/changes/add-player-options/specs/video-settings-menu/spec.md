@@ -16,8 +16,10 @@ graphics feature SHALL be greyed with the reason "Original Oblivion is on".
 - **THEN** the preset row, Sun Shadows and Depth of Field are greyed, and Resolution and UI Scale still accept changes
 
 ### Requirement: A row for every graphics feature
-Every registered graphics feature SHALL have an on/off or quality row in the Video menu, with at most one strength row
-as its child. Fine-tuning values beyond that SHALL stay in F10 only.
+Every registered graphics feature SHALL have an on/off or quality row in the Video menu. A row this change adds SHALL
+have at most one strength row as its child; the child rows the menu already has (Range, Softness, Density,
+Scattering, Local Lights, Ground Bounce, Contrast, Radius) stay. Fine-tuning values beyond those SHALL stay in F10
+only.
 
 #### Scenario: Two-sided shadows
 - **WHEN** the Lighting tab is shown
@@ -25,8 +27,8 @@ as its child. Fine-tuning values beyond that SHALL stay in F10 only.
 
 #### Scenario: Volumetric fine values
 - **WHEN** the Effects tab is shown
-- **THEN** Volumetric Lighting has its quality row and at most one strength row, and its other values (anisotropy,
-  temporal) appear only in F10
+- **THEN** Volumetric Lighting has its quality row and its child rows, and its other values (anisotropy, temporal)
+  appear only in F10
 
 ## MODIFIED Requirements
 

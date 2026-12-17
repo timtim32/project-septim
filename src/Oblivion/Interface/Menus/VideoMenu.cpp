@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/VideoMenu.cpp).
+#include "Oblivion/Misc/PlayerOptions.h"
 #include "BSHavok/bhkBlendController.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9SourceTextureData.h"
 #include "BSShader/TallGrassShaderProperty.h"
@@ -921,6 +922,12 @@ extern SettingT<INISettingCollection> iDOF;
 extern SettingT<INISettingCollection> iDOFAperture;
 extern SettingT<INISettingCollection> bReplaceSLS;
 extern SettingT<INISettingCollection> bReplaceLand;
+extern SettingT<INISettingCollection> bReplaceParallax;
+extern SettingT<INISettingCollection> bReplaceSkin;
+extern SettingT<INISettingCollection> bReplaceVegetation;
+extern SettingT<INISettingCollection> bReplaceWater;
+extern SettingT<INISettingCollection> bShadowTwoSided;
+extern SettingT<INISettingCollection> bOriginalOblivion;   // PlayerOptions.cpp
 extern SettingT<INISettingCollection> iSunShadowQuality;
 extern SettingT<INISettingCollection> iSunShadowDistance;
 extern SettingT<INISettingCollection> iSunShadowSoftness;
@@ -1190,8 +1197,12 @@ void SetAniso(const SettingRow&, SInt32 aiValue)
 SInt32 GetEnhanced(const SettingRow&) { return bReplaceSLS.uValue.b && bReplaceLand.uValue.b ? 1 : 0; }
 void SetEnhanced(const SettingRow&, SInt32 aiValue)
 {
+    // The port's lighting shader families: world (SLS), terrain, parallax walls, skin and hair, vegetation.
     bReplaceSLS.uValue.b = aiValue != 0;
     bReplaceLand.uValue.b = aiValue != 0;
+    bReplaceParallax.uValue.b = aiValue != 0;
+    bReplaceSkin.uValue.b = aiValue != 0;
+    bReplaceVegetation.uValue.b = aiValue != 0;
 }
 
 SInt32 GetShadowFilter(const SettingRow&) { return Clamp(RA::iShadowFilter.uValue.i, 0, 2); }
@@ -1391,10 +1402,38 @@ const char* DistantLandRule(const SettingsPage& akPage)
     return akPage.Value(s_iRowViewDistance) < 100 ? "Requires View Distance at its maximum." : 0;
 }
 
+// Original Oblivion greys the preset row and every row of a registered feature (openspec: player-options): a row bound
+// to a member setting, or the row named like a feature (rows with their own getter, such as Enhanced Lighting).
+const char* ForcedRow(const SettingsPage& akPage, SInt32 aiRow)
+{
+    if (!PlayerOptions::OriginalOn())
+        return 0;
+    if (aiRow < 0)
+        return PlayerOptions::kpForcedReason;
+    const SettingRow& kRow = akPage.Row(aiRow);
+    if (kRow.uiFlags & SRF_PINNED)
+        return 0;
+    if (kRow.pSetting && PlayerOptions::IsMember(kRow.pSetting))
+        return PlayerOptions::kpForcedReason;
+    for (UInt32 i = 0; i < PlayerOptions::Count(); i++)
+        if (!strcmp(PlayerOptions::Get(i).pLabel, kRow.pLabel))
+            return PlayerOptions::kpForcedReason;
+    return 0;
+}
+
+bool s_bGameFeelNext;   // the next Create builds the Game Feel page
+
+const char* const kpOriginalHelp = "Plays the game as the original: every feature this port adds, in the Video menu "
+    "and on the Game Feel page, is off while it is on. Your own choices stay stored and come back when you turn it off. "
+    "The port's bug fixes stay on.";
+
 // ---- the table ----
 void BuildRows(SettingsPage& p)
 {
     typedef SettingRow R;
+
+    // Above the preset row on every tab.
+    p.Add(R(TAB_DISPLAY, "Original Oblivion", kpOriginalHelp).Bool(&bOriginalOblivion).Flags(SRF_PINNED));
 
     // Display
     p.Add(R(TAB_DISPLAY, "Resolution", "The size the game renders at. Native follows the window or the screen. A new "
@@ -1433,9 +1472,9 @@ void BuildRows(SettingsPage& p)
     p.Child(R(TAB_GRAPHICS, "Tonemapping", "How HDR brightness maps to the screen: the game's own curve, or the filmic "
         "ACES and AgX curves.").Int(&iTonemap).Steps(kaiThree, 3).Names(kapTonemap).Rule(NeedsHDR).Preset(0, 0, 0, 0));
     p.Child(R(TAB_GRAPHICS, "Bloom Style", "The glow around bright light in HDR: the game's blur, or a softer, wider "
-        "glow.").Int(&iBloom).Steps(kaiThree, 2).Names(kapBloom).Rule(NeedsHDR).Preset(0, 0, 0, 0));
+        "glow.").Int(&iBloom).Steps(kaiThree, 2).Names(kapBloom).Rule(NeedsHDR).Preset(0, 1, 1, 1));
     p.Add(R(TAB_GRAPHICS, "Color Grading", "Applies the contrast, saturation and color settings from the F10 overlay.")
-        .Bool(&bColorGrading).Preset(0, 0, 0, 0));
+        .Bool(&bColorGrading).Preset(0, 1, 1, 1));
 
     // Lighting
     s_iRowEnhanced = p.Add(R(TAB_LIGHTING, "Enhanced Lighting", "The port's lighting shaders for the world and the "
@@ -1454,7 +1493,7 @@ void BuildRows(SettingsPage& p)
         .Flags(SRF_NEEDS_PARENT));
     p.Add(R(TAB_LIGHTING, "Point-Light Shadows", "Shadows from the nearest torches, lanterns and fires (4, 8 or 12 "
         "lights), indoors and out, in place of the original actor shadows.").Int(&iPointShadowQuality)
-        .Steps(kaiFour, 4).Names(kapQuality4).Rule(NeedsEnhanced).Preset(0, 1, 2, 3).Default(0));
+        .Steps(kaiFour, 4).Names(kapQuality4).Rule(NeedsEnhanced).Preset(0, 1, 2, 3).Default(2));
     p.Add(R(TAB_LIGHTING, "Contact Shadows", "Small shadows where objects touch, traced on screen toward the sun.")
         .Int(&iContactShadowStrength).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
         .Preset(0, 50, 100, 100));
@@ -1465,6 +1504,9 @@ void BuildRows(SettingsPage& p)
         .Slider(0, 10, 1).Format(SVF_NUMBER).Preset(2, 4, 6, 10).Default(4));
     p.Add(R(TAB_LIGHTING, "Exterior Shadows", "How many actors cast shadows outdoors.").Fn(GetShadowsExt, SetShadowsExt)
         .Slider(0, 10, 1).Format(SVF_NUMBER).Rule(ReplacedBySunShadows).Preset(1, 2, 4, 10).Default(2));
+    p.Add(R(TAB_LIGHTING, "Two-Sided Shadows", "Shadow casters draw both faces, so thin walls, roofs and leaves cast "
+        "solid shadows. The original renderer draws one face, and light leaks through some walls.")
+        .Bool(&bShadowTwoSided).Preset(1, 1, 1, 1).Default(1));
     p.Add(R(TAB_LIGHTING, "Self Shadows", "Actors shadow themselves.").Bool(&Renderer::bActorSelfShadowing)
         .Preset(0, 0, 1, 1));
     p.Add(R(TAB_LIGHTING, "Grass Shadows", "Grass receives shadows.").Bool(&Renderer::bShadowsOnGrass)
@@ -1510,7 +1552,10 @@ void BuildRows(SettingsPage& p)
     p.Add(R(TAB_EFFECTS, "Height Fog", "Fog that thickens toward the ground, strongest around dawn.")
         .Int(&iHeightFogDensity).Steps(kaiHalfSteps, N(kaiHalfSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
         .Preset(100, 100, 100, 100));
-    p.Add(R(TAB_EFFECTS, "Water Detail", "The resolution of the water's ripples.").Section("Water")
+    p.Add(R(TAB_EFFECTS, "Enhanced Water", "The port's water shader: layered waves, glints and foam at the shore. The "
+        "style and its fine values are in the F10 overlay.").Section("Water").Bool(&bReplaceWater)
+        .Preset(1, 1, 1, 1).Default(1));
+    p.Add(R(TAB_EFFECTS, "Water Detail", "The resolution of the water's ripples.")
         .Fn(GetWater, SetWater).Steps(kaiThree, 2).Names(kapWater).Preset(0, 1, 1, 1));
     p.Add(R(TAB_EFFECTS, "Water Reflections", "The world reflects in the water.")
         .Bool(&TESWaterSystem::bUseWaterReflections).Preset(1, 1, 1, 1).Default(1));
@@ -1518,13 +1563,13 @@ void BuildRows(SettingsPage& p)
         .Bool(&TESWaterSystem::bUseWaterDisplacements).Preset(0, 1, 1, 1).Default(1));
     p.Add(R(TAB_EFFECTS, "Screen-Space Reflections", "Adds what is on screen to the water's reflection, in place where "
         "it lines up.").Int(&iSSR).Steps(kaiHalfSteps, N(kaiHalfSteps)).Format(SVF_PERCENT_OFF).Rule(NoMSAA)
-        .Preset(0, 0, 0, 100));
+        .Preset(0, 0, 100, 100));
     p.Add(R(TAB_EFFECTS, "Window Reflections", "Windows reflect the world around them.")
         .Fn(GetWindowReflections, SetWindowReflections).OnOff().Preset(0, 1, 1, 1).Default(1));
     p.Add(R(TAB_EFFECTS, "Vignette", "Darkens the corners of the screen.").Section("Lens").Int(&iVignette)
-        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(0, 0, 0, 0));
+        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(0, 25, 25, 25));
     p.Add(R(TAB_EFFECTS, "Film Grain", "A fine moving grain over the image.").Int(&iFilmGrain)
-        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(0, 0, 0, 0));
+        .Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF).Preset(0, 25, 25, 25));
     p.Add(R(TAB_EFFECTS, "Chromatic Aberration", "Colored fringes toward the edges of the screen.")
         .Int(&iChromaticAberration).Steps(kaiQuarterSteps, N(kaiQuarterSteps)).Format(SVF_PERCENT_OFF)
         .Preset(0, 0, 0, 0));
@@ -1569,6 +1614,7 @@ void BuildRows(SettingsPage& p)
 
 // The display rows' choices: resolutions (native first, then the adapter's modes smallest to largest, and a resized
 // window's own size) and anti-aliasing (Off, FXAA, SMAA, then each MSAA level the device has).
+void GatherAAChoices();
 void GatherDisplayChoices(NiTList<VideoMenu::VideoRes>& akModes)
 {
     s_kRes.clear();
@@ -1600,6 +1646,12 @@ void GatherDisplayChoices(NiTList<VideoMenu::VideoRes>& akModes)
         return akA.uiW * akA.uiH != akB.uiW * akB.uiH ? akA.uiW * akA.uiH < akB.uiW * akB.uiH : akA.uiW < akB.uiW;
     });
 #endif
+    GatherAAChoices();
+}
+
+// The Anti-Aliasing row's entries: off, FXAA and SMAA, then the MSAA levels the device supports.
+void GatherAAChoices()
+{
     s_kAA.clear();
     for (SInt32 i = 0; i < 3; i++)
     {
@@ -1645,10 +1697,66 @@ bool VideoMenu::IsRetailFile()
         && kText.find("name=\"video_resolution_footnote\"") != std::string::npos;
 }
 
+// The registry against the menus (openspec: player-options), at the first open of a settings page: the registry's own
+// consistency, a row for every graphics feature, every feature on by default (its switch's code default is not its
+// vanilla value), and a row bound to a member has the member's code default in its High column.
+static void SelfCheckPlayerOptions(const SettingsPage& akVideo)
+{
+    static bool s_bDone;
+    if (s_bDone)
+        return;
+    s_bDone = true;
+    char acFail[192] = "";
+    const char* pFail = PlayerOptions::SelfCheckRegistry();
+    for (UInt32 i = 0; !pFail && i < PlayerOptions::Count(); i++)
+    {
+        const PlayerOptions::Feature& f = PlayerOptions::Get(i);
+        SInt32 iDefault = 0;
+        Setting* pSwitch = PlayerOptions::Resolve(f.pSwitch);
+        if (!PlayerOptions::CodeDefault(f.pSwitch, iDefault))
+            snprintf(acFail, sizeof(acFail), "%s: no code default noted", f.pId);
+        else if (f.paMembers[0].iVanilla == iDefault && pSwitch && !f.bDefaultOff)
+            snprintf(acFail, sizeof(acFail), "%s is off by default (%s=%d)", f.pId, f.pSwitch, (int)iDefault);
+        else if (f.eGroup == PlayerOptions::GROUP_GRAPHICS && akVideo.Find(f.pLabel) < 0)
+            snprintf(acFail, sizeof(acFail), "%s has no Video row '%s'", f.pId, f.pLabel);
+        pFail = acFail[0] ? acFail : 0;
+    }
+    SettingsPage* pFeel = VideoMenu::NewGameFeelPage();
+    for (UInt32 i = 0; !pFail && i < PlayerOptions::Count(); i++)
+    {
+        const PlayerOptions::Feature& f = PlayerOptions::Get(i);
+        SInt32 iRow = f.eGroup == PlayerOptions::GROUP_GAMEPLAY ? pFeel->Find(f.pLabel) : 0;
+        if (iRow < 0)
+            snprintf(acFail, sizeof(acFail), "%s has no Game Feel row '%s'", f.pId, f.pLabel);
+        else if (f.eGroup == PlayerOptions::GROUP_GAMEPLAY && f.pStrength
+                 && (iRow + 1 >= pFeel->RowCount() || pFeel->Row(iRow + 1).iParent != iRow
+                     || pFeel->Row(iRow + 1).pSetting != PlayerOptions::Resolve(f.pStrength)))
+            snprintf(acFail, sizeof(acFail), "%s has no Strength row under it", f.pId);
+        pFail = acFail[0] ? acFail : 0;
+    }
+    delete pFeel;
+    for (SInt32 i = 0; !pFail && i < akVideo.RowCount(); i++)
+    {
+        const SettingRow& kRow = akVideo.Row(i);
+        SInt32 iDefault = 0;
+        if (kRow.pSetting && kRow.Covered() && PlayerOptions::IsMember(kRow.pSetting)
+            && PlayerOptions::CodeDefault(kRow.pSetting->pKey, iDefault) && kRow.aiPreset[2] != iDefault)
+        {
+            snprintf(acFail, sizeof(acFail), "row '%s': code default %d, High preset %d", kRow.pLabel, (int)iDefault,
+                (int)kRow.aiPreset[2]);
+            pFail = acFail;
+        }
+    }
+    if (pFail)
+        rhi::Log("player options: FAILED, first: %s", pFail);
+    else
+        rhi::Log("player options: %u features ok", PlayerOptions::Count());
+}
+
 // The page: the video rows, the menu's tabs and presets, and what the page hands back to the engine.
 SettingsPage* VideoMenu::NewPage()
 {
-    SettingsPage::Config kConfig;
+    SettingsPage::Config kConfig = {};
     kConfig.pMenuName = "VideoMenu";
     kConfig.iMenuClass = Interface::eVideoMenu;
     kConfig.ppTabs = kapTabNames;
@@ -1660,6 +1768,8 @@ SettingsPage* VideoMenu::NewPage()
                           "Interface keep their values. Custom: the rows match no preset.";
     kConfig.uiConfirmMs = 15000;
     kConfig.uiCommitMs = 250;
+    kConfig.pfnDefaultPreset = VideoMenu::HardwareLevel;
+    kConfig.pfnForced = ForcedRow;
     SettingsPage* pPage = new SettingsPage(kConfig);
     BuildRows(*pPage);
     // Live changes and applied display modes reach the engine after this frame (Main::ApplyVideoSettings, which also
@@ -1671,6 +1781,7 @@ SettingsPage* VideoMenu::NewPage()
         iSSAOQuality.uValue.i = kaiAOQuality[aiLevel];
     };
     pPage->OnReturn = [] { VideoMenu::ReturnModern(); };
+    pPage->OnSelfCheckDone = [pPage] { SelfCheckPlayerOptions(*pPage); };
     pPage->OnSelfCheckBegin = [] {
         s_kEngine.fSpecular = BSShaderManager::fSpecularLODStartFade;
         s_kEngine.fGamma = RA::fCurGamma;
@@ -1684,6 +1795,172 @@ SettingsPage* VideoMenu::NewPage()
         BSShaderManager::bDynamicWindowReflections = s_kEngine.bWindows;
     };
     return pPage;
+}
+
+// The preset level this hardware gets (openspec: player-options, First-start quality): High on a discrete GPU or Apple
+// silicon, Medium on an integrated GPU or a Steam Deck. Never Ultra, never Low (Low turns Enhanced Lighting off).
+SInt32 VideoMenu::HardwareLevel()
+{
+#ifdef __SWITCH__
+    return 1;   // the Switch's own preset (toolchain/switch/preset.txt) is Medium-like
+#endif
+    return rhi::g_iGpuClass == rhi::GPU_INTEGRATED || rhi::g_iGpuClass == rhi::GPU_STEAMDECK ? 1 : 2;
+}
+
+// Once, at the first frame with a device: a new ini gets the hardware's preset; an ini from before this change keeps
+// its values and only records them as chosen; a newer preset version replaces only the rows still as the preset wrote
+// them ([PlayerPreset] records those, as the Switch's [SwitchPreset] does).
+void VideoMenu::FirstStartPreset()
+{
+#ifndef __SWITCH__
+    static const SInt32 kiVersion = 1;
+    static const char* const kapClass[] = {"unknown GPU", "integrated GPU", "discrete GPU", "Apple silicon",
+                                           "Steam Deck"};
+    const char* pIni = SettingT<INISettingCollection>::stCollection.pSettingFile;
+    SettingT<INISettingCollection>* pTier = (SettingT<INISettingCollection>*)PlayerOptions::Resolve("iPresetTier:Display");
+    SettingT<INISettingCollection>* pVersion =
+        (SettingT<INISettingCollection>*)PlayerOptions::Resolve("iPresetVersion:Display");
+    if (!pTier || !pVersion)
+        return;
+    GatherAAChoices();
+    SettingsPage* pPage = NewPage();
+    SInt32 iLevel = HardwareLevel();
+    const char* pClass = kapClass[rhi::g_iGpuClass >= 0 && rhi::g_iGpuClass <= 4 ? rhi::g_iGpuClass : 0];
+    char acValue[16];
+    bool bWrite = false;
+    if (pTier->uValue.i <= 0 && PlayerOptions::IniFromBefore())
+    {
+        // Values the player has: kept as they are, the preset they match (or Custom, 5) recorded as chosen.
+        pTier->uValue.i = pPage->CurrentPreset() + 1;
+        pVersion->uValue.i = kiVersion;
+        rhi::Log("player options: first-start preset: an ini from before, kept as %s",
+            pTier->uValue.i <= 4 ? kapPresetNames[pTier->uValue.i - 1] : "Custom");
+        bWrite = true;
+    }
+    else if (pTier->uValue.i <= 0)
+    {
+        pPage->ApplyPreset(iLevel);
+        pPage->Apply(false);
+        for (SInt32 i = 0; i < pPage->RowCount(); i++)
+            if (pPage->Row(i).Covered())
+            {
+                snprintf(acValue, sizeof(acValue), "%d", (int)pPage->Applied(i));
+                WritePrivateProfileStringA("PlayerPreset", pPage->Row(i).pLabel, acValue, pIni);
+            }
+        pTier->uValue.i = iLevel + 1;
+        pVersion->uValue.i = kiVersion;
+        rhi::Log("player options: first-start preset: %s -> %s", pClass, kapPresetNames[iLevel]);
+        bWrite = true;
+    }
+    else if (pVersion->uValue.i < kiVersion && pTier->uValue.i >= 1 && pTier->uValue.i <= 4)
+    {
+        SInt32 iTier = pTier->uValue.i - 1;
+        for (SInt32 i = 0; i < pPage->RowCount(); i++)
+        {
+            const SettingRow& kRow = pPage->Row(i);
+            if (!kRow.Covered())
+                continue;
+            SInt32 iWas = (SInt32)GetPrivateProfileIntA("PlayerPreset", kRow.pLabel, kRow.aiPreset[iTier], pIni);
+            if (pPage->Applied(i) == iWas && kRow.aiPreset[iTier] != iWas)
+                pPage->SetValue(i, kRow.aiPreset[iTier]);
+            snprintf(acValue, sizeof(acValue), "%d", (int)pPage->Applied(i));
+            WritePrivateProfileStringA("PlayerPreset", kRow.pLabel, acValue, pIni);
+        }
+        pPage->Apply(false);
+        pVersion->uValue.i = kiVersion;
+        rhi::Log("player options: preset version %d applied to %s", (int)kiVersion, kapPresetNames[iTier]);
+        bWrite = true;
+    }
+    else
+        rhi::Log("player options: preset %s chosen (%s)",
+            pTier->uValue.i >= 1 && pTier->uValue.i <= 4 ? kapPresetNames[pTier->uValue.i - 1] : "Custom", pClass);
+    delete pPage;
+    if (bWrite)
+        Renderer::bApplyDisplay = true;   // the values reach the engine, and the ini is saved
+#endif
+}
+
+// ---- the Game Feel page ----
+static const char* const kapGameFeelTabs[1] = {"Game Feel"};
+
+static SettingT<INISettingCollection>* FeelKey(const char* apKey)
+{
+    return (SettingT<INISettingCollection>*)PlayerOptions::Resolve(apKey);
+}
+
+static void BuildGameFeelRows(SettingsPage& p)
+{
+    typedef SettingRow R;
+    p.Add(R(0, "Original Oblivion", kpOriginalHelp).Bool(&bOriginalOblivion).Flags(SRF_PINNED));
+    static const struct { const char* pSection; const char* pLabel; const char* pKey; const char* pStrength; const char* pHelp; }
+    kaGroups[] = {
+        {"Combat", "Melee Feel", "iGFMelee:GameFeel", "iGFMeleeStrength:GameFeel",
+         "Swing timing, hit-stop, flinch and knockback: faster wind-up and recovery, a short stop on impact, and the "
+         "enemy reacts to every hit. Off plays the original melee timing."},
+        {0, "Hit Reactions", "iGFHREnabled:GameFeel", "iGFHRStrength:GameFeel",
+         "A struck body turns away from the blow where it was hit. Off keeps the original hit animation."},
+        {0, "Weapon Sweep", "iGFSweep:GameFeel", 0,
+         "Hits follow the blade's path through the swing, and walls and shields stop it. Off uses the original cone "
+         "in front of the attacker."},
+        {"Magic", "Magic Feel", "iGFMagic:GameFeel", "iGFMagicStrength:GameFeel",
+         "Cast timing, a short cast buffer, projectiles that launch hard and ease to a cruise, and spell impact: "
+         "hit-stop, flinch, and strong spells knock enemies over."},
+        {"Movement and camera", "Movement Feel", "iGFMovement:GameFeel", "iGFMovementStrength:GameFeel",
+         "Head bob, strafe roll, a landing dip and a short acceleration and deceleration."},
+        {0, "Camera Punch", "iGFCamera:GameFeel", "iGFCameraStrength:GameFeel",
+         "Camera shake and a FOV punch on hits, and a kick when a spell is released."},
+    };
+    for (const auto& g : kaGroups)
+    {
+        R kRow(0, g.pLabel, g.pHelp);
+        if (g.pSection)
+            kRow.Section(g.pSection);
+        p.Add(kRow.Int(FeelKey(g.pKey)).OnOff().Default(1));
+        if (g.pStrength)
+            p.Child(R(0, "Strength", "How far the group goes from the original toward its tuned values: 0% plays as "
+                "the original, 100% as tuned, 150% beyond. The fine values are in the F10 overlay.")
+                .Int(FeelKey(g.pStrength)).Slider(0, 150, 10).Format(SVF_PERCENT).Default(100).Flags(SRF_NEEDS_PARENT));
+    }
+}
+
+SettingsPage* VideoMenu::NewGameFeelPage()
+{
+    SettingsPage::Config kConfig = {};
+    kConfig.pMenuName = "GameFeelMenu";
+    kConfig.iMenuClass = Interface::eVideoMenu;
+    kConfig.ppTabs = kapGameFeelTabs;
+    kConfig.iTabs = 1;
+    kConfig.uiConfirmMs = 15000;
+    kConfig.uiCommitMs = 250;
+    kConfig.pfnForced = ForcedRow;
+    SettingsPage* pPage = new SettingsPage(kConfig);
+    BuildGameFeelRows(*pPage);
+    pPage->OnReturn = [] { VideoMenu::ReturnGameFeel(); };
+    pPage->OnSelfCheckDone = [] {
+        SettingsPage* pVideo = VideoMenu::NewPage();   // the registry check reads the Video rows too
+        SelfCheckPlayerOptions(*pVideo);
+        delete pVideo;
+    };
+    return pPage;
+}
+
+bool VideoMenu::CreateGameFeel()
+{
+    s_bGameFeelNext = true;
+    bool bMade = Create();
+    s_bGameFeelNext = false;
+    if (bMade)
+        Show();
+    return bMade;
+}
+
+// Changes are live; Return saves them in the ini (Original Oblivion's stored values included) and goes back.
+void VideoMenu::ReturnGameFeel()
+{
+    INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
+    ((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile);
+    Close();
+    OptionsMenu::Show();
 }
 
 // What the retail Return handed to the engine besides the rows, then back to the options.
@@ -2390,8 +2667,9 @@ bool VideoMenu::Create()
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
     float fDepth = Tile::GetMaximumDepth();
 #ifdef VIBLIVION
-    // The port's menu in place of the retail file; a menu of another shape (a mod's) loads as it is.
-    SettingsPage* pPage = IsRetailFile() ? NewPage() : 0;
+    // The port's menu in place of the retail file; a menu of another shape (a mod's) loads as it is. The Game Feel page
+    // has no retail file: it always loads.
+    SettingsPage* pPage = s_bGameFeelNext ? NewGameFeelPage() : IsRetailFile() ? NewPage() : 0;
     Tile* pTile = pPage ? pManager->GetMenusRoot()->ReadXMLText("Data\\Menus\\Options\\video_menu_port.xml", pPage->XML().c_str()) : 0;
     if (!pTile)
     {

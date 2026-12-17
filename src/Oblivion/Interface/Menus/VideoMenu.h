@@ -203,8 +203,15 @@ public:
     // file's tiles. Whether Data\Menus\Options\video_menu.xml is the retail file (a mod's own menu loads as it is).
     static bool IsRetailFile();
     static SettingsPage* NewPage();
+    // The preset level this hardware gets, and its once-only apply at the first frame (openspec: player-options).
+    static SInt32 HardwareLevel();
+    static void FirstStartPreset();
     bool CreateModern(SettingsPage* apPage, float afDepth);
     static void ReturnModern();
+    // The Game Feel page (openspec: gameplay-settings-menu): a second SettingsPage in this host, from Options > Game Feel.
+    static SettingsPage* NewGameFeelPage();
+    static bool CreateGameFeel();
+    static void ReturnGameFeel();
 public:
     struct Access;
     // Q and E, LB and RB switch tabs; the pad's arrows walk and step the rows (SettingsPage).

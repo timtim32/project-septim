@@ -1,0 +1,139 @@
+# add-player-options agent check (tasks 6.1-6.2): Original Oblivion, the first-run registry check and the Game Feel
+# page, as numbers, from Save 9 at 60 fps. Two runs:
+#   1. the registry self-check; at City Isle with the world held, the image with Original Oblivion on against the
+#      registry's vanilla values and against an independent upstream-like list (player_options.py); the stored values
+#      round trip and an F10-style change while on; the Video menu's greyed rows; the Game Feel page; in the Arena the
+#      swing with the switch on against the pack off, and Melee Feel at 50%; quit with the switch on;
+#   2. a start from that run's ini: the switch is still on, the ini held the player's values, off brings them back.
+# Shots of both pages with the switch on and off go to build/macos/review/add-player-options/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/add-player-options.chk
+start --save "Save 9" --label add-player-options
+wait shaders-idle
+ui open video
+sh sh toolchain/tools/checks/last_log_line.sh "player options:"
+expect sh.line contains features ok
+sh sh toolchain/tools/checks/last_log_line.sh "settings layout:"
+expect sh.line contains 20 canvases ok
+shot --scale 0.5 --out build/macos/review/add-player-options/video-display-off.png
+ui click Lighting
+ui find "| Two-Sided Shadows"
+expect ui.tile.text contains On
+# ---- the switch greys the preset row and the features, not Resolution
+ui click "#1002"
+get General:bOriginalOblivion
+expect get.value == 1
+ui find "Quality Preset"
+expect ui.tile.user0 == 1
+ui find "| Sun Shadows" --all
+expect ui.tile.user0 == 1
+ui find "| Interior Shadows"
+expect ui.tile.user0 == 0
+shot --scale 0.5 --out build/macos/review/add-player-options/video-lighting-on.png
+ui click Display
+ui find "| Resolution"
+expect ui.tile.user0 == 0
+ui click "#1001"
+get General:bOriginalOblivion
+expect get.value == 0
+# ---- the Game Feel page
+ui close
+ui open gamefeel
+expect ui.menus.0 == GameFeelMenu
+shot --scale 0.5 --out build/macos/review/add-player-options/gamefeel-off.png
+ui click "#1101"
+get GameFeel:iGFCamera
+expect get.value == 0
+ui click Defaults
+get GameFeel:iGFCamera
+expect get.value == 1
+ui click "#1002"
+shot --scale 0.5 --out build/macos/review/add-player-options/gamefeel-on.png
+ui find "| Melee Feel" --all
+expect ui.tile.user0 == 1
+ui click "#1001"
+ui close
+# ---- the image: Original Oblivion against every setting at its off value, in a held frame
+console "set gamehour to 13"
+cam 47448 82945 329 71.0 2.6
+wait frames 30
+freeze world
+probe
+wait frames 60
+sh python3 toolchain/tools/checks/player_options.py --image-ab registry
+expect sh.diff < 0.002
+sh python3 toolchain/tools/checks/player_options.py --image-ab upstream
+expect sh.diff < 0.002
+expect sh.keys > 40
+unfreeze world
+cam off
+# ---- stored values: DOF off and camera shake 50, the switch on and off
+set Display:iDOF 0
+set GameFeel:iGFShake 50
+set General:bOriginalOblivion 1
+wait frames 3
+get Display:iDOF
+expect get.value == 0
+get Display:iSunShadowQuality
+expect get.value == 2
+expect get.live == 0
+expect get.active == false
+get GameFeel:iGFShake
+expect get.value == 50
+get GameFeel:iGFCamera
+expect get.live == 0
+# ---- an F10-style change while on is stored and applies after off
+set Display:iVolumetricDensity 50
+wait frames 3
+get Display:iVolumetricDensity
+expect get.value == 50
+expect get.live == 0
+set General:bOriginalOblivion 0
+wait frames 3
+get Display:iVolumetricDensity
+expect get.value == 50
+get Display:iSunShadowQuality
+expect get.value == 2
+get Display:iDOF
+expect get.value == 0
+set Display:iDOF 1
+set Display:iVolumetricDensity 100
+set GameFeel:iGFShake 150
+# ---- the swing: the switch on plays as the pack off; Melee Feel at 50% is halfway
+sh python3 toolchain/tools/checks/arena_swing.py --setup-only
+set GameFeel:iGFEnabled 0
+sh python3 toolchain/tools/checks/arena_swing.py --swings 4 --no-setup
+keep vanilla
+set GameFeel:iGFEnabled 1
+set General:bOriginalOblivion 1
+wait frames 3
+sh python3 toolchain/tools/checks/arena_swing.py --swings 4 --no-setup
+expect sh.mean ~= ${vanilla.mean} +- 34
+expect sh.hits == 4
+expect sh.shakes == 0
+set General:bOriginalOblivion 0
+set GameFeel:iGFMeleeStrength 50
+wait frames 3
+sh python3 toolchain/tools/checks/arena_swing.py --swings 4 --no-setup
+expect sh.hitstop.0 == 23
+expect sh.windup.0 == 1.185
+expect sh.melee.0 == 0.5
+set GameFeel:iGFMeleeStrength 100
+# ---- quit with the switch on, and a sun shadow value of the player's own
+set Display:iSunShadowQuality 3
+set General:bOriginalOblivion 1
+wait frames 3
+quit
+sh python3 toolchain/tools/checks/player_options.py --report-from-run
+keep bundle
+start --report ${bundle.dir} --label add-player-options-restart
+wait shaders-idle
+get General:bOriginalOblivion
+expect get.value == 1
+get Display:iSunShadowQuality
+expect get.value == 3
+expect get.live == 0
+set General:bOriginalOblivion 0
+wait frames 3
+get Display:iSunShadowQuality
+expect get.value == 3
+quit

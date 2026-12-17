@@ -23,6 +23,7 @@
 
 namespace rhi
 {
+int g_iGpuClass = GPU_UNKNOWN;
 namespace vk
 {
 
@@ -362,6 +363,16 @@ bool VulkanInstance::Init(std::string& error)
     m_hPhysical = kDevs[iBest];
     vkGetPhysicalDeviceProperties(m_hPhysical, &m_kProps);
     SetPacked4444(baseline::Query(m_hPhysical).b4444);
+    const char* pDeck = getenv("SteamDeck");
+    if ((pDeck && !strcmp(pDeck, "1")) || strstr(m_kProps.deviceName, "AMD Custom GPU 0405") ||
+        strstr(m_kProps.deviceName, "AMD Custom GPU 0932"))
+        g_iGpuClass = GPU_STEAMDECK;
+    else if (m_kProps.vendorID == 0x106B || !strncmp(m_kProps.deviceName, "Apple", 5))
+        g_iGpuClass = GPU_APPLE;
+    else if (m_kProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+        g_iGpuClass = GPU_DISCRETE;
+    else
+        g_iGpuClass = GPU_INTEGRATED;
     Log("Vulkan: GPU %s, driver 0x%08X, API %u.%u.%u", m_kProps.deviceName, m_kProps.driverVersion,
         VK_API_VERSION_MAJOR(m_kProps.apiVersion), VK_API_VERSION_MINOR(m_kProps.apiVersion),
         VK_API_VERSION_PATCH(m_kProps.apiVersion));

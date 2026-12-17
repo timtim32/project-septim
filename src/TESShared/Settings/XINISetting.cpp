@@ -5,6 +5,9 @@
 #ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
+#ifdef VIBLIVION
+#include "Oblivion/Misc/PlayerOptions.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
 #include <io.h>
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -386,14 +389,25 @@ bool GameSettingCollection::Close()
     return true;
 }
 
-#ifdef VIBLIVION_OBSE
+#ifdef VIBLIVION
+// OBSE's SaveIni event around the write, and Original Oblivion's stored values in place of the vanilla ones it holds
+// live, so the file keeps the player's own choices (PlayerOptions).
 bool INISettingCollection::WriteSettings()
 {
+#ifdef VIBLIVION_OBSE
     if (pHandle)
         OBSEHooks::SaveIni(false);
+#endif
+    bool bOwn = this == &SettingT<INISettingCollection>::stCollection;
+    if (bOwn)
+        PlayerOptions::BeforeIniWrite();
     bool bwritten = SettingCollectionList<Setting>::WriteSettings();
+    if (bOwn)
+        PlayerOptions::AfterIniWrite();
+#ifdef VIBLIVION_OBSE
     if (bwritten)
         OBSEHooks::SaveIni(true);
+#endif
     return bwritten;
 }
 #endif
