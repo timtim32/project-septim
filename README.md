@@ -2,7 +2,7 @@
 
 [![Download](https://img.shields.io/github/v/release/timtim32/project-septim?style=for-the-badge&label=Download&color=6E6E73)](https://github.com/timtim32/project-septim/releases/latest/)
 
-How I wish Oblivion had been.
+Oblivion, modernized.
 
 Project Septim is a native 64-bit source port of The Elder Scrolls IV: Oblivion (2006) for Windows, Linux and macOS
 (the Steam Deck too), on Vulkan. It is based on [viblivion](https://github.com/new-coke/viblivion), which is built on
