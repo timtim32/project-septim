@@ -1,6 +1,9 @@
 // SDL2 window and event pump (see Port/Platform.h).
 #ifdef VIBLIVION_SDL
 
+#ifdef VIBLIVION
+#include "Launcher/Product.h"
+#endif
 #include <mutex>
 #include "Port/Platform.h"
 #include "Port/PortLog.h"
@@ -183,6 +186,9 @@ namespace port
             PortLog("SDL_CreateWindow: %s\n", SDL_GetError());
             return 0;
         }
+#ifdef VIBLIVION
+        SDL_SetWindowTitle(s_pWindow, product::kProductName);   // the product's name (openspec: launcher)
+#endif
         int iLeft, iTop, iOriginX, iOriginY;
         FrameBorders(iLeft, iTop);
         PrimaryOrigin(iOriginX, iOriginY);

@@ -76,6 +76,9 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005B59B0 XB1.2.1 0x82329F30 PC1.2 0x005B57C0 PC1.1 0x005A7290 PC1.0 0x005A75B0 XB1.0 ?.
     static void ClickButtonCancel();
+#ifdef VIBLIVION
+    static void ConfirmLauncher();
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005B5C90 XB1.2.1 0x8232AAF0 PC1.2 0x005B5AA0 PC1.1 0x005A7580 PC1.0 0x005A7880 XB1.0 ?.
     static void StartTitleFade();

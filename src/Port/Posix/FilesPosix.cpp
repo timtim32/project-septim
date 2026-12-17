@@ -1183,6 +1183,19 @@ HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath)
     return S_OK;
 }
 
+namespace port
+{
+// The launcher's view of the shell folders (src/Launcher/Model.cpp): the same answer the engine gets.
+bool ShellFolder(int aiCsidl, char* apOut, unsigned auiSize)
+{
+    char ac[MAX_PATH];
+    if (SHGetFolderPathA(0, aiCsidl, 0, 0, ac) != S_OK)
+        return false;
+    snprintf(apOut, auiSize, "%s", ac);
+    return true;
+}
+}  // namespace port
+
 // ---------------------------------------------------------------------------------------------------------------
 // INI files: parsed once per file and kept until the file changes; writes go straight to disk.
 namespace

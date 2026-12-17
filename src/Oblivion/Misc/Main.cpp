@@ -786,6 +786,8 @@ class NiAVObject;
 #include "Oblivion/Misc/Main.h"
 #include "Oblivion/Misc/HitReaction.h"
 #include "Oblivion/Misc/PlayerOptions.h"
+#include "Launcher/Launcher.h"
+#include "Launcher/ModOverlay.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/WeaponSweep.h"
 #include "TESShared/TESTerrainLODManager.h"
@@ -8123,6 +8125,11 @@ inline void MessageHandler::Open()
 // FUNCTION PC1.2.1 0x0040DF80 XB1.2.1 - PC1.2 0x0040DF50 PC1.1 0x0040DB20 PC1.0 0x0040DC50 XB1.0 -.
 int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine, int nCmdShow)
 {
+#if defined(VIBLIVION) && !defined(__SWITCH__)
+    // The launcher (openspec: launcher) before anything else; development runs pass straight through.
+    if (!launcher::Run())
+        return 0;
+#endif
 #ifdef VIBLIVION
     FpsUnlock::Init();
 #endif
@@ -8256,6 +8263,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     SettingT<INISettingCollection>::stCollection.ReadSettingsFromFile(acIniPath);
 #ifdef VIBLIVION
     PlayerOptions::AfterIniLoad();
+    modoverlay::Init(BSUtilities::pLocalAppDataPath);
 #endif
     ReadBlendSettings();
 #if OBLIVION_VERSION < OBLIVION_1_2_0214

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fails unless a Linux release archive runs on glibc 2.35 with only the base system: the binary and the FFmpeg
 # libraries beside it may need nothing outside the archive but libc, libm, libdl, libpthread, librt, libz and the
-# loader. Usage: check-deps.sh <viblivion-*.tar.gz>
+# loader. Usage: check-deps.sh <project-septim-*.tar.gz>
 set -e
 
 ARCHIVE="${1:?usage: check-deps.sh <archive.tar.gz>}"

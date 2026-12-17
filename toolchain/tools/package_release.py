@@ -8,7 +8,7 @@
 # Linux and macOS link SDL2, OpenAL Soft and glslang statically (toolchain/tools/build_deps.sh): Linux needs only glibc
 # 2.35, macOS 13.3. macOS bundles MoltenVK as libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew) and
 # any other Homebrew dylib the binary links, with install names rewritten to @loader_path.
-# Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux), laid out to extract straight into the game folder:
+# Writes <out>/<product>-<version>-<platform>.zip (project-septim-...) (.tar.gz on Linux), laid out to extract straight into the game folder:
 # Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
 # Windows DLLs go in viblivion/, the only folder besides System32 the exe loads DLLs from.
 import argparse, glob, hashlib, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
@@ -17,32 +17,41 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TC = os.path.join(ROOT, 'toolchain')
 TP = os.path.join(ROOT, 'src', 'ThirdParty')
 PLATFORMS = ('windows-x64', 'linux-x86_64', 'linux-aarch64', 'macos-arm64')
+# The product name, from its one place (src/Launcher/Product.h; openspec: launcher), and its archive name form.
+PRODUCT = re.search(r'kProductName = "([^"]+)"', open(os.path.join(ROOT, 'src', 'Launcher', 'Product.h')).read()).group(1)
+SLUG = re.sub(r'[^a-z0-9]+', '-', PRODUCT.lower()).strip('-')
 
 # What a player does with the archive, per platform.
 HOW_TO = {
-    'windows': """viblivion {version}
+    'windows': """{product} {version}
+Based on viblivion (github.com/new-coke/viblivion), a source port of Oblivion.
 
-Needs the original 2006 Oblivion, not Oblivion Remastered.
+Needs the original 2006 Oblivion, not Oblivion Remastered. The game opens with a launcher: expansions, mods (put
+zips, folders or OMODs in its Mods folder; the game's Data stays untouched), profiles and the game folder.
 
 1. Extract this archive into your Oblivion folder, next to Oblivion.exe and Data.
 2. Run Oblivion64.exe.
 
 Saves are the original game's. Needs Vulkan 1.2.
 """,
-    'linux': """viblivion {version}
+    'linux': """{product} {version}
+Based on viblivion (github.com/new-coke/viblivion), a source port of Oblivion.
 
-Needs the original 2006 Oblivion, not Oblivion Remastered.
+Needs the original 2006 Oblivion, not Oblivion Remastered. The game opens with a launcher: expansions, mods (put
+zips, folders or OMODs in its Mods folder; the game's Data stays untouched), profiles and the game folder.
 
 1. Extract this archive into your Oblivion folder, next to Data:
-     tar -xzf viblivion-{version}-{platform}.tar.gz -C /path/to/Oblivion
+     tar -xzf {slug}-{version}-{platform}.tar.gz -C /path/to/Oblivion
 2. Run ./Oblivion64 in that folder.
 
 Saves are the original game's in a Steam install (its Proton prefix), otherwise in the game folder.
 Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and Vulkan 1.2.
 """,
-    'macos': """viblivion {version}
+    'macos': """{product} {version}
+Based on viblivion (github.com/new-coke/viblivion), a source port of Oblivion.
 
-Needs the original 2006 Oblivion, not Oblivion Remastered.
+Needs the original 2006 Oblivion, not Oblivion Remastered. The game opens with a launcher: expansions, mods (put
+zips, folders or OMODs in its Mods folder; the game's Data stays untouched), profiles and the game folder.
 
 1. Extract this archive into a folder holding the game's Data.
 2. Run this once in Terminal:
@@ -174,7 +183,7 @@ def main():
     a = ap.parse_args()
     if not re.fullmatch(r'[\w.+-]+', a.version):
         sys.exit(f'bad version {a.version!r}')
-    name = f'viblivion-{a.version}-{a.platform}'
+    name = f'{SLUG}-{a.version}-{a.platform}'
     family = a.platform.split('-')[0]
     exe = 'Oblivion64.exe' if family == 'windows' else 'Oblivion64'
     tmp = tempfile.mkdtemp(prefix='package-')
@@ -229,7 +238,10 @@ def main():
         shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
         shutil.copytree(os.path.join(TC, 'luts'), os.path.join(stage, 'Data', 'LUTs'))   # color grading looks
         open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
-            HOW_TO[family].format(version=a.version, platform=a.platform))
+            HOW_TO[family].format(product=PRODUCT, slug=SLUG, version=a.version, platform=a.platform))
+        ofl = os.path.join(ROOT, 'src', 'Launcher', 'fonts', 'OFL.txt')
+        if os.path.exists(ofl):   # the launcher's embedded fonts (Cinzel, EB Garamond)
+            shutil.copyfile(ofl, os.path.join(lic, 'Launcher-fonts-OFL.txt'))
 
         if a.platform.startswith('linux'):
             run('strip', os.path.join(stage, exe))

@@ -1,6 +1,9 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/Archive.cpp).
 // Both diagnostic pushes reference the same pooled string.
 #include "BSShared/BSArchive.h"
+#ifdef VIBLIVION
+#include "Launcher/ModOverlay.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiBoneLODController.h"
 #include "Gamebryo2.0/CORELIBS/NiCollision/NiBoundingVolume.h"
 #include "Gamebryo2.0/CORELIBS/NiCollision/NiPick.h"
@@ -710,6 +713,17 @@ bool ArchiveManager::OpenMasterArchives()
 #endif
         }
     }
+#ifdef VIBLIVION
+    // The enabled mods' archives after the game's, in mod order; FileFinder finds them in their mod folders.
+    for (unsigned i = 0; i < modoverlay::ArchiveCount(); i++)
+    {
+        size_t uiLen = strlen(pstring);
+        if (uiLen >= 2 && pstring[uiLen - 2] == '\n')
+            pstring[uiLen - 2] = 0;
+        strcat(pstring, ", ");
+        strcat(pstring, modoverlay::ArchiveName(i));
+    }
+#endif
 
     unsigned char* pfilename = _mbstok(
         reinterpret_cast<unsigned char*>(pstring),

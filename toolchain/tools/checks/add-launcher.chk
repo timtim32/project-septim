@@ -1,0 +1,85 @@
+# add-launcher agent check (task 7.1): the launcher, the mod overlay, profiles and the main menu's restart, as numbers,
+# from Save 9 at 60 fps. Evidence (launcher shots at 1280x800 and on an ultrawide window) in
+# build/macos/review/add-launcher/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/add-launcher.chk
+#
+# ---- 1. a normal run never sees the launcher
+start --save "Save 9" --label add-launcher-dev
+sh sh toolchain/tools/checks/last_log_line.sh "launcher:"
+expect sh.line contains off (development run)
+quit
+#
+# ---- 2. the launcher with the test mod as folder, zip and OMOD
+sh python3 toolchain/tools/checks/launcher_setup.py
+keep setup
+start --launcher --launcher-dir ${setup.dir} --save "Save 9" --label add-launcher
+sh toolchain/tools/vibctl/vibctl launcher wait
+expect sh.tab == Play
+expect sh.focused == play
+expect sh.values.exp:Knights_esp == On
+sh toolchain/tools/vibctl/vibctl launcher shot build/macos/review/add-launcher/launcher-play.png
+sh toolchain/tools/vibctl/vibctl launcher click tab:Mods
+sh toolchain/tools/vibctl/vibctl launcher wait-unpacked
+expect sh.busy == false
+expect sh.values.mod:SeptimTestZip == Off
+expect sh.values.mod:SeptimTestOmod == Off
+expect sh.values.open-mods == enabled
+# a mod dropped in while the launcher is open shows up (unpacked) without a restart
+sh sh -c 'cp ${setup.dir}/made/SeptimTestZip.zip ${setup.dir}/Mods/SeptimLateZip.zip && sleep 2 && echo {}'
+sh toolchain/tools/vibctl/vibctl launcher wait-unpacked
+expect sh.values.mod:SeptimLateZip == Off
+sh toolchain/tools/vibctl/vibctl launcher click mod:SeptimTestMod
+expect sh.values.mod:SeptimTestMod == On
+sh toolchain/tools/vibctl/vibctl launcher click mod:SeptimTestOmod
+expect sh.values.mod:SeptimTestOmod == On
+sh toolchain/tools/vibctl/vibctl launcher shot build/macos/review/add-launcher/launcher-mods.png
+sh toolchain/tools/vibctl/vibctl launcher click tab:Expansions
+sh toolchain/tools/vibctl/vibctl launcher click exp:Knights.esp
+expect sh.values.exp:Knights_esp == Off
+sh toolchain/tools/vibctl/vibctl launcher size 2520 1080
+sh toolchain/tools/vibctl/vibctl launcher shot build/macos/review/add-launcher/launcher-ultrawide.png
+sh toolchain/tools/vibctl/vibctl launcher files
+expect sh.mods.0 == SeptimTestMod
+expect sh.mods.1 == SeptimTestOmod
+expect sh.plugins contains SeptimTestOmod.esp
+sh toolchain/tools/vibctl/vibctl launcher play
+wait in-world
+# the later mod's texture wins over the BSA and the earlier mod; both plugins load; Knights does not
+sh sh toolchain/tools/checks/last_log_line.sh "mod overlay: hit"
+expect sh.line contains SeptimTestOmod
+console "show SeptimTestGlobal"
+expect console.lines.0 contains 42
+console "GetModIndex \"Knights.esp\""
+expect console.lines.0 == Mod Index: FF
+console "GetModIndex \"DLCShiveringIsles.esp\""
+expect console.lines.0 != Mod Index: FF
+quit
+#
+# ---- 3. profiles: a new one has no saves, Default keeps them (each run has its own Default: the run folder)
+start --launcher --launcher-dir ${setup.dir} --save "Save 9" --label add-launcher-profiles
+sh toolchain/tools/vibctl/vibctl launcher wait
+sh toolchain/tools/vibctl/vibctl launcher click tab:Profiles
+sh toolchain/tools/vibctl/vibctl launcher click profile-add
+expect sh.profile == Profile 2
+expect sh.values.profile:Profile_2 contains 0 saves
+expect sh.values.profile-remove == enabled
+sh toolchain/tools/vibctl/vibctl launcher shot build/macos/review/add-launcher/launcher-profiles.png
+sh toolchain/tools/vibctl/vibctl launcher click profile:Default
+expect sh.profile == Default
+expect sh.values.profile:Default contains 1 saves
+expect sh.values.profile-remove == disabled
+sh toolchain/tools/vibctl/vibctl launcher quit
+expect sh.exited == true
+#
+# ---- 4. the main menu's Launcher button restarts into the launcher, and Play comes back
+start --menu --set General:sHarnessLoadSave= --label add-launcher-restart
+ui find "Launcher"
+expect ui.tile.text == Launcher
+ui click "Launcher"
+ui click "Yes"
+sh toolchain/tools/vibctl/vibctl launcher wait
+expect sh.focused == play
+sh toolchain/tools/vibctl/vibctl launcher play
+state
+expect state.menus contains MainMenu
+quit

@@ -17,6 +17,13 @@
 #include "Oblivion/Misc/XGamerProfile.h"
 #include "Oblivion/Misc/XNotifyListener.h"
 #include "TESShared/BSTimer.h"
+#ifdef VIBLIVION
+#include "Launcher/Launcher.h"
+#include "Port/Platform.h"
+#include "TESShared/FileIO/FileFinder.h"
+#include "TESShared/Settings/XINISetting.h"
+#include <string>
+#endif
 #include "TESShared/MessageHandler.h"
 #include <stdlib.h>
 #include "TESShared/Renderer.h"
@@ -123,8 +130,80 @@ void MainMenu::DoClick(SInt32 aiID, Tile* apTarget)
         bBusy = true;
         Interface::CreateMessageMenu(sExitGameQuestion.uValue.str, ClickButtonCancel, 1, sExitGameAffirm.uValue.str, sCancel.uValue.str, 0);
         break;
+#ifdef VIBLIVION
+    case 10:   // Launcher (WithLauncherButton)
+        bBusy = true;
+        Interface::CreateMessageMenu("Restart into the launcher?", ConfirmLauncher, 1, sYes.uValue.str, sNo.uValue.str, 0);
+        break;
+#endif
     }
 }
+
+#ifdef VIBLIVION
+// The settings are saved as on quit, then the binary starts again with the launcher shown (openspec: launcher).
+void MainMenu::ConfirmLauncher()
+{
+    Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eMainMenu);
+    char cButton = Interface::GetMessageMenuResult();
+    if (pTile)
+        ((MainMenu*)pTile->GetMenu())->bBusy = false;
+    if (cButton != 1)
+        return;
+    INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
+    ((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile);
+    port::FlushIniWrites();
+    launcher::Restart();
+}
+
+// The Launcher button: main_menu.xml with a copy of the Options button right after it (id 10, "Launcher"), the Credits
+// button chained to it. A mod's main menu of the same shape gets it too; "" leaves a menu of another shape as it is.
+static std::string WithLauncherButton(const std::string& akText)
+{
+    std::string s = akText;
+    size_t a = s.find("<rect name=\"main_options\">");
+    size_t b = a == std::string::npos ? a : s.find("</rect>", a);
+    size_t c = s.find("<rect name=\"main_credits\">");
+    size_t d = c == std::string::npos ? c : s.find("</rect>", c);
+    if (b == std::string::npos || d == std::string::npos || c < b)
+        return "";
+    b += 7;
+    auto Replace = [](std::string k, const std::string& from, const std::string& to) {
+        for (size_t p = 0; (p = k.find(from, p)) != std::string::npos; p += to.size())
+            k.replace(p, from.size(), to);
+        return k;
+    };
+    std::string kOptions = s.substr(a, b - a);
+    std::string kButton = Replace(kOptions, "name=\"main_options\"", "name=\"main_launcher\"");
+    size_t i = kButton.find("<id>"), j = kButton.find("</id>");
+    size_t k = kButton.find("<string>"), l = kButton.find("</string>");
+    if (i == std::string::npos || j == std::string::npos || k == std::string::npos || l == std::string::npos)
+        return "";
+    kButton.replace(k, l + 9 - k, "<string> Launcher </string>");
+    kButton.replace(i, j + 5 - i, "<id> 10 </id>");
+    kButton = Replace(kButton, "src=\"main_load\"", "src=\"main_options\"");   // x chained after Options, xleft
+    std::string kCredits = Replace(s.substr(c, d - c), "src=\"main_options\"", "src=\"main_launcher\"");
+    std::string kNewOptions = Replace(kOptions, "<xright> <ref src=\"main_credits\"", "<xright> <ref src=\"main_launcher\"");
+    return s.substr(0, a) + kNewOptions + "\n\t\t\n\t\t" + kButton + s.substr(b, c - b) + kCredits + s.substr(d);
+}
+
+static std::string ReadMainMenuText(const char* apPath)
+{
+    BSFile* pFile = FileFinder::GetBSFile(apPath, NiFile::READ_ONLY, 0x2800, 4);
+    if (!pFile || !*pFile)
+    {
+        if (pFile)
+            delete pFile;
+        return "";
+    }
+    UInt32 uiSize = pFile->GetSize();
+    std::string kText(uiSize, '\0');
+    unsigned int uiRead = 1;
+    pFile->BinaryRead(&kText[0], uiSize, &uiRead, 1);
+    delete pFile;
+    kText.resize(strlen(kText.c_str()));
+    return kText;
+}
+#endif
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 F0x005BD9E0 XB1.2.1 ? PC1.2 F0x005BD8B0 PC1.1 0x005A7310 PC1.0 F0x005AF330 XB1.0 ?.
@@ -439,7 +518,15 @@ Tile* MainMenu::Create()
     NiRenderer::GetRenderer()->SetSorter(paccum);
     InterfaceManager* pin = InterfaceManager::Instance(false, true);
     float ftop_depth = Tile::GetMaximumDepth();
+#ifdef VIBLIVION
+    static const char kacMainPath[] = "Data\\Menus\\Options\\main_menu.xml";
+    std::string kPort = WithLauncherButton(ReadMainMenuText(kacMainPath));
+    Tile* ptile = kPort.empty() ? 0 : pin->GetMenusRoot()->ReadXMLText(kacMainPath, kPort.c_str());
+    if (!ptile)
+        ptile = pin->GetMenusRoot()->ReadFile(kacMainPath);
+#else
     Tile* ptile = pin->GetMenusRoot()->ReadFile(XENON_DATA_ROOT "Data\\Menus\\Options\\main_menu.xml");
+#endif
     Menu* pmenu = ptile->GetMenu();
     if (!pmenu)
         return ptile;
@@ -468,6 +555,10 @@ Tile* MainMenu::Create()
             pversion->Set(Tile::eString, versionString);
             ::operator delete(pData);
         }
+#ifdef VIBLIVION
+        if (pversion)   // the project's name and version, where the original showed its own
+            pversion->Set(Tile::eString, launcher::ProductLine().c_str());
+#endif
 #endif
         if (bPlayingMainMenuMovie)
             pme->pBackdrop->Set(Tile::eVisible, 1.0f);

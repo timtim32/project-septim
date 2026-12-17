@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/FileFinder.cpp).
+#ifdef VIBLIVION
+#include "Launcher/ModOverlay.h"
+#endif
 #include "BSShared/BSArchive.h"
 #include "TESShared/FileIO/BSFileLoader.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiObject.h"
@@ -246,6 +249,18 @@ FileFinder::FILE_LOCATION FileFinder::LookForFile(char* apFilePath, UInt32 aiFla
 // FUNCTION PC1.2.1 0x00431800 XB1.2.1 0x82148C98 PC1.2 0x004315B0 PC1.1 0x00431930 PC1.0 0x004319E0 XB1.0 ?.
 FileFinder::FILE_LOCATION FileFinder::LookForFile(char* apFilePath, UInt32 aiFlags, UInt32 aiArchiveType)
 {
+#ifdef VIBLIVION
+    // Enabled mods first, ahead of the archives, so a mod's loose file wins over a BSA (openspec: mod-overlay).
+    if (!(aiFlags & SKIP_PATHS))
+    {
+        const char* pMod = modoverlay::Find(apFilePath);
+        if (pMod && strlen(pMod) < 0x104)
+        {
+            strcpy(apFilePath, pMod);
+            return HARDDRIVE;
+        }
+    }
+#endif
     if (!(aiFlags & SKIP_ARCHIVE) && ArchiveManager::FindFile(apFilePath, (ARCHIVE_TYPE)aiArchiveType))
         return ARCHIVE;
     if (!(aiFlags & SKIP_CWD) && _access(apFilePath, 0) != -1)

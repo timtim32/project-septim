@@ -136,6 +136,9 @@
 #include "SDK/BSMemory/CriticalSection.h"
 #include "SDK/BSMemory/MemoryHeap.h"
 #include "SDK/zlib/zlib121/zlib.h"
+#ifdef VIBLIVION
+#include "Launcher/ModOverlay.h"
+#endif
 #include <stdexcept>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1001,6 +1004,29 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
         while (FindNextFileA(hFind, &kFind));
         FindClose(hFind);
     }
+#ifdef VIBLIVION
+    // The enabled mods' plugins (openspec: mod-overlay), after Data's: masters at the end of the masters, plugins at the
+    // end, in mod order, whatever their file times. A name Data already has loads from the mod instead.
+    for (unsigned i = 0; i < modoverlay::PluginCount(); i++)
+    {
+        const char* pName = modoverlay::PluginName(i);
+        if (TESFile* pOld = GetListFile((char*)pName))
+        {
+            strncpy(pOld->m_Path, modoverlay::PluginDir(i), sizeof(pOld->m_Path) - 1);
+            continue;
+        }
+        TESFile* pNew = new TESFile(modoverlay::PluginDir(i), pName, (NiFile::OpenMode)0);
+        pNew->ReleaseFileStream();
+        BSSimpleList<TESFile*>* pLastMaster = 0;
+        for (BSSimpleList<TESFile*>* pNode = GetFileList(); pNode && pNode->GetItem(); pNode = pNode->m_pkNext)
+            if (pNode->m_item->GetMaster())
+                pLastMaster = pNode;
+        if (pNew->GetMaster() && pLastMaster && pLastMaster->m_pkNext && pLastMaster->m_pkNext->GetItem())
+            pLastMaster->m_pkNext->AddHead(pNew);
+        else
+            GetFileList()->Append(pNew);
+    }
+#endif
     BSSimpleList<TESFile*>* pPrevNode = 0;
     BSSimpleList<TESFile*>* pCheck = GetFileList();
     while (pCheck && pCheck->GetItem())

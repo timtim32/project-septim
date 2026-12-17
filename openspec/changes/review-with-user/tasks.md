@@ -68,6 +68,15 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
 - [ ] 5.1 Battery (measure-render-costs): with the Mac on battery, one short `bench.py cost` run is marked not
   representative, `--require-mains` refuses to start, and on mains power again a run is not marked.
 
+## 5a. Launcher (add-launcher)
+
+- [ ] 5a.1 The look against mockup A (Illuminated Codex): build/macos/review/add-launcher/launcher-*.png, with Cinzel Bold
+  (titles, headings and menu: Cinzel has no static SemiBold) and EB Garamond embedded.
+- [ ] 5a.2 A real gamepad and the Steam Deck: bumpers switch tabs, A toggles, X/Y move a mod, B goes back, A on PLAY.
+- [ ] 5a.3 A Windows run: the launcher opens, the folder is %APPDATA%\viblivion\Launcher, and the Launcher button
+  restarts into it.
+- [ ] 5a.4 The name "Project Septim" with the credit to viblivion on About, and whether the repository is renamed.
+
 ## 6. Follow-ups
 
 - [ ] 6.0 Found by the agent, to decide with the user: in the free camera left on by a mark, the point-light slots in

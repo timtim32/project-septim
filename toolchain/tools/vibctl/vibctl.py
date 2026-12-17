@@ -859,7 +859,9 @@ def make_run(a, build, exe, gdir):
         if os.path.isfile(p) and f not in ('Oblivion.ini', 'vibctl.port') and not f.endswith('.bak'):
             shutil.copy2(p, os.path.join(dst_personal, f))
     if os.path.isdir(os.path.join(user, 'Local')):
-        link(os.path.join(user, 'Local'), os.path.join(run, 'Local'))   # Plugins.txt, read only
+        # Plugins.txt as a copy: a run of the launcher (VIBLIVION_LAUNCHER=1) writes Plugins.txt and Mods.txt here,
+        # which must never reach the user's own folder.
+        shutil.copytree(os.path.join(user, 'Local'), os.path.join(run, 'Local'), symlinks=False)
     report = getattr(a, 'report_dir', '')
     save = glob.glob(os.path.join(report, '*.ess'))[0] if report else find_save(os.path.join(src_personal, 'Saves'), a.save)
     for ext in ('.ess', '.obse'):
@@ -887,7 +889,9 @@ def make_run(a, build, exe, gdir):
         text = ini_set(text, *parse_set(s))
     open(os.path.join(dst_personal, 'Oblivion.ini'), 'wb').write(text.encode('latin-1'))
     json.dump({'exe': exe, 'game_dir': gdir, 'save': os.path.basename(save), 'sets': a.set,
-               'started': time.time(), 'limit': RUN_LIMIT}, open(os.path.join(run, 'run.json'), 'w'), indent=1)
+               'started': time.time(), 'limit': RUN_LIMIT, 'launcher': getattr(a, 'launcher', False),
+               'launcher_dir': os.path.abspath(a.launcher_dir) if getattr(a, 'launcher_dir', '') else ''},
+              open(os.path.join(run, 'run.json'), 'w'), indent=1)
     return run, os.path.basename(save)
 
 
@@ -903,7 +907,12 @@ def watchdog(run):
     lock.take(wait=True, on_wait=lambda h: say(state='waiting for the run lock', holder=h))
     lock.write(tool='vibctl', run=run)
     # VIBLIVION_BACKGROUND: the game opens behind the user's apps and takes no focus or mouse until clicked.
-    env = dict(os.environ, VIBLIVION_USER_DIR=run, VIBLIVION_BACKGROUND='1')
+    env = dict(os.environ, VIBLIVION_USER_DIR=run, VIBLIVION_BACKGROUND='1', VIBLIVION_LAUNCHER_CONTROL=run)
+    # The launcher stays off in runs (openspec: launcher) unless --launcher asks for it, to test it.
+    if info.get('launcher'):
+        env['VIBLIVION_LAUNCHER'] = '1'
+        if info.get('launcher_dir'):
+            env['VIBLIVION_LAUNCHER_DIR'] = info['launcher_dir']
     with open(os.path.join(run, 'game.log'), 'w') as log:
         proc = subprocess.Popen([info['exe']], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL)
@@ -975,6 +984,10 @@ def cmd_start(a):
     json.dump({'run': run, 'started': time.time()}, open(os.path.join(runs_dir(build), 'current.json'), 'w'))
     print(f'run {run}\nsave {save}')
     t0 = time.time()
+    if getattr(a, 'launcher', False):
+        launcher_wait(run, 120)
+        print(f'launcher shown after {time.time() - t0:.1f} s')
+        return
     port_file = os.path.join(personal_dir(run), 'vibctl.port')
     status = os.path.join(run, 'watchdog.json')
     shown = ''
@@ -1234,6 +1247,7 @@ def check_lines(a, path, started):
             except ValueError:
                 pass
             last_cmd, last = 'sh', {'ok': p.returncode == 0, 'result': res}
+            port = None   # a shell command may have restarted the game (vibctl launcher play): find it again
             if p.returncode:
                 print(f'FAIL {path}:{n}: {line}: exit {p.returncode} {p.stderr.strip()}')
                 return fails + 1
@@ -1311,7 +1325,119 @@ def start_parser():
     p.add_argument('--label', default='')
     p.add_argument('--no-wait', action='store_true', help='fail at once if another run holds the run lock')
     p.add_argument('--menu', action='store_true', help='return once the game listens, without waiting for the world')
+    p.add_argument('--launcher', action='store_true', help='show the launcher (off in runs otherwise) and return once '
+                   'it shows; drive it with `vibctl launcher`')
+    p.add_argument('--launcher-dir', default='', help='with --launcher: a prepared launcher folder (Mods/, Profiles/)')
     return p
+
+
+# ---- the launcher (openspec: live-control) ----------------------------------------------------------------------------
+# In a run the launcher writes <run>/launcher-state.json (its rows) and runs the lines vibctl appends to
+# <run>/launcher-commands.txt: click ID, play, quit, shot PATH.
+
+def launcher_state(run):
+    try:
+        return json.load(open(os.path.join(run, 'launcher-state.json')))
+    except (OSError, ValueError):
+        return None
+
+
+def launcher_wait(run, timeout):
+    t0 = time.time()
+    st = os.path.join(run, 'launcher-state.json')
+    mtime = os.path.getmtime(st) if os.path.exists(st) else 0
+    while time.time() - t0 < timeout:
+        if os.path.exists(st) and os.path.getmtime(st) > mtime and launcher_state(run):
+            return launcher_state(run)
+        try:
+            if json.load(open(os.path.join(run, 'watchdog.json'))).get('state') == 'exited':
+                raise Failed(f'the game exited before the launcher showed; see {run}/game.log')
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.25)
+    raise Failed(f'the launcher did not show in {timeout} s', EXIT_TIMEOUT)
+
+
+def cmd_launcher(a, words):
+    """vibctl launcher state | wait | click ID | play | quit | shot PATH: JSON replies, for check files."""
+    cur = current_run(build_dir(a))
+    if not cur:
+        raise Failed('no run')
+    run = cur['run']
+    what = words[0] if words else 'state'
+    if what in ('click', 'play', 'quit', 'shot', 'size'):
+        line = what if what in ('play', 'quit') else f'{what} {" ".join(words[1:])}'
+        if what == 'shot':
+            path = os.path.abspath(words[1])
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            bmp = os.path.splitext(path)[0] + '.bmp'
+            line = f'shot {bmp}'
+        with open(os.path.join(run, 'launcher-commands.txt'), 'a') as f:
+            f.write(line + '\n')
+        if what == 'click':
+            time.sleep(0.4)   # down and up take two frames, the state is written every fifth
+            launcher_wait(run, 10)
+        if what == 'shot':
+            for _ in range(40):
+                if os.path.exists(bmp):
+                    break
+                time.sleep(0.1)
+            time.sleep(0.2)
+            if path.lower().endswith('.png') and sys.platform == 'darwin':
+                subprocess.run(['sips', '-s', 'format', 'png', bmp, '--out', path], capture_output=True)
+                os.remove(bmp)
+            print(json.dumps({'shot': path}))
+            return
+        if what == 'size':
+            time.sleep(0.5)
+            print(json.dumps({'size': words[1:]}))
+            return
+        if what == 'play':   # back once the game listens
+            port_file = os.path.join(personal_dir(run), 'vibctl.port')
+            t0 = time.time()
+            while time.time() - t0 < 120:
+                d = read_port_file(port_file)
+                if d and os.path.getmtime(port_file) > t0 - 1:
+                    print(json.dumps({'sent': 'play', 'port': d['port'], 'seconds': round(time.time() - t0, 1)}))
+                    return
+                time.sleep(0.25)
+            raise Failed('the game did not listen 120 s after Play', EXIT_TIMEOUT)
+        if what == 'quit':   # back once the process is gone
+            for _ in range(120):
+                try:
+                    if json.load(open(os.path.join(run, 'watchdog.json'))).get('state') == 'exited':
+                        print(json.dumps({'sent': 'quit', 'exited': True}))
+                        return
+                except (OSError, ValueError):
+                    pass
+                time.sleep(0.25)
+            raise Failed('the game did not exit after quit', EXIT_TIMEOUT)
+    if what == 'files':   # what the launcher wrote for the Default profile of this run
+        local = os.path.join(run, 'Local', 'Oblivion')
+        def lines(name):
+            try:
+                return [l.strip() for l in open(os.path.join(local, name), encoding='latin-1')
+                        if l.strip() and not l.startswith('#')]
+            except OSError:
+                return []
+        print(json.dumps({'plugins': lines('Plugins.txt'), 'mods': [os.path.basename(m) for m in lines('Mods.txt')]}))
+        return
+    if what == 'wait-unpacked':
+        for _ in range(240):
+            st = launcher_state(run)
+            if st and not st.get('busy'):
+                break
+            time.sleep(0.25)
+        time.sleep(0.5)   # the rescan after the last job
+        what = 'state'
+    st = launcher_wait(run, 60) if what == 'wait' else launcher_state(run)
+    if not st:
+        raise Failed('the launcher is not showing')
+    rows = {r['id']: r for r in st['rows']}
+    out = {'rows': len(st['rows']), 'busy': st.get('busy', False), 'profile': st.get('profile', ''), 'focused': next((r['id'] for r in st['rows'] if r['focused']), ''),
+           'tab': next((r['label'] for r in st['rows'] if r['id'].startswith('tab:') and r['value'] == 'open'), ''),
+           'values': {k.replace('.', '_').replace(' ', '_'): r['value'] for k, r in rows.items()}}   # path-safe keys
+    print(json.dumps(out))
 
 
 def main(argv):
@@ -1338,6 +1464,9 @@ def main(argv):
             return EXIT_OK
         if a.words[0] in ('quit', 'stop'):
             cmd_quit(a)
+            return EXIT_OK
+        if a.words[0] == 'launcher':
+            cmd_launcher(a, a.words[1:])
             return EXIT_OK
         if a.words[0] == 'runs':
             cmd_runs(a)

@@ -249,6 +249,41 @@ endif()
 target_compile_options(RHI PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${VIBLIVION_OPTIONS}>" $<$<BOOL:${WIN32}>:/EHsc>)
 list(APPEND VIBLIVION_LIBS RHI)
 
+# The launcher (openspec: launcher): its own SDL window and ImGui context before any game data; C++17 like the RHI.
+# The fonts are embedded when src/Launcher/fonts/ has them (toolchain/tools/embed_fonts.py).
+file(GLOB LAUNCHER_SOURCES CONFIGURE_DEPENDS ${SRC}/Launcher/*.cpp)
+add_library(Launcher STATIC ${LAUNCHER_SOURCES})
+set_target_properties(Launcher PROPERTIES CXX_STANDARD 17)
+target_include_directories(Launcher PRIVATE ${SRC} ${TP}/imgui ${SDL2_INCLUDE_DIRS} ${CMAKE_BINARY_DIR}/generated)
+execute_process(COMMAND git describe --tags --always --dirty WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE VIBLIVION_BUILD_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT VIBLIVION_BUILD_VERSION)
+    set(VIBLIVION_BUILD_VERSION dev)
+endif()
+target_compile_definitions(Launcher PRIVATE VIBLIVION_BUILD_VERSION="${VIBLIVION_BUILD_VERSION}")
+set(LAUNCHER_FONT_FILES ${SRC}/Launcher/fonts/Cinzel-Bold.ttf ${SRC}/Launcher/fonts/EBGaramond-Regular.ttf
+    ${SRC}/Launcher/fonts/EBGaramond-Italic.ttf)
+set(LAUNCHER_FONTS_FOUND TRUE)
+foreach(F ${LAUNCHER_FONT_FILES})
+    if(NOT EXISTS ${F})
+        set(LAUNCHER_FONTS_FOUND FALSE)
+    endif()
+endforeach()
+if(LAUNCHER_FONTS_FOUND)
+    set(LAUNCHER_FONTS_INC ${CMAKE_BINARY_DIR}/generated/launcher_fonts.inc)
+    add_custom_command(OUTPUT ${LAUNCHER_FONTS_INC}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_fonts.py ${LAUNCHER_FONTS_INC}
+                ${LAUNCHER_FONT_FILES}
+        DEPENDS ${LAUNCHER_FONT_FILES} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_fonts.py)
+    target_sources(Launcher PRIVATE ${LAUNCHER_FONTS_INC})
+    target_compile_definitions(Launcher PRIVATE LAUNCHER_FONTS_EMBEDDED)
+endif()
+target_compile_options(Launcher PRIVATE $<$<BOOL:${WIN32}>:/EHsc>)
+list(PREPEND VIBLIVION_LIBS Launcher)   # before RHI, whose ImGui it uses (static link order)
+if(APPLE)
+    list(APPEND VIBLIVION_LIBS "-framework CoreGraphics")
+endif()
+
 if(NOT WIN32)
     # #pragma init_seg(lib) in these (MSVC only): their objects go first, as ELF and Mach-O run initialisers in link
     # order. The POSIX layer goes before them: game initialisers already open files, which takes its locks (Darwin
