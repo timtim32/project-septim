@@ -58,8 +58,9 @@ The function tries the forms in this order and takes the first that fits the can
   and the footer.
 
 If even the stacked form is too wide (4:3 at 150% needs about 920 units for label plus controls, against 853), the
-whole frame is scaled by `fit = max(0.8, available / needed)`. The page sets this factor itself. QMenuFit returns 1
-for settings pages, so the shrinking happens in one place.
+whole frame is scaled by `fit = max(0.8, available / needed)`. The page sets this factor itself, in a hidden `sp_fit`
+tile. As built, QMenuFit stays the one place that applies a menu's scale (model, picking, scissors), but for a menu with
+`sp_fit` it returns the page's factor instead of measuring the menu.
 
 The frame's height is the canvas height minus the margins. There is no 820 cap at 100% and no 480 floor that flattens
 the frame. The list shows `floor(listHeight / rowPitch)` rows. At 16:9 and 150% that is
@@ -84,7 +85,9 @@ The XML template keeps only trait references to these numbers, filled in through
 Every row's control area has the same shape: left arrow, value box, right arrow, at fixed x positions from the
 metrics. A choice row shows its value text in the value box, as today. A slider row also shows its value text in the
 value box. Its track becomes a thin bar under the value text, inside the row's height, running between the two
-arrows, with the knob on it. Dragging the bar or the knob still sets the value, and the arrows step it.
+arrows. As built there is no knob: a darker fill along the bar shows the value's share of the range (the retail slider
+prefab carries its own arrows and marker, which do not fit under the value). A click or a drag between the arrows sets
+the value from the pointer, measured from the bar's drawn place, and the arrows step it.
 
 Alternative considered: keep the track between the arrows and move the value to a separate column on the right for
 every row. That breaks the retail look of a choice row (arrows around the value) for most rows, just to fit the few

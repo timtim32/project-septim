@@ -90,8 +90,19 @@ Most settings change in-game, in the Video and Controls menus. The Video menu ha
   Object Fade, Grass Distance, Grass Density
 - Interface: UI Scale, Show FPS
 
-Q and E, LB and RB, or a click switch tabs. A row that cannot take effect now is greyed, and the panel on the right
-says why (for example "Requires Sun Shadows."). Changes are live. The Quality Preset at the top (Low, Medium, High,
+Q and E, LB and RB, or a click switch tabs. A row that cannot take effect now is greyed, and the description panel
+says why (for example "Requires Sun Shadows."). The panel always describes a row: the one with the focus, else the
+tab's first. One row is highlighted at a time: the mouse takes the focus when it moves onto a row, and the pad and keys
+move it from there. Every row shows its value in the same column between its arrows; a slider row has a bar under its
+value that a click or a drag between the arrows sets, and the arrows step it. A value that is none of a row's steps (set
+in the ini or in F10, for example a sun shadow range of 13474) reads Custom and stays as it is until an arrow moves it
+to the next step. Sun Shadow Range reads Short, Medium, Long, Very Long or Extreme (4000 to 16000 world units). The
+footer keeps Defaults and Revert on the left and Apply (Keep while it asks) and Return on the right.
+
+The menu lays itself out for the window's shape and the UI Scale (SettingsPage::ComputeLayout): side by side with the
+panel on wide windows, the panel under the list where that does not fit, and only then the whole menu scaled down, never
+below 80% of the UI Scale's size; on 16:9 at UI Scale 150% it still shows nine rows. At its first open the menu checks
+that layout for 20 window shapes and UI Scales and logs `settings layout: 20 canvases ok`. Changes are live. The Quality Preset at the top (Low, Medium, High,
 Ultra) sets the Graphics, Lighting, Effects and Detail rows at once; it never touches Display or Interface, so
 Resolution Scale stays yours. It shows Custom when the rows match no level, worked out from the values, not stored.
 Revert puts back every value from when the menu opened, and Defaults resets the shown tab. Resolution, Window Mode
@@ -213,7 +224,7 @@ the port:
   bReplaceLand; while they are drawn, the original actor shadows and the trees' canopy mask are off in exteriors
   (actors cast into the cascades). 0, interiors and night keep the original shadows
 - [Display] iSunShadowDistance=8000: how far the sun shadows reach, in world units (2000-30000; Video menu: Lighting >
-  Range)
+  Range, as Short 4000, Medium 6000, Long 8000, Very Long 12000 or Extreme 16000; another value reads Custom)
 - [Display] iSunShadowSoftness=100: the shadow filter's width in percent of a cascade texel (0-400; Video menu: Lighting >
   Softness)
 - [Display] iSunShadowDebug=0: 1 tints the receivers by cascade, 2 shows cascade 0's depth map (F10 overlay only)

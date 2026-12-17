@@ -34,11 +34,51 @@ enum
 };
 const SInt32 kiMaxTabs = 8;
 
-// Layout, in canvas units.
-const float kfRowPitch = 46.0f;
-const float kfFooter = 70.0f;
-const float kfListTop = 116.0f;        // below the tabs and the preset row
-const float kfListTopNoPreset = 70.0f;
+// Every size and gap of a settings page, in canvas units (openspec: settings-page). The XML template holds none of its
+// own: XML() fills its %KEYS% from here, and ComputeLayout places the parts that follow the canvas.
+struct Metrics
+{
+    float fMargin = 32.0f;          // canvas edge to frame (the frame art reaches about 30 past its rect)
+    float fPad = 24.0f;             // frame edge to its contents
+    float fTabH = 52.0f;
+    float fTabGap = 10.0f;          // tab bar to the preset row (or the list)
+    float fListGap = 8.0f;          // preset row to the list
+    float fLineH = 4.0f;            // the rules under the tabs and the headings
+    float fRowPitch = 46.0f;
+    float fIndent = 34.0f;          // a child row's label
+    float fLabelX = 8.0f;
+    float fLabelW = 460.0f;         // the label column when nothing is measured ("Screen-Space Reflections", indented)
+    float fLabelGap = 24.0f;        // label column to the left arrow
+    float fControlW = 400.0f;       // left arrow, value box, right arrow
+    float fArrowW = 121.0f, fArrowH = 36.0f;
+    float fRightArrowFromRight = 130.0f;
+    float fValueFromRight = 205.0f; // the value column's centre, between the arrows
+    float fBarFromRight = 279.0f;   // a slider's bar runs between the arrows ...
+    float fBarW = 148.0f;
+    float fBarY = 38.0f;            // ... under the value
+    float fBarH = 5.0f;
+    float fSliderLift = 4.0f;       // a slider row's value sits this much higher, clear of its bar
+    float fScrollW = 32.0f;
+    float fScrollGap = 24.0f;       // rows to the scroll bar
+    float fPanelGap = 40.0f;        // list (scroll bar included) to the description panel
+    float fPanelMin = 320.0f, fPanelMax = 600.0f;
+    float fStackPanelH = 120.0f;    // the panel under the list when it does not fit beside it
+    float fStackGap = 8.0f;
+    float fFrameMaxW = 1600.0f, fFrameMaxH = 900.0f;
+    float fFooterH = 70.0f;
+    float fButtonGap = 12.0f;
+    float fButtonBottom = 16.0f;
+    float fButtonW = 172.0f;        // button_long until its tile reports its own size
+    float fHelpGap = 16.0f, fReasonGap = 24.0f;
+    float fHeadingInset = 60.0f;
+    float fRuleY = 6.0f;
+    float fSelX = -8.0f, fSelY = -9.0f, fSelExtraW = 12.0f, fSelH = 64.0f;   // the selection bar around a row
+    float fSelEndW = 104.0f, fSelEndOverlap = 100.0f;                        // its cut end, as in the retail menus
+    float fTabSelInset = 20.0f, fTabSelX = 4.0f, fTabSelY = -6.0f;
+    float fFitFloor = 0.8f;         // a page never draws below this share of the UI Scale's size
+    SInt32 iMinRows = 9;            // rows a layout form must show to be chosen
+};
+const Metrics kM;
 
 bool s_bQuiet;
 
@@ -59,7 +99,8 @@ float TileBool(bool abValue)
 }
 
 // The menu: frame, tab bar, list with its scroll bar, description panel, confirmation line and footer. Rows and
-// headings are instanced from the templates and placed from code. %NAME%, %CLASS%, %TABS% and %BUTTONS% are filled in.
+// headings are instanced from the templates. %NAME%, %CLASS%, %TABS%, %BUTTONS% and every size key (from kM) are filled
+// in by XML(); the parts that follow the canvas (frame, list, panel, footer) start at 0 and are placed by Layout.
 const char kacXML[] = R"XML(
 <menu name="%NAME%">
 	<class> %CLASS% </class>
@@ -72,42 +113,48 @@ const char kacXML[] = R"XML(
 	<xbuttonb> <ref src="sp_return" trait="clicked"/> </xbuttonb>
 	<xbuttony> <ref src="sp_defaults" trait="clicked"/> </xbuttony>
 	<xbuttonx> <ref src="sp_revert" trait="clicked"/> </xbuttonx>
+	<!-- The page's scale about the canvas centre (InterfaceManager::QMenuFit reads it). -->
+	<rect name="sp_fit">
+		<visible> &false; </visible>
+		<user0> 1 </user0>
+	</rect>
 	<rect name="sp_frame">
 		<include src="generic_background.xml"/>
-		<user0> 1100 </user0>
-		<user1> 760 </user1>
-		<user2> 640 </user2>
-		<user3> 500 </user3>
+		<user0> 0 </user0>
+		<user1> 0 </user1>
+		<user2> 0 </user2>
+		<user3> 0 </user3>
 		<x> <copy src="screen()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
 		<y> <copy src="screen()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 		<depth> 1 </depth>
 		<rect name="sp_tabs">
 			<locus> &true; </locus>
-			<x> 10 </x> <y> 0 </y> <depth> 2 </depth>
-			<width> <copy src="parent()" trait="width"/> <sub> 20 </sub> </width>
-			<height> 52 </height>
+			<x> %TABS_X% </x> <y> 0 </y> <depth> 2 </depth>
+			<width> <copy src="parent()" trait="width"/> <sub> %TABS_INSET% </sub> </width>
+			<height> %TAB_H% </height>
 			%TABS%
 		</rect>
 		<image name="sp_tab_line">
 			<filename> \Menus\Shared\horizontal_scrollbar_line.dds </filename>
 			<repeathorizontal> &true; </repeathorizontal>
 			<alpha> 96 </alpha>
-			<x> 20 </x> <y> 54 </y> <depth> 2 </depth>
-			<width> <copy src="parent()" trait="width"/> <sub> 40 </sub> </width>
-			<height> 4 </height>
+			<x> %PAD% </x> <y> %TAB_LINE_Y% </y> <depth> 2 </depth>
+			<width> <copy src="parent()" trait="width"/> <sub> %PAD2% </sub> </width>
+			<height> %LINE_H% </height>
 		</image>
 		<rect name="sp_list">
 			<id> %LIST% </id>
 			<target> &true; </target>
 			<locus> &true; </locus>
-			<x> 20 </x> <y> 116 </y> <depth> 2 </depth>
+			<x> 0 </x> <y> 0 </y> <depth> 2 </depth>
 			<width> <copy src="parent()" trait="user2"/> </width>
 			<height> <copy src="parent()" trait="user3"/> </height>
+			<user0> 0 </user0>
 			<image name="sp_scroll">
 				<include src="vert_floating_scroll.xml"/>
 				<id> %SCROLL% </id>
 				<depth> 4 </depth>
-				<x> <copy src="parent()" trait="width"/> <sub> 4 </sub> </x>
+				<x> <copy src="parent()" trait="user0"/> </x>
 				<y> <copy src="child(vertical_scroll_top)" trait="height"/> </y>
 				<height>
 					<copy src="parent()" trait="height"/>
@@ -124,32 +171,31 @@ const char kacXML[] = R"XML(
 		</rect>
 		<rect name="sp_panel">
 			<locus> &true; </locus>
-			<x> <copy src="parent()" trait="user2"/> <add> 70 </add> </x>
-			<y> 70 </y> <depth> 2 </depth>
-			<width> <copy src="parent()" trait="width"/> <sub src="parent()" trait="user2"/> <sub> 100 </sub> </width>
-			<height> <copy src="parent()" trait="height"/> <sub> 150 </sub> </height>
+			<x> 0 </x> <y> 0 </y> <depth> 2 </depth>
+			<width> 0 </width>
+			<height> 0 </height>
 			<text name="sp_help_title">
 				<font> 1 </font>
 				<string> </string>
 				<red> 117 </red> <green> 59 </green> <blue> 33 </blue> <alpha> 255 </alpha>
 				<x> 0 </x> <y> 0 </y> <depth> 3 </depth>
-				<wrapwidth> 300 </wrapwidth>
+				<wrapwidth> %PANEL_MIN% </wrapwidth>
 			</text>
 			<text name="sp_help_text">
 				<font> 1 </font>
 				<string> </string>
 				<red> 117 </red> <green> 59 </green> <blue> 33 </blue> <alpha> 255 </alpha>
-				<x> 0 </x> <y> <copy src="sibling(sp_help_title)" trait="height"/> <add> 16 </add> </y> <depth> 3 </depth>
-				<wrapwidth> 300 </wrapwidth>
+				<x> 0 </x> <y> <copy src="sibling(sp_help_title)" trait="height"/> <add> %HELP_GAP% </add> </y> <depth> 3 </depth>
+				<wrapwidth> %PANEL_MIN% </wrapwidth>
 			</text>
 			<text name="sp_help_reason">
 				<font> 1 </font>
 				<string> </string>
 				<red> 150 </red> <green> 30 </green> <blue> 20 </blue> <alpha> 255 </alpha>
 				<x> 0 </x>
-				<y> <copy src="sibling(sp_help_text)" trait="y"/> <add src="sibling(sp_help_text)" trait="height"/> <add> 24 </add> </y>
+				<y> <copy src="sibling(sp_help_text)" trait="y"/> <add src="sibling(sp_help_text)" trait="height"/> <add> %REASON_GAP% </add> </y>
 				<depth> 3 </depth>
-				<wrapwidth> 300 </wrapwidth>
+				<wrapwidth> %PANEL_MIN% </wrapwidth>
 			</text>
 		</rect>
 		<text name="sp_confirm">
@@ -157,8 +203,7 @@ const char kacXML[] = R"XML(
 			<visible> &false; </visible>
 			<string> </string>
 			<red> 150 </red> <green> 30 </green> <blue> 20 </blue> <alpha> 255 </alpha>
-			<x> 30 </x>
-			<y> <copy src="parent()" trait="height"/> <sub> 46 </sub> </y>
+			<x> 0 </x> <y> 0 </y>
 			<depth> 3 </depth>
 		</text>
 		%BUTTONS%
@@ -169,15 +214,15 @@ const char kacXML[] = R"XML(
 			<locus> &true; </locus>
 			<depth> 2 </depth>
 			<x> 0 </x> <y> 0 </y>
-			<width> <copy src="parent()" trait="width"/> <sub> 60 </sub> </width>
-			<height> 46 </height>
+			<width> <copy src="parent()" trait="width"/> <sub> %HEADING_INSET% </sub> </width>
+			<height> %ROW_PITCH% </height>
 			<user0> </user0>
 			<text name="sp_heading_text">
 				<font> 1 </font>
 				<string> <copy src="parent()" trait="user0"/> </string>
 				<red> 117 </red> <green> 59 </green> <blue> 33 </blue> <alpha> 255 </alpha>
 				<x> 0 </x>
-				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <sub> 6 </sub> </y>
+				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <sub> %RULE_Y% </sub> </y>
 				<depth> 3 </depth>
 			</text>
 			<image name="sp_heading_line">
@@ -185,21 +230,22 @@ const char kacXML[] = R"XML(
 				<repeathorizontal> &true; </repeathorizontal>
 				<alpha> 128 </alpha>
 				<x> 0 </x>
-				<y> <copy src="parent()" trait="height"/> <sub> 6 </sub> </y>
+				<y> <copy src="parent()" trait="height"/> <sub> %RULE_Y% </sub> </y>
 				<width> <copy src="parent()" trait="width"/> </width>
-				<height> 4 </height>
+				<height> %LINE_H% </height>
 				<depth> 3 </depth>
 			</image>
 		</rect>
 	</template>
-	<!-- A row. user0 greyed (0/1), user1 indent, user2 label, user3 value text, user4 slider row (0/1), user5 hovered. -->
+	<!-- A row. user0 greyed (0/1), user1 indent, user2 label, user3 value text, user4 slider row (0/1), user5 highlighted.
+	     Every row has the same control area: left arrow, value, right arrow. A slider row adds a bar under its value. -->
 	<template name="sp_row">
 		<rect name="sp_row">
 			<target> &true; </target>
 			<locus> &true; </locus>
 			<depth> 2 </depth>
-			<width> 600 </width>
-			<height> 46 </height>
+			<width> %ROW_W% </width>
+			<height> %ROW_PITCH% </height>
 			<clicksound> 3 </clicksound>
 			<user0> 0 </user0>
 			<user1> 0 </user1>
@@ -211,14 +257,13 @@ const char kacXML[] = R"XML(
 				<filename> Menus\Dialog\dialog_selection_full.dds </filename>
 				<repeathorizontal> &true; </repeathorizontal>
 				<visible> <copy src="parent()" trait="user5"/> <add> 1 </add> </visible>
-				<!-- Around the whole row, arrows included: the cut end overlaps the bar by 100, as in the retail menus. -->
-				<width> <copy src="parent()" trait="width"/> <add> 12 </add> </width>
-				<height> 64 </height>
-				<x> -8 </x> <y> -9 </y> <depth> 1 </depth>
+				<width> <copy src="parent()" trait="width"/> <add> %SEL_EXTRA_W% </add> </width>
+				<height> %SEL_H% </height>
+				<x> %SEL_X% </x> <y> %SEL_Y% </y> <depth> 1 </depth>
 				<image name="sp_row_sel_end">
 					<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
-					<width> 104 </width> <height> 64 </height>
-					<x> <copy src="parent()" trait="width"/> <sub> 100 </sub> </x>
+					<width> %SEL_END_W% </width> <height> %SEL_H% </height>
+					<x> <copy src="parent()" trait="width"/> <sub> %SEL_END_OVERLAP% </sub> </x>
 					<y> 0 </y> <depth> 1 </depth>
 				</image>
 			</image>
@@ -229,17 +274,16 @@ const char kacXML[] = R"XML(
 				<green> <copy> 59 </copy> <add> <copy src="parent()" trait="user0"/> <mul> 69 </mul> </add> </green>
 				<blue> <copy> 33 </copy> <add> <copy src="parent()" trait="user0"/> <mul> 95 </mul> </add> </blue>
 				<alpha> <copy> 255 </copy> <sub> <copy src="parent()" trait="user0"/> <mul> 59 </mul> </sub> </alpha>
-				<x> <copy src="parent()" trait="user1"/> <add> 8 </add> </x>
+				<x> <copy src="parent()" trait="user1"/> <add> %LABEL_X% </add> </x>
 				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 				<depth> 3 </depth>
 			</text>
 			<image name="sp_row_left">
 				<filename> \Menus\Shared\shared_arrow_left.dds </filename>
-				<target> <copy> 2 </copy> <sub src="parent()" trait="user0"/> <sub src="parent()" trait="user4"/> <max> 1 </max> </target>
-				<visible> <copy> 2 </copy> <sub src="parent()" trait="user4"/> </visible>
+				<target> <copy> 2 </copy> <sub src="parent()" trait="user0"/> <max> 1 </max> </target>
 				<alpha> <copy> 255 </copy> <sub> <copy src="parent()" trait="user0"/> <mul> 155 </mul> </sub> </alpha>
-				<width> 121 </width> <height> 36 </height>
-				<x> <copy src="parent()" trait="width"/> <sub> 400 </sub> </x>
+				<width> %ARROW_W% </width> <height> %ARROW_H% </height>
+				<x> <copy src="parent()" trait="width"/> <sub> %CONTROL_W% </sub> </x>
 				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 				<depth> 4 </depth>
 				<clicksound> 3 </clicksound>
@@ -252,35 +296,51 @@ const char kacXML[] = R"XML(
 				<green> <copy> 59 </copy> <add> <copy src="parent()" trait="user0"/> <mul> 69 </mul> </add> </green>
 				<blue> <copy> 33 </copy> <add> <copy src="parent()" trait="user0"/> <mul> 95 </mul> </add> </blue>
 				<alpha> <copy> 255 </copy> <sub> <copy src="parent()" trait="user0"/> <mul> 59 </mul> </sub> </alpha>
-				<x>
-					<copy src="parent()" trait="width"/> <sub> 205 </sub>
-					<add> <copy src="parent()" trait="user4"/> <mul> 150 </mul> </add>
-				</x>
-				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+				<x> <copy src="parent()" trait="width"/> <sub> %VALUE_FROM_RIGHT% </sub> </x>
+				<y>
+					<copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div>
+					<sub> <copy src="parent()" trait="user4"/> <mul> %SLIDER_LIFT% </mul> </sub>
+				</y>
 				<depth> 3 </depth>
 			</text>
 			<image name="sp_row_right">
 				<filename> \Menus\Shared\shared_arrow_right.dds </filename>
-				<target> <copy> 2 </copy> <sub src="parent()" trait="user0"/> <sub src="parent()" trait="user4"/> <max> 1 </max> </target>
-				<visible> <copy> 2 </copy> <sub src="parent()" trait="user4"/> </visible>
+				<target> <copy> 2 </copy> <sub src="parent()" trait="user0"/> <max> 1 </max> </target>
 				<alpha> <copy> 255 </copy> <sub> <copy src="parent()" trait="user0"/> <mul> 155 </mul> </sub> </alpha>
-				<width> 121 </width> <height> 36 </height>
-				<x> <copy src="parent()" trait="width"/> <sub> 130 </sub> </x>
+				<width> %ARROW_W% </width> <height> %ARROW_H% </height>
+				<x> <copy src="parent()" trait="width"/> <sub> %RIGHT_ARROW_FROM_RIGHT% </sub> </x>
 				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 				<depth> 4 </depth>
 				<clicksound> 3 </clicksound>
 			</image>
-			<image name="sp_row_slider">
-				<include src="horiz_floating_scroll.xml"/>
+			<image name="sp_row_bar">
+				<filename> \Menus\Shared\horizontal_scrollbar_line.dds </filename>
+				<repeathorizontal> &true; </repeathorizontal>
 				<visible> <copy src="parent()" trait="user4"/> <add> 1 </add> </visible>
-				<x> <copy src="parent()" trait="width"/> <sub> 350 </sub> </x>
-				<y> <copy src="parent()" trait="height"/> <sub> 16 </sub> <div> 2 </div> </y>
-				<width> 180 </width>
+				<alpha> <copy> 110 </copy> <sub> <copy src="parent()" trait="user0"/> <mul> 60 </mul> </sub> </alpha>
+				<x> <copy src="parent()" trait="width"/> <sub> %BAR_FROM_RIGHT% </sub> </x>
+				<y> %BAR_Y% </y>
+				<width> %BAR_W% </width> <height> %BAR_H% </height>
 				<depth> 3 </depth>
-				<user3> 1 </user3>
-				<user4> 10 </user4>
-				<user8> &false; </user8>
 			</image>
+			<image name="sp_row_fill">
+				<filename> \Menus\Shared\horizontal_scrollbar_line.dds </filename>
+				<repeathorizontal> &true; </repeathorizontal>
+				<visible> <copy src="parent()" trait="user4"/> <add> 1 </add> </visible>
+				<alpha> <copy> 255 </copy> <sub> <copy src="parent()" trait="user0"/> <mul> 155 </mul> </sub> </alpha>
+				<x> <copy src="parent()" trait="width"/> <sub> %BAR_FROM_RIGHT% </sub> </x>
+				<y> %BAR_Y% </y>
+				<width> 0 </width> <height> %BAR_H% </height>
+				<depth> 4 </depth>
+			</image>
+			<!-- Clicking or dragging a slider row between its arrows sets the value from the pointer. -->
+			<rect name="sp_row_drag">
+				<target> <copy src="parent()" trait="user4"/> <add> 1 </add> </target>
+				<x> <copy src="parent()" trait="width"/> <sub> %BAR_FROM_RIGHT% </sub> </x>
+				<y> 0 </y>
+				<width> %BAR_W% </width> <height> %ROW_PITCH% </height>
+				<depth> 5 </depth>
+			</rect>
 		</rect>
 	</template>
 </menu>
@@ -501,6 +561,18 @@ void SettingsPage::ValueText(SInt32 aiRow, SInt32 aiValue, char* apText, size_t 
         kRow.Text(kRow, aiValue, apText, auiSize);
         return;
     }
+    // A choice whose stored value is none of its steps (set in the ini or F10): Custom, the value left as it is.
+    if (kRow.eKind == SRK_CHOICE && !kRow.Count && kRow.piSteps && kRow.iSteps > 0)
+    {
+        bool bStep = false;
+        for (SInt32 i = 0; i < kRow.iSteps && !bStep; i++)
+            bStep = kRow.piSteps[i] == aiValue;
+        if (!bStep)
+        {
+            snprintf(apText, auiSize, "Custom");
+            return;
+        }
+    }
     switch (kRow.eFormat)
     {
     case SVF_ONOFF:
@@ -714,6 +786,64 @@ void SettingsPage::SelfCheck()
     bConfirm = false;
     bChanged = false;
     rhi::Log("%s self-check: %d rows, %s", kConfig.pMenuName, (int)kRows.size(), iFailures ? "FAILED" : "ok");
+    SelfCheckLayout();
+}
+
+// The layout for every aspect from 4:3 to 32:9 at every UI Scale from 75% to 150%, as numbers (openspec:
+// settings-page): inside the canvas, no overlaps, the fit floor, full size on 16:9 at 100%, nine rows on 16:9 at 150%,
+// no fewer rows at a smaller UI Scale, one value column.
+void SettingsPage::SelfCheckLayout()
+{
+    static const struct { const char* pName; float fAspect; } kaAspects[] = {
+        {"4:3", 4.0f / 3.0f}, {"16:10", 1.6f}, {"16:9", 16.0f / 9.0f}, {"21:9", 21.0f / 9.0f}, {"32:9", 32.0f / 9.0f}};
+    static const SInt32 kaiScales[] = {75, 100, 125, 150};
+    SInt32 iCanvases = 0, iFailures = 0;
+    char acFirst[200] = {0};
+    auto Fail = [&](const char* apWhat, const char* apAspect, SInt32 aiScale, const LayoutOut& akL) {
+        if (!iFailures++)
+            snprintf(acFirst, sizeof(acFirst), "%s at %s %d%% (form %d, fit %.3f, frame %.0fx%.0f in %.0fx%.0f, %d rows)",
+                apWhat, apAspect, (int)aiScale, (int)akL.eForm, akL.fFit, akL.fFrameW, akL.fFrameH, akL.fVirtW,
+                akL.fVirtH, (int)akL.iSlots);
+    };
+    if (kM.fBarFromRight - kM.fBarW * 0.5f != kM.fValueFromRight)
+        Fail("slider bar not centred on the value column", "-", 0, kLayout);
+    for (const auto& kAspect : kaAspects)
+    {
+        SInt32 iRowsBefore = 0x7FFF;   // a smaller UI Scale shows at least as many rows (scales run 75 to 150)
+        for (SInt32 iScale : kaiScales)
+        {
+            iCanvases++;
+            float fH = 960.0f * 100.0f / (float)iScale;
+            LayoutIn kIn = {fH * kAspect.fAspect, fH, PresetCount() > 0, fLabelW > 0.0f ? fLabelW : 0.0f};
+            LayoutOut L = ComputeLayout(kIn);
+            bool b169 = !strcmp(kAspect.pName, "16:9");
+            if (!L.bFits || L.fFit < kM.fFitFloor - 0.0005f)
+                Fail("does not fit", kAspect.pName, iScale, L);
+            else if (L.fFrameW > L.fVirtW - 2.0f * kM.fMargin + 0.5f || L.fFrameH > L.fVirtH - 2.0f * kM.fMargin + 0.5f)
+                Fail("frame outside the canvas", kAspect.pName, iScale, L);
+            else if (L.eForm != LF_STACKED && L.fListX + L.fListW + kM.fPanelGap > L.fPanelX + 0.5f)
+                Fail("list overlaps the panel", kAspect.pName, iScale, L);
+            else if (L.eForm == LF_STACKED && L.fListY + L.fListH > L.fPanelY + 0.5f)
+                Fail("list overlaps the panel", kAspect.pName, iScale, L);
+            else if (L.fPanelY + L.fPanelH > L.fFrameH - kM.fFooterH + 0.5f || L.fPanelW < kM.fPanelMin - 0.5f)
+                Fail("panel overlaps the footer or is too narrow", kAspect.pName, iScale, L);
+            else if (L.fScrollX + kM.fScrollW > L.fListW + 0.5f || L.fScrollX - L.fRowW != kM.fScrollGap)
+                Fail("scroll bar gap", kAspect.pName, iScale, L);
+            else if (L.fValueX != L.fRowW - kM.fValueFromRight)
+                Fail("value column", kAspect.pName, iScale, L);
+            else if (b169 && iScale == 100 && L.fFit != 1.0f)
+                Fail("16:9 at 100% is shrunk", kAspect.pName, iScale, L);
+            else if (b169 && iScale == 150 && L.iSlots < kM.iMinRows)
+                Fail("fewer than nine rows", kAspect.pName, iScale, L);
+            else if (L.iSlots > iRowsBefore)
+                Fail("more rows than at a smaller UI Scale", kAspect.pName, iScale, L);
+            iRowsBefore = L.iSlots;
+        }
+    }
+    if (iFailures)
+        rhi::Log("settings layout: %d of %d canvases FAILED, first: %s", (int)iFailures, (int)iCanvases, acFirst);
+    else
+        rhi::Log("settings layout: %d canvases ok", (int)iCanvases);
 }
 
 // ---- the menu ------------------------------------------------------------------------------------------------------
@@ -728,40 +858,38 @@ std::string SettingsPage::XML() const
         snprintf(ac, sizeof(ac),
             "<rect name=\"sp_tab%d\"><id> %d </id><target> &true; </target><locus> &true; </locus><depth> 2 </depth>"
             "<clicksound> 3 </clicksound>"
-            "<width> <copy src=\"parent()\" trait=\"width\"/> <div> %d </div> </width><height> 52 </height>"
+            "<width> <copy src=\"parent()\" trait=\"width\"/> <div> %d </div> </width><height> %g </height>"
             "<x> <copy src=\"me()\" trait=\"width\"/> <mul> %d </mul> </x><y> 0 </y>"
             "<image name=\"sp_tab%d_sel\"><filename> Menus\\Dialog\\dialog_selection_full.dds </filename>"
             "<alpha> 0 </alpha>"
-            "<width> <copy src=\"parent()\" trait=\"width\"/> <sub> 20 </sub> </width><height> 64 </height>"
-            "<x> 4 </x><y> -6 </y><depth> 1 </depth></image>"
+            "<width> <copy src=\"parent()\" trait=\"width\"/> <sub> %g </sub> </width><height> %g </height>"
+            "<x> %g </x><y> %g </y><depth> 1 </depth></image>"
             "<text name=\"sp_tab%d_text\"><font> 1 </font><string>%s</string><justify> &center; </justify>"
             "<red> 117 </red><green> 59 </green><blue> 33 </blue><alpha> 255 </alpha>"
             "<x> <copy src=\"parent()\" trait=\"width\"/> <div> 2 </div> </x>"
             "<y> <copy src=\"parent()\" trait=\"height\"/> <sub src=\"me()\" trait=\"height\"/> <div> 2 </div> </y>"
             "<depth> 3 </depth></text></rect>",
-            (int)i, (int)(ID_TAB + i), (int)kConfig.iTabs, (int)i, (int)i, (int)i, kConfig.ppTabs[i]);
+            (int)i, (int)(ID_TAB + i), (int)kConfig.iTabs, kM.fTabH, (int)i, (int)i, kM.fTabSelInset, kM.fSelH,
+            kM.fTabSelX, kM.fTabSelY, (int)i, kConfig.ppTabs[i]);
         kTabs += ac;
     }
-    // Footer, from the right: Return (B), Apply or Keep, Revert (X), Defaults (Y).
-    struct Button { const char* pName; SInt32 iID; const char* pText; SInt32 iSlot; };
+    // Footer buttons; Layout puts each in its slot (Defaults and Revert left, Apply or Keep and Return right).
+    struct Button { const char* pName; SInt32 iID; const char* pText; };
     static const Button kaButtons[] = {
-        {"sp_return", ID_RETURN, "Return", 0},
-        {"sp_apply", ID_APPLY, "Apply", 1},
-        {"sp_keep", ID_KEEP, "Keep", 1},
-        {"sp_revert", ID_REVERT, "Revert", 2},
-        {"sp_defaults", ID_DEFAULTS, "Defaults", 3},
+        {"sp_defaults", ID_DEFAULTS, "Defaults"},
+        {"sp_revert", ID_REVERT, "Revert"},
+        {"sp_apply", ID_APPLY, "Apply"},
+        {"sp_keep", ID_KEEP, "Keep"},
+        {"sp_return", ID_RETURN, "Return"},
     };
     std::string kButtons;
     for (const Button& kButton : kaButtons)
     {
         snprintf(ac, sizeof(ac),
             "<image name=\"%s\"><include src=\"button_long.xml\"/><id> %d </id><depth> 3 </depth>"
-            "<x> <copy src=\"parent()\" trait=\"width\"/> <sub> 30 </sub>"
-            " <sub> <copy src=\"me()\" trait=\"width\"/> <add> 12 </add> <mul> %d </mul> </sub>"
-            " <sub src=\"me()\" trait=\"width\"/> </x>"
-            "<y> <copy src=\"parent()\" trait=\"height\"/> <sub src=\"me()\" trait=\"height\"/> <sub> 16 </sub> </y>"
+            "<x> 0 </x><y> 0 </y>"
             "<clicksound> 2 </clicksound><user0>%s</user0><user3> &true; </user3></image>",
-            kButton.pName, (int)kButton.iID, (int)kButton.iSlot, kButton.pText);
+            kButton.pName, (int)kButton.iID, kButton.pText);
         kButtons += ac;
     }
     snprintf(ac, sizeof(ac), "%d", (int)kConfig.iMenuClass);
@@ -775,6 +903,25 @@ std::string SettingsPage::XML() const
     Replace(kText, "%MARKER%", ac);
     Replace(kText, "%TABS%", kTabs);
     Replace(kText, "%BUTTONS%", kButtons);
+    // The sizes, every occurrence.
+    const struct { const char* pKey; float fValue; } kaSizes[] = {
+        {"%TABS_X%", kM.fPad * 0.5f}, {"%TABS_INSET%", kM.fPad}, {"%TAB_H%", kM.fTabH},
+        {"%TAB_LINE_Y%", kM.fTabH + 2.0f}, {"%PAD%", kM.fPad}, {"%PAD2%", kM.fPad * 2.0f}, {"%LINE_H%", kM.fLineH},
+        {"%PANEL_MIN%", kM.fPanelMin}, {"%HELP_GAP%", kM.fHelpGap}, {"%REASON_GAP%", kM.fReasonGap},
+        {"%HEADING_INSET%", kM.fHeadingInset}, {"%ROW_PITCH%", kM.fRowPitch}, {"%RULE_Y%", kM.fRuleY},
+        {"%ROW_W%", kM.fLabelW + kM.fLabelGap + kM.fControlW}, {"%SEL_EXTRA_W%", kM.fSelExtraW},
+        {"%SEL_H%", kM.fSelH}, {"%SEL_X%", kM.fSelX}, {"%SEL_Y%", kM.fSelY}, {"%SEL_END_W%", kM.fSelEndW},
+        {"%SEL_END_OVERLAP%", kM.fSelEndOverlap}, {"%LABEL_X%", kM.fLabelX}, {"%ARROW_W%", kM.fArrowW},
+        {"%ARROW_H%", kM.fArrowH}, {"%CONTROL_W%", kM.fControlW}, {"%VALUE_FROM_RIGHT%", kM.fValueFromRight},
+        {"%SLIDER_LIFT%", kM.fSliderLift}, {"%RIGHT_ARROW_FROM_RIGHT%", kM.fRightArrowFromRight},
+        {"%BAR_FROM_RIGHT%", kM.fBarFromRight}, {"%BAR_Y%", kM.fBarY}, {"%BAR_W%", kM.fBarW}, {"%BAR_H%", kM.fBarH},
+    };
+    for (const auto& kSize : kaSizes)
+    {
+        snprintf(ac, sizeof(ac), "%g", kSize.fValue);
+        for (size_t uiAt; (uiAt = kText.find(kSize.pKey)) != std::string::npos;)
+            kText.replace(uiAt, strlen(kSize.pKey), ac);
+    }
     return kText;
 }
 
@@ -821,18 +968,13 @@ void SettingsPage::Attach(Menu* apHost, Tile* apMenuTile)
         if (Tile* pRight = pTile->GetChildByName("sp_row_right"))
             pRight->Set(Tile::eID, (float)(iBase + 2));
         pTile->Set(Tile::eUser2, bPreset ? kConfig.pPresetLabel : pRow->pLabel);
-        pTile->Set(Tile::eUser1, pRow && pRow->iParent >= 0 ? 34.0f : 0.0f);
+        pTile->Set(Tile::eUser1, pRow && pRow->iParent >= 0 ? kM.fIndent : 0.0f);
         if (pRow && pRow->eKind == SRK_SLIDER)
         {
             pTile->Set(Tile::eUser4, 1.0f);
-            if ((kTile.pSlider = pTile->GetChildByName("sp_row_slider")) != 0)
-            {
-                kTile.pSlider->Set(Tile::eID, (float)(iBase + 3));
-                kTile.pSlider->Set(Tile::eUser1, (float)pRow->aiSlider[0]);
-                kTile.pSlider->Set(Tile::eUser2, (float)pRow->aiSlider[1]);
-                kTile.pSlider->Set(Tile::eUser3, (float)pRow->aiSlider[2]);
-                kTile.pSlider->Set(Tile::eUser6, (float)(iBase + 4));   // the marker's id: dragging
-            }
+            kTile.pSlider = pTile->GetChildByName("sp_row_fill");
+            if (Tile* pDrag = pTile->GetChildByName("sp_row_drag"))
+                pDrag->Set(Tile::eID, (float)(iBase + 3));   // clicks and drags between the arrows
         }
         if (bPreset)
             continue;
@@ -850,6 +992,9 @@ void SettingsPage::Attach(Menu* apHost, Tile* apMenuTile)
     iTab = 0;
     iScroll = iScrollRead = 0;
     fCanvasW = fCanvasH = 0.0f;
+    fLabelW = -1.0f;
+    iFocus = -1;
+    iCursorX = iCursorY = -1;
     bChanged = false;
     uiLastCommit = GetTickCount();
     iDragRow = -1;
@@ -861,59 +1006,211 @@ void SettingsPage::Attach(Menu* apHost, Tile* apMenuTile)
     Update();
 }
 
-// Sizes the frame to the canvas (it follows the window and UI Scale) and places the fixed parts.
+// One form in a canvas: false when it does not fit there with at least kM.iMinRows rows.
+static bool TryForm(SInt32 aeForm, float afW, float afH, float afLabelW, bool abPreset,
+    SettingsPage::LayoutOut& rkOut)
+{
+    float fRowW = afLabelW + kM.fLabelGap + kM.fControlW;
+    float fListW = fRowW + kM.fScrollGap + kM.fScrollW;
+    float fTop = kM.fTabH + kM.fTabGap + (abPreset ? kM.fRowPitch : 0.0f) + kM.fListGap;
+    float fAvailW = afW - 2.0f * kM.fMargin, fAvailH = afH - 2.0f * kM.fMargin;
+    float fFrameH = fAvailH < kM.fFrameMaxH ? fAvailH : kM.fFrameMaxH;
+    float fFrameW, fPanelW, fListH;
+    if (aeForm == SettingsPage::LF_STACKED)
+    {
+        fFrameW = fListW + 2.0f * kM.fPad;
+        fPanelW = fListW;
+        fListH = fFrameH - fTop - kM.fFooterH - kM.fStackPanelH - kM.fStackGap;
+    }
+    else
+    {
+        float fInner = (fAvailW < kM.fFrameMaxW ? fAvailW : kM.fFrameMaxW) - 2.0f * kM.fPad;
+        fPanelW = fInner - fListW - kM.fPanelGap;
+        if (fPanelW < kM.fPanelMin)
+            return false;
+        if (fPanelW > kM.fPanelMax)
+            fPanelW = kM.fPanelMax;
+        fFrameW = 2.0f * kM.fPad + fListW + kM.fPanelGap + fPanelW;
+        fListH = fFrameH - fTop - kM.fFooterH;
+    }
+    SInt32 iSlots = fListH > 0.0f ? (SInt32)(fListH / kM.fRowPitch) : 0;
+    rkOut.eForm = aeForm;
+    rkOut.fVirtW = afW;
+    rkOut.fVirtH = afH;
+    rkOut.fFrameW = fFrameW;
+    rkOut.fFrameH = fFrameH;
+    rkOut.fListX = kM.fPad;
+    rkOut.fListY = fTop;
+    rkOut.fListW = fListW;
+    rkOut.iSlots = iSlots < 3 ? 3 : iSlots;
+    rkOut.fListH = rkOut.iSlots * kM.fRowPitch;
+    rkOut.fRowW = fRowW;
+    rkOut.fScrollX = fRowW + kM.fScrollGap;
+    rkOut.fValueX = fRowW - kM.fValueFromRight;
+    if (aeForm == SettingsPage::LF_STACKED)
+    {
+        rkOut.fPanelX = kM.fPad;
+        rkOut.fPanelY = fTop + rkOut.fListH + kM.fStackGap;
+        rkOut.fPanelW = fPanelW;
+        rkOut.fPanelH = kM.fStackPanelH;
+    }
+    else
+    {
+        rkOut.fPanelX = kM.fPad + fListW + kM.fPanelGap;
+        rkOut.fPanelY = kM.fTabH + kM.fTabGap + kM.fListGap;
+        rkOut.fPanelW = fPanelW;
+        rkOut.fPanelH = fFrameH - rkOut.fPanelY - kM.fFooterH;
+    }
+    return fFrameW <= fAvailW + 0.5f && iSlots >= kM.iMinRows;
+}
+
+// The forms in order: side by side (wide, or compact with a measured label column), the panel under the list, then the
+// same shrunk by a fit of at least kM.fFitFloor. Layout changes come before shrinking.
+SettingsPage::LayoutOut SettingsPage::ComputeLayout(const LayoutIn& akIn)
+{
+    LayoutOut kOut = {};
+    float fDefault = kM.fLabelW;
+    float fMeasured = akIn.fLabelW > 0.0f ? akIn.fLabelW : fDefault;
+    float fW = akIn.fCanvasW, fH = akIn.fCanvasH;
+    kOut.fFit = 1.0f;
+    kOut.bFits = true;
+    if (TryForm(LF_WIDE, fW, fH, fDefault > fMeasured ? fDefault : fMeasured, akIn.bPreset, kOut))
+        return kOut;
+    if (fMeasured < fDefault && TryForm(LF_WIDE, fW, fH, fMeasured, akIn.bPreset, kOut))
+    {
+        kOut.eForm = LF_COMPACT;
+        return kOut;
+    }
+    if (TryForm(LF_STACKED, fW, fH, fMeasured, akIn.bPreset, kOut))
+        return kOut;
+    float fTop = kM.fTabH + kM.fTabGap + (akIn.bPreset ? kM.fRowPitch : 0.0f) + kM.fListGap;
+    float fListW = fMeasured + kM.fLabelGap + kM.fControlW + kM.fScrollGap + kM.fScrollW;
+    for (SInt32 eForm : {(SInt32)LF_COMPACT, (SInt32)LF_STACKED})
+    {
+        bool bStacked = eForm == LF_STACKED;
+        float fNeedW = 2.0f * (kM.fMargin + kM.fPad) + fListW + (bStacked ? 0.0f : kM.fPanelGap + kM.fPanelMin);
+        float fNeedH = 2.0f * kM.fMargin + fTop + kM.fFooterH + kM.iMinRows * kM.fRowPitch
+            + (bStacked ? kM.fStackPanelH + kM.fStackGap : 0.0f);
+        float fFit = fW / fNeedW < fH / fNeedH ? fW / fNeedW : fH / fNeedH;
+        if (fFit > 1.0f)
+            fFit = 1.0f;
+        fFit *= 0.999f;   // the shrunk canvas holds the form with room for rounding
+        if (fFit < kM.fFitFloor)
+            continue;
+        if (TryForm(bStacked ? LF_STACKED : LF_WIDE, fW / fFit, fH / fFit, fMeasured, akIn.bPreset, kOut))
+        {
+            kOut.eForm = eForm;
+            kOut.fFit = fFit;
+            return kOut;
+        }
+    }
+    // Nothing fits at the floor: the stacked form at the floor, reported as not fitting.
+    TryForm(LF_STACKED, fW / kM.fFitFloor, fH / kM.fFitFloor, fMeasured, akIn.bPreset, kOut);
+    kOut.fFit = kM.fFitFloor;
+    kOut.bFits = false;
+    return kOut;
+}
+
+// The widest label of the page with its indent, as drawn; 0 until the label tiles report a width.
+float SettingsPage::MeasureLabels() const
+{
+    float fMax = 0.0f;
+    for (SInt32 i = 0; i < (SInt32)kRows.size() && i < (SInt32)kTiles.size(); i++)
+        if (Tile* pRow = kTiles[i].pRow)
+            if (Tile* pLabel = pRow->GetChildByName("sp_row_label"))
+            {
+                float fW = pLabel->GetFloat(Tile::eWidth);
+                if (fW <= 0.0f)
+                    return 0.0f;
+                fW += kM.fLabelX + (kRows[i].iParent >= 0 ? kM.fIndent : 0.0f);
+                fMax = fW > fMax ? fW : fMax;
+            }
+    return fMax > 0.0f ? (float)(SInt32)(fMax + 1.0f) : 0.0f;
+}
+
+// Lays the page out for the canvas (it follows the window and UI Scale): frame, list, panel, footer and the fit.
 void SettingsPage::Layout()
 {
     float fW = InterfaceManager::GetScreenWidth(), fH = InterfaceManager::GetScreenHeight();
-    if (fW == fCanvasW && fH == fCanvasH)
+    float fLabel = MeasureLabels();
+    if (fW == fCanvasW && fH == fCanvasH && fLabel == fLabelW)
         return;
     fCanvasW = fW;
     fCanvasH = fH;
-    // The row's controls hang from its right edge (the left arrow 400 in), so the frame keeps room for the longest label
-    // ("Screen-Space Reflections", about 420 at font 1, indented 34): a smaller canvas (a large UI scale, 4:3) gets the
-    // same frame and InterfaceManager::QMenuFit shrinks the whole menu to fit, text and controls alike.
-    float fFrameW = ClampF(fW - 160.0f, 1480.0f, 1500.0f);
-    float fFrameH = ClampF(fH - 140.0f, 480.0f, 820.0f);
-    float fListW = (float)(SInt32)(fFrameW * 0.6f);
-    float fTop = PresetCount() ? kfListTop : kfListTopNoPreset;
-    float fListH = fFrameH - fTop - kfFooter;
-    iSlots = (SInt32)(fListH / kfRowPitch);
-    if (iSlots < 3)
-        iSlots = 3;
+    fLabelW = fLabel;
+    LayoutIn kIn = {fW, fH, PresetCount() > 0, fLabel};
+    kLayout = ComputeLayout(kIn);
+    const LayoutOut& L = kLayout;
+    iSlots = L.iSlots;
+    if (Tile* pFit = Named("sp_fit"))
+        pFit->Set(Tile::eUser0, L.fFit);
     if (Tile* pFrame = Named("sp_frame"))
     {
-        pFrame->Set(Tile::eUser0, fFrameW);
-        pFrame->Set(Tile::eUser1, fFrameH);
-        pFrame->Set(Tile::eUser2, fListW);
-        pFrame->Set(Tile::eUser3, (float)iSlots * kfRowPitch);
+        pFrame->Set(Tile::eUser0, L.fFrameW);
+        pFrame->Set(Tile::eUser1, L.fFrameH);
+        pFrame->Set(Tile::eUser2, L.fListW);
+        pFrame->Set(Tile::eUser3, L.fListH);
     }
     if (Tile* pList = Named("sp_list"))
-        pList->Set(Tile::eY, fTop);
-    float fPanelW = fFrameW - fListW - 100.0f;
+    {
+        pList->Set(Tile::eX, L.fListX);
+        pList->Set(Tile::eY, L.fListY);
+        pList->Set(Tile::eUser0, L.fScrollX);
+    }
+    if (Tile* pPanel = Named("sp_panel"))
+    {
+        pPanel->Set(Tile::eX, L.fPanelX);
+        pPanel->Set(Tile::eY, L.fPanelY);
+        pPanel->Set(Tile::eWidth, L.fPanelW);
+        pPanel->Set(Tile::eHeight, L.fPanelH);
+    }
     static const char* const kapPanel[] = {"sp_help_title", "sp_help_text", "sp_help_reason"};
     for (const char* pName : kapPanel)
         if (Tile* pText = Named(pName))
-            pText->Set(Tile::eWrapWidth, fPanelW);
+            pText->Set(Tile::eWrapWidth, L.fPanelW);
     if (Tile* pScroll = Named("sp_scroll"))
         pScroll->Set(Tile::eUser8, (float)iSlots);
+    // Footer slots: Defaults and Revert from the left, Return and Apply (Keep in its place) from the right.
+    Tile* pReturn = Named("sp_return");
+    float fButtonW = pReturn && pReturn->GetFloat(Tile::eWidth) > 0.0f ? pReturn->GetFloat(Tile::eWidth) : kM.fButtonW;
+    float fButtonH = pReturn ? pReturn->GetFloat(Tile::eHeight) : 0.0f;
+    float fButtonY = L.fFrameH - fButtonH - kM.fButtonBottom;
+    const struct { const char* pName; float fX; } kaSlots[] = {
+        {"sp_defaults", kM.fPad},
+        {"sp_revert", kM.fPad + fButtonW + kM.fButtonGap},
+        {"sp_apply", L.fFrameW - kM.fPad - 2.0f * fButtonW - kM.fButtonGap},
+        {"sp_keep", L.fFrameW - kM.fPad - 2.0f * fButtonW - kM.fButtonGap},
+        {"sp_return", L.fFrameW - kM.fPad - fButtonW},
+    };
+    for (const auto& kSlot : kaSlots)
+        if (Tile* pButton = Named(kSlot.pName))
+        {
+            pButton->Set(Tile::eX, kSlot.fX);
+            pButton->Set(Tile::eY, fButtonY);
+        }
+    if (Tile* pConfirm = Named("sp_confirm"))
+    {
+        // During the confirmation Defaults is hidden: the line takes the left of the footer.
+        pConfirm->Set(Tile::eX, kM.fPad);
+        pConfirm->Set(Tile::eY, fButtonY - kM.fRowPitch);
+    }
     RowTiles& kPreset = kTiles[PresetIndex()];
     if (kPreset.pRow)
     {
-        kPreset.pRow->Set(Tile::eX, 20.0f);
-        kPreset.pRow->Set(Tile::eY, 62.0f);
-        kPreset.pRow->Set(Tile::eWidth, fListW - 30.0f);
+        kPreset.pRow->Set(Tile::eX, L.fListX);
+        kPreset.pRow->Set(Tile::eY, kM.fTabH + kM.fTabGap);
+        kPreset.pRow->Set(Tile::eWidth, L.fRowW);
     }
     for (RowTiles& kTile : kTiles)
     {
         if (kTile.pRow && &kTile != &kPreset)
-            kTile.pRow->Set(Tile::eWidth, fListW - 30.0f);
+            kTile.pRow->Set(Tile::eWidth, L.fRowW);
         kTile.iVisible = kTile.iHeadingVisible = -1;   // placed again
         kTile.fY = -1.0f;
-        kTile.iSliderPushed = SettingRow::kNone;      // the slider's track changed: show the value again
+        kTile.iSliderPushed = SettingRow::kNone;      // the fill follows the new width
     }
     ScrollTo(iScroll);   // the bar's range follows the rows that fit
-    // The menu fits itself to the canvas when its root updates (InterfaceManager::QMenuFit): the frame's new size has
-    // to reach it.
+    // The menu takes its new size and fit when its root updates (InterfaceManager::QMenuFit reads sp_fit).
     bRefit = true;
 }
 
@@ -926,7 +1223,8 @@ void SettingsPage::SelectTab(SInt32 aiTab)
     ScrollTo(0);
     for (RowTiles& kTile : kTiles)
         kTile.iVisible = kTile.iHeadingVisible = -1;
-    // The pad focuses the tab's first row; the mouse keeps its own.
+    // The pad focuses the tab's first row; for the mouse no row has the focus until it moves over one.
+    iFocus = -1;
     if (Controls::PadUI())
         for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
             if (kRows[i].eTab == iTab && kTiles[i].pRow)
@@ -941,6 +1239,7 @@ void SettingsPage::FocusRow(SInt32 aiRow)
     RowTiles& kTile = kTiles[aiRow];
     if (!kTile.pRow)
         return;
+    iFocus = aiRow;
     if (aiRow != PresetIndex())
     {
         // Into the scroll window, with its heading when it has one.
@@ -976,12 +1275,52 @@ void SettingsPage::ScrollBy(SInt32 aiRows)
     ScrollTo(iScroll + aiRows);
 }
 
+// A slider row's fill bar: its share of the bar is the value's share of the range.
 void SettingsPage::PushSlider(RowTiles& akTile, SInt32 aiValue)
 {
-    akTile.pSlider->Set(Tile::eUser5, -99999.0f);
-    akTile.pSlider->Set(Tile::eUser5, (float)aiValue);
-    akTile.pSlider->Set(Tile::eUser5, 0.0f);
+    SInt32 iRow = (SInt32)(&akTile - &kTiles[0]);
+    const SettingRow& kRow = kRows[iRow];
+    float fRange = (float)(kRow.aiSlider[1] - kRow.aiSlider[0]);
+    float fShare = fRange > 0.0f ? ClampF((float)(aiValue - kRow.aiSlider[0]) / fRange, 0.0f, 1.0f) : 0.0f;
+    akTile.pSlider->Set(Tile::eWidth, (float)(SInt32)(fShare * kM.fBarW + 0.5f));
     akTile.iSliderPushed = aiValue;
+}
+
+// The pointer between a slider row's arrows sets its value, snapped to the row's step.
+void SettingsPage::SliderFromCursor(SInt32 aiRow)
+{
+    const SettingRow& kRow = kRows[aiRow];
+    Tile* pDrag = kTiles[aiRow].pRow ? kTiles[aiRow].pRow->GetChildByName("sp_row_drag") : 0;
+    if (!pDrag || kRow.eKind != SRK_SLIDER || Disabled(aiRow))
+        return;
+    // Where the bar is drawn, in canvas units: its node's world place (menu space, x from the canvas centre, in base
+    // canvas units, the fit and UI Scale included), as vibctl's ui list measures tiles.
+    NiNode* pModel = pDrag->GetModel();
+    if (!pModel)
+        return;
+    float fUI = InterfaceManager::QUIScale();
+    float fScale = pModel->GetWorldTransform().m_fScale;
+    float fLeft = pModel->GetWorldTranslate().x;
+    if (pDrag->GetFloat(Tile::eLocus) != 2.0f)
+        fLeft += pDrag->GetFloat(Tile::eX) * fScale;   // without locus the node stays at the parent's place
+    fLeft = InterfaceManager::GetScreenWidth() * 0.5f + fLeft / fUI;
+    float fWidth = kM.fBarW * fScale / fUI;
+    InterfaceManager* pManager = InterfaceManager::Instance(false, true);
+    float fShare = fWidth > 0.0f ? ClampF(((float)pManager->GetCursorX() - fLeft) / fWidth, 0.0f, 1.0f) : 0.0f;
+    SInt32 iStep = kRow.aiSlider[2] > 0 ? kRow.aiSlider[2] : 1;
+    SInt32 iValue = kRow.aiSlider[0]
+        + (SInt32)(fShare * (float)(kRow.aiSlider[1] - kRow.aiSlider[0]) / (float)iStep + 0.5f) * iStep;
+    iValue = Clamp(iValue, kRow.aiSlider[0], kRow.aiSlider[1]);
+    if (Value(aiRow) != iValue)
+        SetValue(aiRow, iValue);
+}
+
+SInt32 SettingsPage::FirstRowOfTab() const
+{
+    for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
+        if (kRows[i].eTab == iTab && kTiles[i].pRow)
+            return i;
+    return -1;
 }
 
 // The tile under the pad's focus, or under the mouse: while the mouse moves the game clears the mouse-over target every
@@ -1001,15 +1340,25 @@ bool SettingsPage::UnderMouse(Tile* apTile) const
     return false;
 }
 
-// The row under the pad focus or the mouse (the row or one of its parts), -1 for none.
-SInt32 SettingsPage::Hovered() const
+// The row under the mouse (the row or one of its parts), -1 for none.
+static SInt32 RowUnder(const std::vector<Tile*>& akRows)
 {
     Tile* pTile = HoverTile();
     for (SInt32 iDepth = 0; pTile && iDepth < 6; iDepth++, pTile = pTile->GetParent())
-        for (SInt32 i = 0; i < (SInt32)kTiles.size(); i++)
-            if (kTiles[i].pRow == pTile)
-                return kTiles[i].iVisible == 0 ? -1 : i;   // a row of another tab keeps no focus
+        for (SInt32 i = 0; i < (SInt32)akRows.size(); i++)
+            if (akRows[i] && akRows[i] == pTile)
+                return i;
     return -1;
+}
+
+// The row with the focus: the one highlighted row, -1 for none. A row of another tab keeps no focus.
+SInt32 SettingsPage::Hovered() const
+{
+    if (iFocus < 0 || iFocus >= (SInt32)kTiles.size() || !kTiles[iFocus].pRow || kTiles[iFocus].iVisible == 0)
+        return -1;
+    if (iFocus != PresetIndex() && kRows[iFocus].eTab != iTab)
+        return -1;
+    return iFocus;
 }
 
 SInt32 SettingsPage::RowOfID(SInt32 aiID, SInt32& riPart) const
@@ -1056,6 +1405,24 @@ void SettingsPage::Update()
         pRoot->SetNeedsUpdate(pRoot->GetNeedsUpdate() | 1);
         pRoot->UpdateClipwindows();
     }
+    // The mouse takes the focus when it moves onto a row; pad and keys move it through FocusRow. One row is highlighted.
+    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+    SInt32 iCX = pIM->GetCursorX(), iCY = pIM->GetCursorY();
+    if (iCX != iCursorX || iCY != iCursorY)
+    {
+        bool bFirst = iCursorX < 0;
+        iCursorX = iCX;
+        iCursorY = iCY;
+        std::vector<Tile*> kRowTiles(kTiles.size());
+        for (SInt32 i = 0; i < (SInt32)kTiles.size(); i++)
+            kRowTiles[i] = kTiles[i].iVisible == 0 ? 0 : kTiles[i].pRow;
+        SInt32 iUnder = bFirst ? -1 : RowUnder(kRowTiles);   // the cursor where the menu opened is no choice
+        if (iUnder >= 0 && iUnder != iFocus)
+        {
+            iFocus = iUnder;
+            pIM->SetCurrentFocusTarget(kTiles[iUnder].pRow, 0xFDD, 0);
+        }
+    }
     SInt32 iHover = Hovered();
     char acText[64];
     for (SInt32 i = 0; i < (SInt32)kTiles.size(); i++)
@@ -1072,7 +1439,7 @@ void SettingsPage::Update()
             bool bTab = kRow.eTab == iTab;
             SInt32 iSlot = kTile.iSlot - iScroll;
             bVisible = bTab && iSlot >= 0 && iSlot < iSlots;
-            float fY = iSlot * kfRowPitch;
+            float fY = iSlot * kM.fRowPitch;
             if (bVisible && kTile.fY != fY)
             {
                 kTile.fY = fY;
@@ -1085,7 +1452,7 @@ void SettingsPage::Update()
                 bool bHeading = bTab && iHeading >= 0 && iHeading < iSlots;
                 if (bHeading)
                 {
-                    kTile.pHeading->Set(Tile::eY, iHeading * kfRowPitch);
+                    kTile.pHeading->Set(Tile::eY, iHeading * kM.fRowPitch);
                     kTile.pHeading->Set(Tile::eX, 0.0f);
                 }
                 if (kTile.iHeadingVisible != (SInt8)bHeading)
@@ -1150,18 +1517,19 @@ void SettingsPage::Update()
         if (pSel && pSel->GetFloat(Tile::eAlpha) != fAlpha)
             pSel->Set(Tile::eAlpha, fAlpha);
     }
-    // The panel: the hovered row's description, and the reason it is greyed.
+    // The panel: the focused row's description and the reason it is greyed; with no focus, the tab's first row's.
     const char* apNow[3] = {"", "", ""};
-    if (iHover == PresetIndex())
+    SInt32 iDescribe = iHover >= 0 ? iHover : FirstRowOfTab();
+    if (iDescribe == PresetIndex())
     {
         apNow[0] = kConfig.pPresetLabel;
         apNow[1] = kConfig.pPresetHelp ? kConfig.pPresetHelp : "";
     }
-    else if (iHover >= 0)
+    else if (iDescribe >= 0)
     {
-        apNow[0] = kRows[iHover].pLabel;
-        apNow[1] = kRows[iHover].pHelp ? kRows[iHover].pHelp : "";
-        const char* pReason = Disabled(iHover);
+        apNow[0] = kRows[iDescribe].pLabel;
+        apNow[1] = kRows[iDescribe].pHelp ? kRows[iDescribe].pHelp : "";
+        const char* pReason = Disabled(iDescribe);
         apNow[2] = pReason ? pReason : "";
     }
     static const char* const kapPanel[3] = {"sp_help_title", "sp_help_text", "sp_help_reason"};
@@ -1219,28 +1587,8 @@ void SettingsPage::Idle()
             iScroll = iRead;
         }
     }
-    // Sliders: a value the player set (pointer on the slider, or dragging its marker) goes to the row; anything else
-    // that moved one (a push arriving late, its track resized) is not a choice, and the row's value is shown again.
+    // Sliders take their value from clicks and drags (Click, StillDown); Update shows it on the fill bar.
     UInt32 uiNow = GetTickCount();
-    for (SInt32 i = 0; i < (SInt32)kRows.size(); i++)
-    {
-        RowTiles& kTile = kTiles[i];
-        if (!kTile.pSlider || kTile.iVisible != 1)
-            continue;
-        SInt32 iRead = (SInt32)kTile.pSlider->GetFloat(Tile::eUser7);
-        if (iRead == kTile.iSliderRead)
-            continue;
-        kTile.iSliderRead = iRead;
-        bool bPlayer = (i == iDragRow && uiNow - uiDragTick < 500) || UnderMouse(kTile.pSlider);
-        if (bPlayer && !Disabled(i))
-        {
-            if (Value(i) != iRead)
-                SetValue(i, iRead);
-            kTile.iSliderPushed = iRead;
-        }
-        else if (iRead != Value(i))
-            kTile.iSliderPushed = SettingRow::kNone;   // Update pushes the value again
-    }
     if (bConfirm && (SInt32)(uiNow - uiConfirmEnd) >= 0)
         RevertApply();   // no answer
     Update();
@@ -1282,8 +1630,13 @@ bool SettingsPage::Click(SInt32 aiID)
     SInt32 iRow = RowOfID(aiID, iPart);
     if (iRow < 0)
         return aiID >= kFirstID;
+    if (iRow < (SInt32)kRows.size() && kRows[iRow].eKind == SRK_SLIDER && iPart == 3)
+    {
+        SliderFromCursor(iRow);   // between the arrows: the value under the pointer
+        return true;
+    }
     if (iRow < (SInt32)kRows.size() && kRows[iRow].eKind == SRK_SLIDER && iPart != 1 && iPart != 2)
-        return true;   // a slider row: the slider takes the clicks
+        return true;   // the row itself (A on the pad) on a slider: the arrows step it
     StepRow(iRow, iPart != 1);   // the right arrow, or the row itself (A on the pad), steps up
     return true;
 }
@@ -1335,6 +1688,7 @@ bool SettingsPage::Gamepad(Interface::enumGamepadButtons aeButton)
         {
             SInt32 iNext = Clamp(iFooterFocus + (bRight ? 1 : -1), 0, iFooter - 1);
             pInterface->SetCurrentFocusTarget(apFooter[iNext], 0xFDD, 0);
+            iFocus = -1;   // a footer button, not a row
             return true;
         }
         if (iHover < 0)
@@ -1378,7 +1732,10 @@ bool SettingsPage::Gamepad(Interface::enumGamepadButtons aeButton)
         if (iNext >= 0)
             FocusRow(iNext);
         else if (iNext == kFooter && iFooter)
+        {
             pInterface->SetCurrentFocusTarget(apFooter[iFooter - 1], 0xFDD, 0);   // Return
+            iFocus = -1;
+        }
         if (iNext != kStay)
             InterfaceManager::PlayMenuSound(3);
         return true;
@@ -1386,28 +1743,23 @@ bool SettingsPage::Gamepad(Interface::enumGamepadButtons aeButton)
     return false;
 }
 
-// Dragging a slider's marker, or the list's scroll marker, as the retail lists do.
+// Dragging a slider row between its arrows, or the list's scroll marker as the retail lists do.
 bool SettingsPage::StillDown(SInt32 aiID, Tile* apTile)
 {
     SInt32 iPart = 0;
     SInt32 iRow = RowOfID(aiID, iPart);
-    bool bSlider = iRow >= 0 && iRow < (SInt32)kRows.size() && iPart == 4;
-    if (aiID != ID_SCROLL_MARKER && !bSlider)
+    if (iRow >= 0 && iRow < (SInt32)kRows.size() && iPart == 3)
+    {
+        SliderFromCursor(iRow);
+        return true;
+    }
+    if (aiID != ID_SCROLL_MARKER)
         return false;
     Tile* pTrack = apTile ? apTile->GetParent() : 0;
     if (!pTrack || apTile->GetFloat(Tile::eUser8) == 0.0f)
         return true;
-    if (bSlider)
-    {
-        if (Disabled(iRow))
-            return true;
-        iDragRow = iRow;
-        uiDragTick = GetTickCount();
-    }
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
-    float fPos = aiID == ID_SCROLL_MARKER
-        ? ((float)pManager->GetCursorY() - pTrack->GetRealY()) / apTile->GetFloat(Tile::eUser8)
-        : ((float)pManager->GetCursorX() - pTrack->GetRealX()) / apTile->GetFloat(Tile::eUser8);
+    float fPos = ((float)pManager->GetCursorY() - pTrack->GetRealY()) / apTile->GetFloat(Tile::eUser8);
     apTile->Set(Tile::eUser9, -1000000000.0f);
     apTile->Set(Tile::eUser9, (float)(int)fPos);
     apTile->Set(Tile::eUser9, 0.0f);

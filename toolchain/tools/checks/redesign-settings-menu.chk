@@ -1,0 +1,137 @@
+# redesign-settings-menu agent check (tasks 3.1-3.3): the Video menu's layout as numbers (settings_layout.py), at
+# three windows from Save 9. A window keeps the size it starts with on macOS, so each shape is its own short run:
+#   1. the user's own window (3024x1834, 16:10) at UI Scale 100% and 150%: layout self-check, one value column, the
+#      scroll bar gap, the panel describing the first row, one highlighted row (mouse after pad, pad after mouse),
+#      Custom for an off-step value and the arrow from it, a click on a slider's bar, the footer slots through Apply
+#      and its confirmation, nine or more rows at 150%;
+#   2. a 21:9 window (3024x1296): the frame no wider than its largest width, centred;
+#   3. a 4:3 window (2400x1800) at UI Scale 150%: the stacked form, readable and inside the window, pad through tabs.
+# Shots of the Lighting and Effects tabs go to build/macos/review/redesign-settings-menu/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/redesign-settings-menu.chk
+start --save "Save 9" --label redesign-settings-menu --set Display:iUIScale=100
+wait shaders-idle
+ui open video
+expect ui.menus.0 == VideoMenu
+sh sh toolchain/tools/checks/last_log_line.sh "settings layout:"
+expect sh.line contains 20 canvases ok
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.outside == 0
+expect sh.value_spread <= 2
+expect sh.panel_title == Resolution
+expect sh.highlighted == 0
+keep before
+ui click Lighting
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.value_spread <= 2
+expect sh.outside == 0
+expect sh.scroll_gap >= 20
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/lighting-16x10-100.png
+# ---- one highlighted row: the pad, then the mouse, then the pad again
+pad DOWN
+pad DOWN
+ui hover "Sun Shadows"
+wait frames 3
+state
+expect state.focus == sp_row
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.highlighted == 1
+expect sh.panel_title == Sun Shadows
+pad DOWN
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.highlighted == 1
+expect sh.panel_title == Range
+# ---- an off-step value reads Custom and keeps its value; the right arrow goes to the next step
+set Display:iSunShadowDistance 13474
+wait frames 3
+ui find "| Range"
+expect ui.tile.text contains Custom
+get Display:iSunShadowDistance
+expect get.value == 13474
+ui click "#1182"
+get Display:iSunShadowDistance
+expect get.value == 16000
+ui find "| Range"
+expect ui.tile.text contains Extreme
+ui click Revert
+# ---- a click at 30% of a slider's bar; the arrows step it
+sh python3 toolchain/tools/checks/settings_layout.py --slider "Interior Shadows" 0.3
+expect sh.value == 3
+ui click Revert
+# ---- footer slots: Apply takes its own place, Keep takes Apply's, the others stay
+ui click Display
+sh python3 toolchain/tools/checks/settings_layout.py --resolution 1280x960
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.footer.sp_defaults == ${before.footer.sp_defaults}
+expect sh.footer.sp_revert == ${before.footer.sp_revert}
+expect sh.footer.sp_return == ${before.footer.sp_return}
+expect sh.footer.sp_apply > ${before.footer.sp_revert}
+keep pending
+ui click Apply
+wait frames 10
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.footer.sp_keep == ${pending.footer.sp_apply}
+expect sh.footer.sp_return == ${before.footer.sp_return}
+ui click Revert
+wait frames 20
+# ---- UI Scale 150%: nine or more rows, inside the window
+set Display:iUIScale 150
+wait frames 10
+ui click Lighting
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.outside == 0
+expect sh.value_spread <= 2
+expect sh.rows >= 9
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/lighting-16x10-150.png
+ui click Effects
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/effects-16x10-150.png
+set Display:iUIScale 100
+quit
+# ---- 2. ultrawide: the frame at most its largest width, centred
+start --save "Save 9" --label redesign-settings-menu-21x9 --set "Display:iSize W=3024" --set "Display:iSize H=1296" --set Display:iUIScale=100
+wait shaders-idle
+ui open video
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.outside == 0
+expect sh.window.1 ~= 1296 +- 4
+ui find sp_frame --all
+expect ui.tile.cx ~= 1512 +- 4
+expect ui.tile.w < 2400
+ui click Lighting
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/lighting-21x9.png
+ui click Effects
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/effects-21x9.png
+quit
+# ---- 3. 4:3 at UI Scale 150%: the stacked form inside the window; the pad walks the tabs and a long tab
+start --save "Save 9" --label redesign-settings-menu-4x3 --set "Display:iSize W=2400" --set "Display:iSize H=1800" --set Display:iUIScale=150
+wait shaders-idle
+ui open video
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.outside == 0
+expect sh.window.0 ~= 2400 +- 4
+expect sh.value_spread <= 2
+expect sh.rows >= 9
+pad RB
+pad RB
+ui find sp_tab2_sel --all
+expect ui.tile.alpha == 255
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+pad DOWN
+sh python3 toolchain/tools/checks/settings_layout.py
+expect sh.highlighted == 1
+expect sh.outside == 0
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/lighting-4x3-150.png
+pad LB
+pad LB
+pad LB
+ui find sp_tab5_sel --all
+expect ui.tile.alpha == 255
+shot --scale 0.5 --out build/macos/review/redesign-settings-menu/interface-4x3-150-pad.png
+quit

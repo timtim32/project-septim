@@ -985,6 +985,7 @@ const SInt32 kaiSSAORadiusSteps[] = {16, 20, 24, 28, 32, 48, 64};
 const SInt32 kaiQuarterSteps[] = {0, 25, 50, 75, 100};
 const SInt32 kaiHalfSteps[] = {0, 50, 100, 150, 200};
 const SInt32 kaiSunDistSteps[] = {4000, 6000, 8000, 12000, 16000};
+const char* const kapSunDist[] = {"Short", "Medium", "Long", "Very Long", "Extreme"};
 const SInt32 kaiSunSoftSteps[] = {0, 50, 100, 150, 200, 300};
 const SInt32 kaiVolDensitySteps[] = {25, 50, 75, 100, 150, 200, 300};
 const SInt32 kaiVolScatterSteps[] = {25, 50, 75, 100, 150, 200};
@@ -1443,8 +1444,10 @@ void BuildRows(SettingsPage& p)
     s_iRowSunShadows = p.Add(R(TAB_LIGHTING, "Sun Shadows", "Shadows from the sun for everything outdoors in daylight, "
         "in place of the original actor and canopy shadows.").Int(&iSunShadowQuality).Steps(kaiFour, 4)
         .Names(kapQuality4).Rule(NeedsEnhanced).Preset(0, 1, 2, 3));
-    p.Child(R(TAB_LIGHTING, "Range", "How far from the camera the sun shadows reach, in world units.")
-        .Int(&iSunShadowDistance).Steps(kaiSunDistSteps, N(kaiSunDistSteps)).Preset(8000, 8000, 8000, 8000)
+    p.Child(R(TAB_LIGHTING, "Range", "How far from the camera the sun shadows reach: Short 4000, Medium 6000, Long "
+        "8000, Very Long 12000 and Extreme 16000 world units.")
+        .Int(&iSunShadowDistance).Steps(kaiSunDistSteps, N(kaiSunDistSteps)).Names(kapSunDist)
+        .Preset(8000, 8000, 8000, 8000)
         .Default(8000).Flags(SRF_NEEDS_PARENT));
     p.Child(R(TAB_LIGHTING, "Softness", "The blur of the sun shadows' edges.").Int(&iSunShadowSoftness)
         .Steps(kaiSunSoftSteps, N(kaiSunSoftSteps)).Format(SVF_PERCENT).Preset(100, 100, 100, 100).Default(100)

@@ -922,10 +922,10 @@ float InterfaceManager::QUIScale()
 
 float InterfaceManager::QMenuFit(Tile* apTile)
 {
-    // Above 100% a menu wider or taller than the smaller canvas shrinks to fit. At 100% and below only the port's
-    // settings pages do (their frame is at least 1480 wide, more than a 4:3 canvas): the retail menus keep 1 there,
-    // since several reach past the canvas on purpose (the quick keys ring) or park tiles off it (the map's, 1000
-    // above), which would shrink them to a third on a wide window.
+    // Above 100% a retail menu wider or taller than the smaller canvas shrinks to fit. At 100% and below the retail
+    // menus keep 1, since several reach past the canvas on purpose (the quick keys ring) or park tiles off it (the
+    // map's, 1000 above), which would shrink them to a third on a wide window. The port's settings pages lay
+    // themselves out for the canvas and set their own fit (SettingsPage::ComputeLayout, never below 0.8) in sp_fit.
     InterfaceManager* pManager = InterfaceManager::Instance(false, false);
     Tile* pRoot = pManager ? pManager->GetMenusRoot() : 0;
     Tile* pMenu = apTile;
@@ -933,7 +933,12 @@ float InterfaceManager::QMenuFit(Tile* apTile)
         pMenu = pMenu->GetParent();
     if (!pRoot || !pMenu)
         return 1.0f;
-    if (QUIScale() <= 1.0f && !pMenu->GetChildByName("sp_frame"))
+    if (Tile* pFit = pMenu->GetChildByName("sp_fit"))
+    {
+        float fPageFit = pFit->GetFloat(Tile::eUser0);
+        return fPageFit > 0.0f && fPageFit < 1.0f ? fPageFit : 1.0f;
+    }
+    if (QUIScale() <= 1.0f)
         return 1.0f;
     // The menu's extent: its own size, else its children's (a child centred on a smaller canvas reaches past both
     // edges, so the left and top edges count too).

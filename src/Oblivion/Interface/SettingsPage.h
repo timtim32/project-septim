@@ -3,12 +3,21 @@
 // The port's building block for settings screens. A host Menu fills a SettingsPage with rows, reads the page's XML as
 // its menu file, attaches the page to the menu tile and forwards its input; the page does the rest:
 //   - tabs (click, Q/E, LB/RB), section headings, child rows indented under their parent;
-//   - arrows or a slider per row, value texts, rows greyed by a rule with the reason in a description panel;
+//   - the same control area on every row (left arrow, value, right arrow; a slider row adds a bar under its value, set
+//     by clicking or dragging between the arrows), value texts ("Custom" for a stored value off the row's steps), rows
+//     greyed by a rule with the reason in a description panel that always describes a row (the focus, else the tab's
+//     first);
 //   - an optional preset row whose level is derived from the rows (Custom when they match none);
 //   - Revert to the values at opening, Defaults for the shown tab;
 //   - pending rows that wait for Apply, then a confirmation that reverts on its own when nobody answers;
-//   - pad, keyboard and mouse navigation, scrolling, the layout from the canvas (window size and UI Scale);
-//   - harness commands and a self-check of the table at the first open.
+//   - one focused, highlighted row (the mouse takes it by moving onto a row, pad and keys move it), scrolling;
+//   - the layout from the canvas (openspec: settings-page). ComputeLayout, a pure function of the canvas size (window
+//     aspect and UI Scale), picks the first of three forms that fits with at least nine rows: wide (list and panel
+//     side by side), compact (the same with the measured label column) and stacked (the panel under the list); when
+//     none fits, the same scaled by a fit of at least 0.8, which InterfaceManager::QMenuFit reads from sp_fit. Every
+//     size and gap is in one Metrics table (kM in the .cpp), which also fills the XML template's size keys;
+//   - footer slots: Defaults and Revert left, Apply (Keep in its place) and Return right;
+//   - harness commands and a self-check of the table and of the layout for 20 canvases at the first open.
 // The art is the game's own (parchment, shared arrows, selection bars, button_long), so a page looks like the rest of
 // the interface. The page owns the ids from SettingsPage::kFirstID up; the host keeps the ones below for its own tiles.
 //
@@ -138,6 +147,29 @@ public:
     std::function<void()> OnSelfCheckBegin;   // keep engine values that rows write besides ini settings ...
     std::function<void()> OnSelfCheckEnd;     // ... and put them back
 
+    // The layout of a page for one canvas (openspec: settings-page), in canvas units. ComputeLayout is a pure function
+    // of its input, so the self-check can lay out a page for many canvases without drawing one.
+    enum LayoutForm { LF_WIDE, LF_COMPACT, LF_STACKED };
+    struct LayoutIn
+    {
+        float fCanvasW, fCanvasH;   // InterfaceManager::GetScreenWidth/Height: aspect and UI Scale, not pixels
+        bool bPreset;               // the page has a preset row above the list
+        float fLabelW;              // the widest label with its indent, measured; 0 for the metrics' default
+    };
+    struct LayoutOut
+    {
+        SInt32 eForm;               // LayoutForm
+        bool bFits;                 // inside the canvas at a fit of at least the floor, with the rows it needs
+        float fFit;                 // the page's scale about the canvas centre, 1 or less
+        float fVirtW, fVirtH;       // the canvas the page is laid out in: the canvas divided by the fit
+        float fFrameW, fFrameH;
+        float fListX, fListY, fListW, fListH, fRowW, fScrollX;
+        SInt32 iSlots;              // rows (and headings) the list shows
+        float fPanelX, fPanelY, fPanelW, fPanelH;
+        float fValueX;              // every row's value centre, from the row's left edge
+    };
+    static LayoutOut ComputeLayout(const LayoutIn& akIn);
+
     explicit SettingsPage(const Config& akConfig);
 
     // The table. Add puts a top-level row, Child one indented under the last top-level row; both return its index.
@@ -187,12 +219,12 @@ private:
     struct RowTiles
     {
         Tile* pRow;
-        Tile* pSlider;
+        Tile* pSlider;          // a slider row's fill bar (its width shows the value)
         Tile* pHeading;         // the heading above this row, when it starts one
         SInt32 iSlot;           // list slot within its tab (a heading takes one)
         SInt32 iHeadingSlot;
-        SInt32 iSliderPushed;   // last value pushed into the slider
-        SInt32 iSliderRead;     // last value read back from it
+        SInt32 iSliderPushed;   // last value the fill bar shows
+        SInt32 iSliderRead;     // unused, kept for the layout of the struct
         float fY;
         SInt8 iVisible, iDisabled, iHover, iHeadingVisible;
         char acValue[48];
@@ -216,6 +248,10 @@ private:
     bool bRefit = false;      // the frame changed size: the menu fits itself again
     SInt32 iRefitFrames = 0;
     float fCanvasW, fCanvasH;
+    float fLabelW = 0.0f;             // the measured label column the layout was made for
+    LayoutOut kLayout = {};
+    SInt32 iFocus = -1;               // the one highlighted row (mouse or pad), -1 for none
+    SInt32 iCursorX = -1, iCursorY = -1;
     std::string akShown[3];
     SInt32 iShownLeft;
     SInt32 iDragRow;                  // the slider being dragged, and when it last moved
@@ -238,6 +274,10 @@ private:
     bool UnderMouse(Tile* apTile) const;
     void StepRow(SInt32 aiRow, bool abUp);
     void PushSlider(RowTiles& akTiles, SInt32 aiValue);
+    void SliderFromCursor(SInt32 aiRow);
+    float MeasureLabels() const;
+    SInt32 FirstRowOfTab() const;
+    void SelfCheckLayout();
     void RevertApply();
     void Return();
     void Log() const;

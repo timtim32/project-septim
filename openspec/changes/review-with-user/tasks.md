@@ -35,6 +35,11 @@ user then judges it. Record the user's answer under the item. Each "no" gets a f
 - [ ] 3.2 F10 sun shadow section (add-caster-inspector): the casters line for the crosshair reference reads right
   (`shot` leaves the overlay out, so only the user sees it).
 - [ ] 3.3 F10 > Debug > Report issue (add-issue-report-bundle): a click saves a bundle as Shift+F10 does.
+- [ ] 3.4 Settings menu layout (redesign-settings-menu): the look of the new layout on the ultrawide window, at 4:3 with
+  UI Scale 150 % (the stacked form, drawn at about 0.82: is the scaled font soft?) and on a handheld if one is at hand.
+  The agent's check passed on 16:10 (100 % and 150 %), 21:9 and 4:3/150 %; shots in
+  build/macos/review/redesign-settings-menu/. Also: rows the user tuned in F10 off the menu's steps (Contact Shadows
+  52, Scattering 99, Local Lights 97, Vignette) now read Custom: is that the wanted wording?
 
 ## 4. The user's own marks and reports
 

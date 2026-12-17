@@ -53,9 +53,9 @@ Scale 150% in a 16:9 window it SHALL show at least nine rows.
 - **WHEN** UI Scale is 150% in a 16:9 window and the Lighting tab is selected
 - **THEN** at least nine rows are visible, and the frame is no flatter than the rows it shows
 
-#### Scenario: Tall window
-- **WHEN** the window is taller (for example 16:10 against 16:9) at the same UI Scale
-- **THEN** the list shows at least as many rows as in the shorter window
+#### Scenario: Smaller UI Scale
+- **WHEN** UI Scale goes from 150% to 100% in the same window
+- **THEN** the list shows at least as many rows as at 150%
 
 ### Requirement: Spacing
 Between the list and the scroll bar, between the scroll bar and the description panel, and between the frame's edge
