@@ -287,7 +287,10 @@ bool ShaderCompiler::Init(const char* cacheDir, std::string& error)
     d.setOptimizationLevel(d.options, shaderc_optimization_level_performance);
 
     std::error_code ecShipped;
-    if (!exeDir.empty() && std::filesystem::is_directory(exeDir + "VkShaders", ecShipped))
+    // VK_RHI_NO_SHIPPED_SPIRV=1: start as a release does, without the build-time SPIR-V (the releases cannot ship it).
+    const char* pNoShipped = getenv("VK_RHI_NO_SHIPPED_SPIRV");
+    if (!exeDir.empty() && !(pNoShipped && *pNoShipped == '1') &&
+        std::filesystem::is_directory(exeDir + "VkShaders", ecShipped))
         d.shippedDir = exeDir + "VkShaders";
     if (cacheDir && *cacheDir)
     {

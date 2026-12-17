@@ -41,6 +41,13 @@ refused with a message. The wizard opens again when the remembered folder is gon
 VIBLIVION_NO_FOLDER_PICKER=1 makes Browse use the own browser (checks use it). With skip on, hold Shift at start to see
 the launcher anyway. The main menu's Launcher button restarts into it.
 
+After Play the game window shows a loading screen in the launcher's style until the intro or the main menu: the
+current step, "Preparing shaders: X of Y" with a bar while the game's shaders compile, and a turning ornament, so a
+long first start never looks like a hang. The first start of a release takes longer (about 5 s more on an M-series
+Mac): a release cannot ship the game's compiled shaders, so it builds them once and keeps them in its VkShaderCache
+folder; later starts read them back. If a frame in the world still has to wait for new shaders, "Preparing shaders…"
+shows in the corner for a moment ([Display] iShaderNoticeMs, docs/settings.md).
+
 The launcher's folder (launcher.ini, Mods, Profiles, Removed) is ~/Library/Application Support/Project Septim on
 macOS, $XDG_DATA_HOME/project-septim (~/.local/share/project-septim) on Linux and the Deck, and %APPDATA%\Project
 Septim on Windows. It is never inside a "viblivion" folder: on macOS and Linux that folder becomes the user folder as

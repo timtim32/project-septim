@@ -19,6 +19,11 @@ SettingT<INISettingCollection> iRHIMaxPipelines("iRHIMaxPipelines:Display", 8192
 SettingT<INISettingCollection> iRHIWorkerThreads("iRHIWorkerThreads:Display", 1);
 SettingT<INISettingCollection> iRHIQueueDepth("iRHIQueueDepth:Display", 2);
 SettingT<INISettingCollection> iRHIUploadQueue("iRHIUploadQueue:Display", 0);
+// A frame in the world that waits longer than this for render-thread compiles shows "Preparing shaders..." for 2 s
+// (openspec: loading-screen); 0 turns the notice off.
+SettingT<INISettingCollection> iShaderNoticeMs("iShaderNoticeMs:Display", 250);
+
+int rhi::ShaderNoticeMs() { return iShaderNoticeMs.uValue.i; }
 
 rhi::Limits rhi::GetConfiguredLimits()
 {

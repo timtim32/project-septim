@@ -239,6 +239,10 @@ def main():
                 copy(f, os.path.join(stage, leaf))
         shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
         shutil.copytree(os.path.join(TC, 'luts'), os.path.join(stage, 'Data', 'LUTs'))   # color grading looks
+        # The seeded pipeline manifest (pipeline descriptions by shader hash, no game data): the start-up prewarm
+        # builds its entries while the boot screen shows (openspec: shader-preparation).
+        os.makedirs(os.path.join(stage, 'VkShaders'))
+        shutil.copyfile(os.path.join(TC, 'pipelines.manifest'), os.path.join(stage, 'VkShaders', 'pipelines.manifest'))
         open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
             HOW_TO[family].format(product=PRODUCT, slug=SLUG, version=a.version, platform=a.platform))
         ofl = os.path.join(ROOT, 'src', 'Launcher', 'fonts', 'OFL.txt')

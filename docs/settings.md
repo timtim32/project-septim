@@ -62,6 +62,8 @@ occlusion needs MSAA off (iMultiSample=0): with MSAA the overlay shows why it is
 the port:
 
 - [Display] iMaxFPS=0: frame cap, 0 for none (Video menu: Display > Frame Limit)
+- [Display] iShaderNoticeMs=250: a frame in the world that waits longer than this many ms for shaders shows
+  "Preparing shaders…" in the bottom-right corner for 2 s; 0 turns the notice off
 - [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner (Video menu: Interface >
   Show FPS)
 - [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default

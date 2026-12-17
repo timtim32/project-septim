@@ -261,6 +261,7 @@ target_include_directories(Launcher PRIVATE ${SRC} ${TP}/imgui ${SDL2_INCLUDE_DI
 # The release workflow sets VIBLIVION_VERSION (the tag's version); otherwise git describe.
 if(DEFINED ENV{VIBLIVION_VERSION} AND NOT "$ENV{VIBLIVION_VERSION}" STREQUAL "")
     string(REGEX REPLACE "^(septim-)?v" "" VIBLIVION_BUILD_VERSION "$ENV{VIBLIVION_VERSION}")
+    target_compile_definitions(Launcher PRIVATE VIBLIVION_RELEASE_BUILD=1)
 else()
     execute_process(COMMAND git describe --tags --always --dirty WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
                     OUTPUT_VARIABLE VIBLIVION_BUILD_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -444,8 +445,10 @@ if(VIBLIVION_GAME_DIR AND EXISTS "${VIBLIVION_GAME_DIR}/Data/Shaders")
     add_custom_command(OUTPUT ${VIBLIVION_VKSHADERS}/stamp.txt
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${VIBLIVION_VKSHADERS}
         COMMAND $<TARGET_FILE:shader_precompile> "${VIBLIVION_GAME_DIR}/Data/Shaders" ${VIBLIVION_VKSHADERS}
+        # The seeded pipeline manifest the releases ship (toolchain/pipelines.manifest): the prewarm builds its entries.
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/toolchain/pipelines.manifest ${VIBLIVION_VKSHADERS}/
         COMMAND ${CMAKE_COMMAND} -E touch ${VIBLIVION_VKSHADERS}/stamp.txt
-        DEPENDS shader_precompile ${VIBLIVION_SHADER_PACKAGES}
+        DEPENDS shader_precompile ${VIBLIVION_SHADER_PACKAGES} ${CMAKE_SOURCE_DIR}/toolchain/pipelines.manifest
         COMMENT "Precompiling the game's shaders to SPIR-V")
     add_custom_target(VkShaders ALL DEPENDS ${VIBLIVION_VKSHADERS}/stamp.txt)
 else()

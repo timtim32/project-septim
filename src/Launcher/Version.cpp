@@ -5,5 +5,13 @@
 
 namespace launcher
 {
+std::string ReleaseVersion()
+{
+#ifdef VIBLIVION_RELEASE_BUILD
+    return product::kVersion;
+#else
+    return std::string();
+#endif
+}
 std::string ProductLine() { return std::string(product::kProductName) + " " + product::kVersion; }
 }  // namespace launcher

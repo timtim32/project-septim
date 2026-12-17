@@ -8,6 +8,12 @@ The CMake option VIBLIVION_DEV_TOOLS (default ON) builds the development tools: 
 shader reload. Release packages are built with -DVIBLIVION_DEV_TOOLS=OFF; package_release.py refuses a Linux or macOS
 build that has them, and the Windows build (build_x64.py) never does.
 
+Before a release, reseed the pipeline manifest the releases ship (toolchain/pipelines.manifest, pipeline descriptions
+by shader hash, no game data): one short City Isle run with an empty cache, then copy the run's manifest:
+`VK_RHI_SHADER_CACHE=<empty folder> vibctl start --save "Save 9"`, wait 20 s in the world, `vibctl quit`, and copy
+`<empty folder>/pipelines.manifest` over toolchain/pipelines.manifest. A local release build (as for the macOS zip)
+needs VIBLIVION_VERSION=septim-v<version> set when CMake configures, so the binary names its own pipeline cache file.
+
 ## Shader sources
 
 The renderer's hand-written GLSL is in src/RHI/Vulkan/shaders/, one file per source, in folders by pass

@@ -16,5 +16,8 @@ struct Fonts
         // aScale: design to window points; aDpi: window points to pixels.
     void Load(float aScale, float aDpi);
     static const char* Source();   // "embedded", "system", "built-in"
+    // The embedded TTF data, for the renderer's boot screen: 0 Cinzel Bold, 1 EB Garamond, 2 EB Garamond Italic.
+    // False when the fonts are not embedded.
+    static bool Embedded(int aiKind, const unsigned char** appData, int* apiSize);
 };
 }  // namespace launcher

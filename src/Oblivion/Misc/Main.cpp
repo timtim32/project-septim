@@ -788,6 +788,7 @@ class NiAVObject;
 #include "Oblivion/Misc/HitReaction.h"
 #include "Oblivion/Misc/PlayerOptions.h"
 #include "Launcher/Launcher.h"
+#include "Launcher/Fonts.h"
 #include "Launcher/ModOverlay.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/WeaponSweep.h"
@@ -2657,6 +2658,9 @@ static void DebugOverlayTick()
         AddCheatToggles("Cheats/Render", kaRenderCheats, sizeof(kaRenderCheats) / sizeof(kaRenderCheats[0]));
     }
     overlay::RunActions();
+    // The renderer's "Preparing shaders..." notice shows over the world only, not over menus (openspec: loading-screen).
+    rhi::SetShaderNoticeAllowed(pPlayer && pPlayer->GetParentCell() && !Interface::GetMenuMode() &&
+                                !Interface::GetLoadingMenuVisible());
     static bool s_bPresetChecked;
     if (!s_bPresetChecked && rhi::g_pActiveDevice)
     {
@@ -8150,6 +8154,14 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         return 0;
 #endif
 #ifdef VIBLIVION
+    rhi::SetCacheTag(launcher::ReleaseVersion().c_str());   // a release keeps its own pipeline cache file
+    for (int i = 0; i < 3; i++)   // the launcher's fonts for the renderer's boot screen (openspec: loading-screen)
+    {
+        const unsigned char* pFont = nullptr;
+        int iFontSize = 0;
+        if (launcher::Fonts::Embedded(i, &pFont, &iFontSize))
+            rhi::SetBootFont((rhi::BootFontKind)i, pFont, iFontSize);
+    }
     FpsUnlock::Init();
 #endif
 #ifdef VIBLIVION_OBSE
@@ -9507,6 +9519,19 @@ UInt32 BSStringT<char>::GetLength() const
 // FUNCTION PC1.2.1 0x00404EE0 XB1.2.1 - PC1.2 0x00404F10 PC1.1 0x00404730 PC1.0 0x00404740 XB1.0 ?.
 void SendInitFlowMessage(const char* format, ...)
 {
+#ifdef VIBLIVION
+    // The boot screen's step (openspec: loading-screen), from the engine's own start-up messages.
+    static const char* const kaSteps[][2] = {
+        {"Initializing Renderer...", "Starting the renderer"}, {"Initializing Shader System...", "Preparing shaders"},
+        {"Initializing Sky...", "Starting the game"},          {"Loading Files...", "Loading game data"},
+        {"Initializing Player...", "Starting the game"},       {"Loading initial area...", "Starting the game"},
+    };
+    for (const auto& k : kaSteps)
+        if (!strcmp(format, k[0]))
+            rhi::BootStep(k[1]);
+    if (!strcmp(format, "Begin Idle loop..."))
+        rhi::BootDone();   // the intro or the main menu comes next
+#endif
     va_list args;
     va_start(args, format);
     MessageHandler::VSend(M_INITFLOW, format, args);

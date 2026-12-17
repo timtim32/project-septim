@@ -1044,6 +1044,11 @@ struct Limits
     uint32_t uploadQueue;      // iRHIUploadQueue: 0 auto, 1 graphics queue only (one queue family), 2 no upload stream
 };
 Limits GetConfiguredLimits();
+// [Display] iShaderNoticeMs (default 250): a world frame waiting longer for render-thread compiles shows the
+// "Preparing shaders..." notice; 0 off.
+int ShaderNoticeMs();
+// The engine, once a frame: whether the world is on screen without a menu over it (the notice shows only then).
+void SetShaderNoticeAllowed(bool bAllowed);
 
 // A screenshot's crop (back-buffer pixels, x1/y1 exclusive; x1 == 0: the whole image) and scale (a box filter down,
 // 1 = as is), applied before the PNG is written.
@@ -1104,6 +1109,28 @@ struct FrameStats
 FrameStats TakeFrameStats();
 // Running totals for controllers that must not reset the overlay's figures: presents, and GPU fence waits in ms.
 void GetFrameTotals(uint64_t& auiPresents, double& afGpuWaitMs);
+// The boot screen (openspec: loading-screen) the renderer shows from device creation until the game's first frame.
+// BootStep names the current start-up step (a string that stays valid), with a count when it has one (total 0: none);
+// any thread may call it. SetBootFont hands the renderer the launcher's fonts (TTF data that stays valid), before the
+// device is created; without them it uses Dear ImGui's built-in font.
+enum BootFontKind
+{
+    BOOT_FONT_TITLE,
+    BOOT_FONT_BODY,
+    BOOT_FONT_ITALIC,
+    BOOT_FONT_COUNT
+};
+void SetBootFont(BootFontKind eKind, const void* pData, int iSize);
+void BootStep(const char* pStep, uint32_t uiDone = 0, uint32_t uiTotal = 0);
+// The game is ready to show its own frames (its idle loop starts): the boot screen ends at the next Present. Until
+// then the game's presents are submitted but not shown.
+void BootDone();
+// The next Present is a frame the player should see during start-up (an intro movie frame, a static screen): it is
+// shown, and the boot screen fills in only where no such frame came for 250 ms.
+void BootShowNextFrame();
+// Before the device is created: a release's version, which names its pipeline cache file (pipelines-<tag>.bin) so it
+// never reads another build's cache; empty (development builds) keeps pipelines.bin.
+void SetCacheTag(const char* pTag);
 // After WinMain: saves the pipeline cache and destroys the device and instance the game never releases.
 void ShutdownForExit();
 

@@ -1,0 +1,28 @@
+# add-loading-feedback agent check (tasks 5.2-5.4): one short City Isle run (Save 9, 60 fps, sound off) started as a
+# release starts the first time: no build-time SPIR-V, an empty SPIR-V cache, the shipped pipeline manifest, a
+# release's cache file name, and the user's large development pipeline cache in the cache folder. Shots of the boot
+# screen and the shader notice in build/macos/review/add-loading-feedback/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/add-loading-feedback.chk
+#
+sh python3 -I toolchain/tools/checks/loading_feedback.py
+# ---- the boot screen: within a second, at least four frames a second, until the game's own first frame
+expect sh.first_boot_ms < 1000
+expect sh.longest_gap_ms < 260
+expect sh.boot_frames > 5
+expect sh.step_game_data == true
+expect sh.count_grows == true
+# ---- every start-up shader built before the game's frames show
+expect sh.shaders_total > 500
+expect sh.shaders_all_done == true
+# ---- the pipeline cache: the release's own file, in the background; another build's file is never read
+expect sh.cache_file == pipelines-check.bin
+expect sh.cache_result == loaded
+expect sh.other_cache_read == false
+# ---- the shipped manifest is prewarmed
+expect sh.shipped_entries > 50
+expect sh.prewarm_all_built == true
+# ---- no long compile frames left in the world
+expect sh.world_compile_max_ms < 250
+# ---- shots for the agent to look at
+expect sh.shot_count == true
+expect sh.shot_notice == true

@@ -1135,7 +1135,12 @@ bool Movie::Pass(bool abSkippable, bool abLoop)
     if (renderer->m_eFrameState != 1)
         ((rhi::Device*)dxDevice)->EndScene();
     if (this->ePlayingState != MOVIE_PLAYING_BACKGROUND)
+    {
+#ifdef VIBLIVION
+        rhi::BootShowNextFrame();   // the intro shows through the boot screen (openspec: loading-screen)
+#endif
         ((rhi::Device*)dxDevice)->Present(0, 0, 0, 0);
+    }
     renderer->SetVertexFormat(D3DFVF_XYZRHW | D3DFVF_TEX1);
     if (iFrameCount < pBink->Frames || abLoop)
         return true;
@@ -1385,6 +1390,9 @@ void MoviePlayer::ShowStaticScreen(char* apPath)
     device->SetTexture(0, texture);
     DrawTile(device, x, 0.0f, 1.0f, 1.0f, (SInt32)(Renderer::GetScreenWidth() - x * 2.0f), Renderer::GetScreenHeight());
     device->EndScene();
+#endif
+#ifdef VIBLIVION
+    rhi::BootShowNextFrame();   // the static screen (the legal page) shows through the boot screen
 #endif
     device->Present(0, 0, 0, 0);
     UInt32 end = (UInt32)((float)GetTickCount() + MoviePlayer::fStaticScreenWaitTime.uValue.f * 1000.0f);

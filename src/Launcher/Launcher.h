@@ -75,6 +75,8 @@ bool Run();
 bool Restart();
 // "Project Septim <version>", for the main menu's version line.
 std::string ProductLine();
+// The version of a release build (the tag build sets VIBLIVION_VERSION), empty for development builds.
+std::string ReleaseVersion();
 // Whether this run shows the launcher at all (false in development runs).
 bool Enabled();
 State& Get();

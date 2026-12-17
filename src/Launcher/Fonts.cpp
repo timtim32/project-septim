@@ -44,6 +44,31 @@ ImFont* FromMemory(const unsigned char* apData, int aiSize, float aSize)
 
 const char* Fonts::Source() { return s_pSource; }
 
+bool Fonts::Embedded(int aiKind, const unsigned char** appData, int* apiSize)
+{
+#ifdef LAUNCHER_FONTS_EMBEDDED
+    switch (aiKind)
+    {
+        case 0:
+            *appData = kCinzelBold;
+            *apiSize = (int)sizeof(kCinzelBold);
+            return true;
+        case 1:
+            *appData = kEBGaramond;
+            *apiSize = (int)sizeof(kEBGaramond);
+            return true;
+        case 2:
+            *appData = kEBGaramondItalic;
+            *apiSize = (int)sizeof(kEBGaramondItalic);
+            return true;
+        default: break;
+    }
+#else
+    (void)aiKind, (void)appData, (void)apiSize;
+#endif
+    return false;
+}
+
 void Fonts::Load(float aScale, float aDpi)
 {
     ImGuiIO& io = ImGui::GetIO();

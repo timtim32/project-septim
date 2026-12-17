@@ -181,47 +181,20 @@ bool VulkanDevice::InitDrawResources(std::string& error)
         error = "pipeline layout";
         return false;
     }
-    // Pipeline cache, persisted next to the SPIR-V cache (the driver validates the header).
+    // Pipeline cache, persisted next to the SPIR-V cache. The device starts with an empty cache: a driver may
+    // compile everything in a saved cache inside vkCreatePipelineCache (MoltenVK compiles every Metal library), which
+    // held a release start on a black screen for minutes with a large development cache. The saved cache is loaded on
+    // a thread of its own (LoadPipelineCacheMain) and replaces the empty one when the driver is done. A release keeps
+    // its own file (pipelines-<version>.bin), so it never reads another build's cache.
     const char* pCacheDir = getenv("VK_RHI_SHADER_CACHE");
-    m_kPipelineCachePath = std::string(pCacheDir && *pCacheDir ? pCacheDir : "VkShaderCache") + "/pipelines.bin";
-    std::vector<char> kCacheData;
-    if (FILE* f = fopen(m_kPipelineCachePath.c_str(), "rb"))
-    {
-        fseek(f, 0, SEEK_END);
-        long n = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (n > 0)
-        {
-            kCacheData.resize((size_t)n);
-            if (fread(kCacheData.data(), 1, (size_t)n, f) != (size_t)n)
-                kCacheData.clear();
-        }
-        fclose(f);
-    }
-    // Header check (VkPipelineCacheHeaderVersionOne): another GPU or driver means a cold cache, not a driver's guess.
-    if (!kCacheData.empty())
-    {
-        uint32_t auiHeader[4] = {};
-        bool bOk = kCacheData.size() >= 32;
-        if (bOk)
-            memcpy(auiHeader, kCacheData.data(), 16);
-        bOk = bOk && auiHeader[1] == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && auiHeader[2] == m_kProps.vendorID &&
-              auiHeader[3] == m_kProps.deviceID && !memcmp(kCacheData.data() + 16, m_kProps.pipelineCacheUUID, VK_UUID_SIZE);
-        if (!bOk)
-        {
-            Log("Vulkan: pipeline cache %s is for another device or driver; starting empty", m_kPipelineCachePath.c_str());
-            kCacheData.clear();
-        }
-    }
+    m_kPipelineCachePath = std::string(pCacheDir && *pCacheDir ? pCacheDir : "VkShaderCache") +
+                           (g_kCacheTag.empty() ? std::string("/pipelines.bin") : "/pipelines-" + g_kCacheTag + ".bin");
     VkPipelineCacheCreateInfo kCache = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    kCache.initialDataSize = kCacheData.size();
-    kCache.pInitialData = kCacheData.empty() ? 0 : kCacheData.data();
-    if (vkCreatePipelineCache(m_hDevice, &kCache, 0, &m_hPipelineCache) != VK_SUCCESS)
-    {
-        kCache.initialDataSize = 0;
-        kCache.pInitialData = 0;
-        vkCreatePipelineCache(m_hDevice, &kCache, 0, &m_hPipelineCache);
-    }
+    VkPipelineCache hCache = VK_NULL_HANDLE;
+    vkCreatePipelineCache(m_hDevice, &kCache, 0, &hCache);
+    m_hPipelineCache = hCache;
+    m_bPipelineCacheLoaded = false;
+    m_kPipelineCacheLoader = std::thread([this] { LoadPipelineCacheMain(); });
 
     if (!CreateBuffer(64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, m_kNullVertexBuffer))
     {
@@ -250,10 +223,77 @@ bool VulkanDevice::InitDrawResources(std::string& error)
     return true;
 }
 
+void VulkanDevice::LoadPipelineCacheMain()
+{
+    LARGE_INTEGER kFreq, kStart, kNow;
+    QueryPerformanceFrequency(&kFreq);
+    QueryPerformanceCounter(&kStart);
+    const size_t uiMaxBytes = (size_t)256 * 1024 * 1024;
+    std::vector<char> kData;
+    const char* pResult = "no saved cache";
+    if (FILE* f = fopen(m_kPipelineCachePath.c_str(), "rb"))
+    {
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (n > 0 && (size_t)n > uiMaxBytes)
+            pResult = "skipped: larger than 256 MB";
+        else if (n > 0)
+        {
+            kData.resize((size_t)n);
+            if (fread(kData.data(), 1, (size_t)n, f) != (size_t)n)
+                kData.clear();
+        }
+        fclose(f);
+    }
+    // Header check (VkPipelineCacheHeaderVersionOne): another GPU or driver means a cold cache, not a driver's guess.
+    if (!kData.empty())
+    {
+        uint32_t auiHeader[4] = {};
+        bool bOk = kData.size() >= 32;
+        if (bOk)
+            memcpy(auiHeader, kData.data(), 16);
+        bOk = bOk && auiHeader[1] == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && auiHeader[2] == m_kProps.vendorID &&
+              auiHeader[3] == m_kProps.deviceID && !memcmp(kData.data() + 16, m_kProps.pipelineCacheUUID, VK_UUID_SIZE);
+        if (!bOk)
+        {
+            pResult = "skipped: for another device or driver";
+            kData.clear();
+        }
+    }
+    if (!kData.empty())
+    {
+        VkPipelineCacheCreateInfo kCache = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        kCache.initialDataSize = kData.size();
+        kCache.pInitialData = kData.data();
+        VkPipelineCache hLoaded = VK_NULL_HANDLE;
+        if (vkCreatePipelineCache(m_hDevice, &kCache, 0, &hLoaded) == VK_SUCCESS)
+        {
+            // Pipelines created meanwhile went into the empty cache: merge it into the loaded one (private to this
+            // thread, so no other thread touches the destination), then switch. A pipeline created between the
+            // merge and the switch is missing from the saved cache only; the first cache stays alive (other threads
+            // may be inside a create call with it) until the device goes.
+            VkPipelineCache hFirst = m_hPipelineCache;
+            vkMergePipelineCaches(m_hDevice, hLoaded, 1, &hFirst);
+            m_hPipelineCache = hLoaded;
+            m_hFirstPipelineCache = hFirst;
+            pResult = "loaded";
+        }
+        else
+            pResult = "skipped: the driver refused it";
+    }
+    QueryPerformanceCounter(&kNow);
+    Log("Vulkan: pipeline cache %s: %s (%zu KB) in %.0f ms, in the background", m_kPipelineCachePath.c_str(), pResult,
+        kData.size() / 1024, (kNow.QuadPart - kStart.QuadPart) * 1000.0 / kFreq.QuadPart);
+    m_bPipelineCacheLoaded = true;
+}
+
 void VulkanDevice::SavePipelineCache()
 {
     size_t n = 0;
-    if (!m_hPipelineCache || vkGetPipelineCacheData(m_hDevice, m_hPipelineCache, &n, 0) != VK_SUCCESS || !n ||
+    // Until the saved cache is loaded, saving would replace it with the few pipelines of this run.
+    if (!m_bPipelineCacheLoaded || !m_hPipelineCache ||
+        vkGetPipelineCacheData(m_hDevice, m_hPipelineCache, &n, 0) != VK_SUCCESS || !n ||
         (m_kLimits.pipelineCacheMB && n > ((size_t)m_kLimits.pipelineCacheMB << 20)))
         return;
     std::vector<char> kData(n);
@@ -495,10 +535,18 @@ void VulkanDevice::DestroyDrawResources()
     m_kDummyCube.Destroy();
     m_kDummy3D.Destroy();
     DestroyBuffer(m_kNullVertexBuffer);
+    if (m_kPipelineCacheLoader.joinable())
+        m_kPipelineCacheLoader.join();
     if (m_hPipelineCache)
     {
         SavePipelineCache();
         vkDestroyPipelineCache(m_hDevice, m_hPipelineCache, 0);
+        m_hPipelineCache = VK_NULL_HANDLE;
+    }
+    if (m_hFirstPipelineCache)
+    {
+        vkDestroyPipelineCache(m_hDevice, m_hFirstPipelineCache, 0);
+        m_hFirstPipelineCache = VK_NULL_HANDLE;
     }
     if (m_hPipelineLayout)
         vkDestroyPipelineLayout(m_hDevice, m_hPipelineLayout, 0);

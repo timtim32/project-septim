@@ -210,6 +210,16 @@ void VulkanDevice::ProfFrameEnd(int64_t iCpuFrameTicks)
     m_kMutex.m_iWaitTicks = 0;
     if (m_kProf.pipelinesCreated || m_kProf.shadersCompiled)
     {
+        double fCompileMs = (m_kProf.pipelineTicks + m_kProf.shaderTicks) * fMs;
+        int iNoticeMs = ShaderNoticeMs();
+        if (iNoticeMs > 0 && fCompileMs > iNoticeMs && ShaderNoticeAllowed())
+        {
+            bool bNew = !ShaderNoticeShowing();
+            ShowShaderNotice();
+            if (bNew)
+                Log("Vulkan: shader notice shown: frame %llu waited %.0f ms for compiles",
+                    (unsigned long long)m_uiPresents, fCompileMs);
+        }
         static int s_iLogged;
         if (s_iLogged++ < 200)
             Log("Vulkan: render-thread compile in frame %llu: %u pipelines (%.2f ms), %u shaders (%.2f ms), frame %.2f ms",

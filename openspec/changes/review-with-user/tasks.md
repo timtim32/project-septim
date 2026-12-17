@@ -90,6 +90,14 @@ wizard-gone, launcher-after-wizard).
 - [ ] 5b.4 The Steam Deck in Game Mode: Browse opens the own folder browser, and the pad walks to the game on the SD
   card and uses it.
 
+## 5c. Loading screen (add-loading-feedback)
+
+- [ ] 5c.1 A real first start of the release on this Mac (a fresh folder, no VkShaderCache): the loading screen's look
+  (shots in build/macos/review/add-loading-feedback/), that it never looks stuck, and how long it takes.
+- [ ] 5c.2 The same on Windows and on the Steam Deck (Game Mode, fullscreen): the screen fills the window, the text is
+  readable, and the intro or main menu follows without a black wait.
+- [ ] 5c.3 The "Preparing shaders…" notice: noticeable but not in the way, and whether 250 ms is the right threshold.
+
 ## 6. Follow-ups
 
 - [ ] 6.0 Found by the agent, to decide with the user: in the free camera left on by a mark, the point-light slots in

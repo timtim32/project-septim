@@ -36,8 +36,11 @@ every device (`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core), `V
   set 1), samplers (push descriptors in set 0), vertex/index binding.
 - `VkPipelines.cpp`: pipelines. With GPL the vertex/pixel shader parts are compiled when the engine creates the shader
   and a draw only links; a worker thread builds the link-time-optimised pipeline and swaps it in. The pipeline cache
-  is saved to `VkShaderCache/pipelines.bin`; a cache whose header names another vendor, device or pipeline-cache UUID
-  is discarded.
+  is saved to `VkShaderCache/pipelines.bin` (`pipelines-<version>.bin` for a release, from `rhi::SetCacheTag`, so a
+  release never reads another build's cache); a cache whose header names another vendor, device or pipeline-cache UUID,
+  or one over 256 MB, is not read. The device starts with an empty cache and a thread loads the saved one, merges the
+  start-up cache into it and switches to it (a driver may compile everything in a cache while loading it: MoltenVK held
+  a release start for minutes with a 64 MB development cache). Saving waits until that load is done.
 - `VkPrewarm.cpp`: pipeline manifest and start-up prewarm. Every pipeline a draw creates is recorded (shaders by GLSL
   hash, fixed function by generator key, plus the state key) in `VkShaderCache/pipelines.manifest`. At device
   creation a thread loads it and the shipped manifest (`<exe dir>/VkShaders/pipelines.manifest`) and, as soon as each
@@ -45,8 +48,24 @@ every device (`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core), `V
   fragment-output libraries are built too) while the engine initialises and the main menu runs. Results are merged at
   Present; a draw never waits for the prewarm. At most 3/4 of `iRHIMaxPipelines` are prewarmed. The game exits
   without tearing the device down, so the manifest and pipeline cache are saved every 15 s when new pipelines appeared.
-  `suite.py --seed-pipelines` records the manifest from scratch over city, travel and interior and keeps it as
-  `build/x64/pipelines.manifest`; `build_x64.py` ships it in `VkShaders`. `VK_RHI_NO_PREWARM=1` turns it off.
+  The shipped manifest is `toolchain/pipelines.manifest` (seeded from one City Isle run with an empty cache; reseed it
+  the same way before a release); CMake copies it into `VkShaders`, `package_release.py` ships it in every release and
+  `build_x64.py` installs it unless `suite.py --seed-pipelines` left a `build/x64/pipelines.manifest`.
+  `VK_RHI_NO_PREWARM=1` turns it off.
+- `VkBootScreen.cpp`: the boot screen. From device creation until the game's start-up is done the render worker
+  presents a loading screen of its own whenever it is idle (at most every 200 ms): the launcher's colours and fonts
+  (`rhi::SetBootFont`), the step (`rhi::BootStep`, mapped from the engine's start-up messages), "Preparing shaders: X
+  of Y" while package shaders compile on the shader workers, and a turning ornament. It is built with a Dear ImGui draw
+  list without a context and drawn with the debug overlay's pipeline straight onto the swapchain image. The game's
+  presents before `rhi::BootDone` (its idle loop) are submitted but not shown, except intro movie frames and the
+  legal page (`rhi::BootShowNextFrame`, from MoviePlayer), which show with the boot screen filling gaps of 250 ms; `BootDone` waits until every queued
+  shader is built and then up to 3 s for the prewarm. A release also keeps its own manifest
+  (`pipelines-<version>.manifest`). In the world, a frame that waits longer than
+  `[Display] iShaderNoticeMs` (250) for render-thread compiles shows "Preparing shaders…" in the corner for 2 s, when
+  the engine reports the world on screen without a menu (`rhi::SetShaderNoticeAllowed`). `VK_RHI_NO_BOOT_SCREEN=1`
+  turns the boot screen off; `VK_RHI_BOOT_TRACE=1` logs every boot frame. For checks, `VK_RHI_NO_SHIPPED_SPIRV=1`
+  starts without the build-time SPIR-V (as a release), `VK_RHI_CACHE_TAG` stands in for a release's version,
+  `VK_RHI_BOOT_SHOT=<prefix>` writes boot-frame shots and `VK_RHI_NOTICE_IN_SHOTS=1` puts the notice in screenshots.
 - `DxsoTranslator.cpp`: D3D9 shader bytecode (vs/ps 1.1-3.0) to GLSL; `ShaderCompiler.cpp`: GLSL to SPIR-V with
   shaderc (`shaderc_shared.dll`, loaded at run time) and a SPIR-V disk cache.
 - Engine shaders never compile on the render thread: `CreateVertexShader`/`CreatePixelShader` queue translation,
@@ -160,6 +179,12 @@ Start-up: with the build-time SPIR-V a cold first launch (no `VkShaderCache`) co
 render thread before the first present (168 ms, 0.7 ms warm) instead of 657 package shaders (23 s). The longest
 frame before the main menu is the engine's own data load (frame 3: 8.1 s cold, 7.1 s warm), which is not
 shader work.
+
+Release-like first start (2026-12-17, this Mac, `add-loading-feedback.chk`: no build-time SPIR-V, empty cache, the
+shipped manifest, Save 9): the boot screen shows 0.11 s after the device and holds 5.4 s at most 232 ms between frames;
+653 package shaders build on the shader workers in 4.9 s, the 94-entry manifest is prewarmed meanwhile, and the
+longest render-thread compile frame in the world afterwards is 84 ms. Before (no wait, no manifest) the main menu came
+with 169 of 653 shaders built and world frames compiled for up to 400 ms.
 
 ## Memory limits
 

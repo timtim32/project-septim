@@ -127,6 +127,15 @@ void VulkanDevice::WorkerMain()
         {
             std::unique_lock<std::mutex> kLock(m_kCsMutex);
             g_pWorkerStage = "idle";
+            // While the boot screen is up, an idle worker wakes every 50 ms to present it (BootTick).
+            while (m_bBootActive && !m_bCsStop && m_kCsQueue.empty())
+                if (!m_kCsCv.wait_for(kLock, std::chrono::milliseconds(50),
+                                      [this] { return m_bCsStop || !m_kCsQueue.empty(); }))
+                {
+                    kLock.unlock();
+                    BootTick();
+                    kLock.lock();
+                }
             m_kCsCv.wait(kLock, [this] { return m_bCsStop || !m_kCsQueue.empty(); });
             g_pWorkerStage = "recording";
             if (m_kCsQueue.empty())
@@ -139,6 +148,8 @@ void VulkanDevice::WorkerMain()
             std::lock_guard<std::mutex> kLock(m_kCsMutex);
             m_kCsFree.push_back(c);
         }
+        if (m_bBootActive)
+            BootTick();
     }
 }
 

@@ -175,6 +175,25 @@ void VulkanDevice::RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImag
     if (m_bOvFailed || kFrame.size() < sizeof(OverlayFrame) || !pFont || !pFont->hasImage || !pFont->img.sampledView ||
         !hView)
         return;
+    EndRendering();
+    VkPipeline hPipe = EnsureOverlayPass() ? OverlayPipeline(kTarget.format, kTarget.samples) : VK_NULL_HANDLE;
+    if (!hPipe)
+    {
+        m_bOvFailed = true;
+        Log("Vulkan: debug overlay unavailable (pipeline creation failed)");
+        return;
+    }
+    Transition(hCmd, kTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    kTarget.lastUse = kTarget.lastMainUse = m_uiSerial;
+    DrawOverlayBlob(hCmd, kFrame, pFont, hView, hPipe, kTarget.width, kTarget.height, nullptr);
+}
+
+void VulkanDevice::DrawOverlayBlob(VkCommandBuffer hCmd, const std::vector<uint8_t>& kFrame, TexStorage* pFont,
+                                   VkImageView hView, VkPipeline hPipe, uint32_t uiW, uint32_t uiH,
+                                   const VkClearValue* pClear)
+{
+    if (kFrame.size() < sizeof(OverlayFrame))
+        return;
     OverlayFrame kHead;
     memcpy(&kHead, kFrame.data(), sizeof(kHead));
     size_t uiCmdBytes = (size_t)kHead.commandCount * sizeof(OverlayCommand);
@@ -186,18 +205,9 @@ void VulkanDevice::RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImag
     const OverlayCommand* pCmds = (const OverlayCommand*)(kFrame.data() + sizeof(kHead));
     const uint8_t* pVtx = kFrame.data() + sizeof(kHead) + uiCmdBytes;
     const uint8_t* pIdx = pVtx + uiVtxBytes;
-
-    EndRendering();
-    VkPipeline hPipe = EnsureOverlayPass() ? OverlayPipeline(kTarget.format, kTarget.samples) : VK_NULL_HANDLE;
     VkBuffer hVB = VK_NULL_HANDLE, hIB = VK_NULL_HANDLE;
     VkDeviceSize uiVBOff = 0, uiIBOff = 0;
     uint8_t *pVBMap = 0, *pIBMap = 0;
-    if (!hPipe)
-    {
-        m_bOvFailed = true;
-        Log("Vulkan: debug overlay unavailable (pipeline creation failed)");
-        return;
-    }
     if (!RingAlloc(uiVtxBytes, 16, hVB, uiVBOff, pVBMap) || !RingAlloc(uiIdxBytes, 16, hIB, uiIBOff, pIBMap))
         return;
     memcpy(pVBMap, pVtx, uiVtxBytes);
@@ -207,24 +217,24 @@ void VulkanDevice::RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImag
     if (pFont->img.layout != eFontLayout)
         Transition(hCmd, pFont->img, eFontLayout);
     pFont->img.lastUse = pFont->img.lastMainUse = m_uiSerial;
-    Transition(hCmd, kTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    kTarget.lastUse = kTarget.lastMainUse = m_uiSerial;
 
     VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     kAtt.imageView = hView;
     kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    kAtt.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    kAtt.loadOp = pClear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    if (pClear)
+        kAtt.clearValue = *pClear;
     VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
-    kPass.renderArea = {{0, 0}, {kTarget.width, kTarget.height}};
+    kPass.renderArea = {{0, 0}, {uiW, uiH}};
     kPass.layerCount = 1;
     kPass.colorAttachmentCount = 1;
     kPass.pColorAttachments = &kAtt;
     vkCmdBeginRendering(hCmd, &kPass);
     vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hPipe);
-    VkViewport vp = {0.0f, 0.0f, (float)kTarget.width, (float)kTarget.height, 0.0f, 1.0f};
+    VkViewport vp = {0.0f, 0.0f, (float)uiW, (float)uiH, 0.0f, 1.0f};
     vkCmdSetViewport(hCmd, 0, 1, &vp);
-    float afPC[4] = {2.0f / kTarget.width, 2.0f / kTarget.height, -1.0f, -1.0f};
+    float afPC[4] = {2.0f / uiW, 2.0f / uiH, -1.0f, -1.0f};
     vkCmdPushConstants(hCmd, m_hOvPipeLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(afPC), afPC);
     VkDescriptorImageInfo kImg = {m_hOvSampler, pFont->img.sampledView, eFontLayout};
     VkWriteDescriptorSet kWrite = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -239,7 +249,7 @@ void VulkanDevice::RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImag
     {
         const OverlayCommand& c = pCmds[i];
         float fX0 = std::max(0.0f, c.clip[0]), fY0 = std::max(0.0f, c.clip[1]);
-        float fX1 = std::min((float)kTarget.width, c.clip[2]), fY1 = std::min((float)kTarget.height, c.clip[3]);
+        float fX1 = std::min((float)uiW, c.clip[2]), fY1 = std::min((float)uiH, c.clip[3]);
         if (fX1 <= fX0 || fY1 <= fY0 || !c.indexCount ||
             (uint64_t)c.indexOffset + c.indexCount > kHead.indexCount || c.vertexOffset >= kHead.vertexCount)
             continue;

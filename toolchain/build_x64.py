@@ -205,6 +205,8 @@ def launcher_units(flags_base, inc, file_filter):
     fonts = [os.path.join(LAUNCHER_DIR, 'fonts', f) for f in
              ('Cinzel-Bold.ttf', 'EBGaramond-Regular.ttf', 'EBGaramond-Italic.ttf')]
     defines = ['/DNOMINMAX', '/DVIBLIVION_BUILD_VERSION="%s"' % build_version()]
+    if os.environ.get('VIBLIVION_VERSION'):
+        defines.append('/DVIBLIVION_RELEASE_BUILD=1')   # names the release's own pipeline cache file
     if all(os.path.exists(f) for f in fonts):
         inc_file = os.path.join(generated, 'launcher_fonts.inc')
         if not os.path.exists(inc_file) or any(os.path.getmtime(f) > os.path.getmtime(inc_file) for f in fonts):
@@ -338,8 +340,11 @@ def precompile_shaders(env):
     stamp = os.path.join(dst, 'stamp.txt')
     key = f'{os.path.getmtime(exe)}|' + '|'.join(f'{f}:{os.path.getsize(os.path.join(shaders, f))}'
                                                   for f in sorted(os.listdir(shaders)) if f.endswith('.sdp'))
-    # Pipeline manifest seeded from a suite run (suite.py --seed-pipelines); the game prewarms its entries.
+    # Pipeline manifest seeded from a suite run (suite.py --seed-pipelines) if there is one, else the committed one
+    # (toolchain/pipelines.manifest, which the releases ship); the game prewarms its entries.
     manifest = os.path.join(OUT, 'pipelines.manifest')
+    if not os.path.exists(manifest):
+        manifest = os.path.join(TC, 'pipelines.manifest')
     if os.path.exists(manifest):
         key += f'|manifest:{os.path.getsize(manifest)}:{os.path.getmtime(manifest)}'
     if os.path.exists(stamp) and open(stamp).read() == key:

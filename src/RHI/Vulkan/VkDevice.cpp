@@ -46,6 +46,7 @@ std::atomic<int64_t> g_aStatFence{0}, g_aStatPresent{0};
 std::atomic<uint32_t> g_aStatFrames{0}, g_aStatDraws{0}, g_aStatPipelines{0};
 std::atomic<uint64_t> g_aStatDeviceBytes{0};
 std::atomic<const char*> g_pWorkerStage{"idle"};
+std::string g_kCacheTag;
 std::atomic<int64_t> g_aStatGpuUs{0};
 std::atomic<uint32_t> g_aStatPasses{0}, g_aStatTransitions{0};
 std::atomic<uint64_t> g_aTotalPresents{0};
@@ -112,7 +113,9 @@ VulkanDevice::~VulkanDevice()
     if (g_pVkDevice == this)
         g_pVkDevice = 0;
     StopPrewarm();
+    m_bBootActive = false;
     StopWorker();
+    DestroyBootScreen();   // after the worker: the font's release runs inline
     StopShaderWorkers();
     StopPipelineWorker();
     if (m_hDevice)
@@ -693,6 +696,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     ApiReset();
     ApiAfterBackBuffer();
     StartWorker();
+    InitBootScreen();
     Log("Vulkan: device created, back buffer %ux%u fmt %u, auto depth %s fmt %u, interval 0x%X, windowed %d",
         m_kParams.BackBufferWidth, m_kParams.BackBufferHeight, (unsigned)m_kParams.BackBufferFormat,
         m_kParams.EnableAutoDepthStencil ? "yes" : "no", (unsigned)m_kParams.AutoDepthStencilFormat,
@@ -1831,7 +1835,7 @@ void VulkanDevice::SwapBackBufferSamples()
     m_bKeyStateDirty = m_bDynDirty = true;
 }
 
-static void RawBarrier(VkCommandBuffer hCmd, VkImage hImage, VkImageLayout eOld, VkImageLayout eNew)
+void RawBarrier(VkCommandBuffer hCmd, VkImage hImage, VkImageLayout eOld, VkImageLayout eNew)
 {
     VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     // Swapchain image: acquired (the submission waits for the semaphore at the transfer stage) -> blit/render -> present.
@@ -1913,6 +1917,23 @@ void VulkanDevice::W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity)
 
 HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
 {
+    bool bBootShow = m_bBootActive && !BootDoneRequested() && TakeBootShowRequest();
+    if (bBootShow)
+        BootGameFrameShown();  // an intro frame: shown, the boot screen stays for the gaps
+    else if (m_bBootActive && !BootDoneRequested())
+    {
+        // The boot screen stays: the game's start-up frame is submitted, not shown (openspec: loading-screen).
+        m_uiPresents++;
+        EndRendering();
+        m_bSubmittingFrame = true;
+        Submit(false, VK_NULL_HANDLE);
+        m_bSubmittingFrame = false;
+        m_uiFrameDraws = 0;
+        m_kOverlayFrame.clear();
+        return D3D_OK;  // a screenshot request waits for a shown frame
+    }
+    else
+        EndBootScreen();
     if (m_bTracing)
     {
         TraceDumpRT("present");
@@ -1933,6 +1954,10 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     EndRendering();
     MergePrewarmed();
     SwapInOptimizedPipelines();
+    static const char* const s_pNoticeInShots = getenv("VK_RHI_NOTICE_IN_SHOTS");
+    static const bool s_bNoticeInShots = s_pNoticeInShots && *s_pNoticeInShots == '1';
+    if (s_bNoticeInShots)  // the agent check's shot of the shader notice
+        RenderShaderNotice(MainCmd(), m_pBackBuffer->m_pStorage->img, m_pBackBuffer->AttachmentView());
     ShotRegion kShotRegion;
     if (const char* pShot = TakeScreenshotRequest(&kShotRegion))
     {
@@ -1985,6 +2010,8 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     kBackMS.lastUse = kBackMS.lastMainUse = m_uiSerial;
     if (!m_kOverlayFrame.empty())
         RenderOverlay(hCmd, kBackMS, m_pBackBuffer->AttachmentView());
+    if (!s_bNoticeInShots)
+        RenderShaderNotice(hCmd, kBackMS, m_pBackBuffer->AttachmentView());
     GpuImage& kBack = kBackMS.samples > 1 ? *ResolveForRead(hCmd, kBackMS) : kBackMS;
     VkImage hSwap = m_kSwapImages[uiImage];
     // Keep the back buffer's aspect: scale to fit and clear the bars.

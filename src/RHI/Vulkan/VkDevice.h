@@ -36,6 +36,21 @@ namespace vk
 void ProbeRememberGlsl(uint64_t uiHash, const std::string& kGlsl);
 // Where the command stream worker is, for the stall report (VkFront.cpp).
 extern std::atomic<const char*> g_pWorkerStage;
+// rhi::SetCacheTag: the release version naming the pipeline cache file, or empty.
+extern std::string g_kCacheTag;
+// A swapchain image's layout barrier (VkDevice.cpp): acquire -> render or blit -> present.
+void RawBarrier(VkCommandBuffer hCmd, VkImage hImage, VkImageLayout eOld, VkImageLayout eNew);
+bool BootDoneRequested();   // rhi::BootDone was called (VkBootScreen.cpp)
+bool TakeBootShowRequest();  // rhi::BootShowNextFrame asked to show the next Present
+// The in-world "Preparing shaders..." notice (VkBootScreen.cpp): allowed by the engine, shown for 2 s.
+bool ShaderNoticeAllowed();
+bool ShaderNoticeShowing();
+void ShowShaderNotice();
+// Package shaders queued on the compile workers and built since start (the boot screen's "Preparing shaders" count).
+extern std::atomic<uint32_t> g_aShadersQueued, g_aShadersBuilt;
+// The prewarm's build passes, and whether it still builds pipelines (false once it gave up on the rest).
+extern std::atomic<uint32_t> g_aPrewarmPasses;
+extern std::atomic<bool> g_aPrewarmActive;
 extern std::atomic<int64_t> g_aStatGpuUs;   // GPU time of profiled frames (rhi::TakeFrameStats)
 extern std::atomic<uint32_t> g_aStatGpuFrames;
 extern std::atomic<uint32_t> g_aStatPasses;
@@ -1189,6 +1204,28 @@ public:
     bool EnsureOverlayPass();
     VkPipeline OverlayPipeline(VkFormat eFormat, uint32_t uiSamples);
     void RenderOverlay(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hView);
+    // Draws an OverlayFrame blob onto a view already in COLOR_ATTACHMENT_OPTIMAL (cleared first when pClear is set).
+    void DrawOverlayBlob(VkCommandBuffer hCmd, const std::vector<uint8_t>& kFrame, TexStorage* pFont, VkImageView hView,
+                         VkPipeline hPipe, uint32_t uiW, uint32_t uiH, const VkClearValue* pClear);
+    // Boot screen (VkBootScreen.cpp): presented by the worker until the game's first Present.
+    struct BootScreen* m_pBoot = nullptr;  // owned; deleted by DestroyBootScreen
+    Texture* m_pBootFont = nullptr;
+    std::atomic<bool> m_bBootActive{false};
+    int64_t m_iBootStart = 0, m_iBootLast = 0, m_iBootGameShown = 0;
+    uint32_t m_uiBootFrames = 0, m_uiBootGameFrames = 0;
+    void BootGameFrameShown();
+    double m_fBootLongestGap = 0;
+    void InitBootScreen();
+    void DestroyBootScreen();
+    void BootTick();
+    void EndBootScreen();
+    bool W_BootPresent();
+    bool BuildBootFrame(uint32_t w, uint32_t h, std::vector<uint8_t>& kBlob);
+    void RenderShaderNotice(VkCommandBuffer hCmd, GpuImage& kTarget, VkImageView hView);
+    Surface* m_pBootShot = nullptr;  // VK_RHI_BOOT_SHOT: the agent check's shots of boot frames
+    std::string m_kBootShotPrefix;
+    bool m_bBootShotStep = false, m_bBootShotCount = false;
+    void BootShot();
     void DestroyOverlayPass();
     // Final post stage (VkPost.cpp): passes over the back buffer through a scratch copy.
     VkDescriptorSetLayout m_hPostSetLayout = VK_NULL_HANDLE;
@@ -1286,7 +1323,13 @@ public:
     VkDeviceSize m_uiBoundIBOff = 0;
     VkIndexType m_eBoundIBType = VK_INDEX_TYPE_UINT16;
     VkPipelineLayout m_hPipelineLayout = VK_NULL_HANDLE;
-    VkPipelineCache m_hPipelineCache = VK_NULL_HANDLE;
+    // Switched once, from the empty start-up cache to the loaded one (LoadPipelineCacheMain); read by every thread
+    // that creates pipelines.
+    std::atomic<VkPipelineCache> m_hPipelineCache{VK_NULL_HANDLE};
+    VkPipelineCache m_hFirstPipelineCache = VK_NULL_HANDLE;  // the empty start-up cache once switched
+    std::thread m_kPipelineCacheLoader;
+    std::atomic<bool> m_bPipelineCacheLoaded{false};
+    void LoadPipelineCacheMain();
     std::string m_kPipelineCachePath;
     PipelineMap m_kPipelines;
     std::unordered_map<VkPipeline, uint64_t> m_kPipelineUse;  // present count when last bound

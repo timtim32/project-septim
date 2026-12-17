@@ -340,6 +340,7 @@ void VulkanDevice::PrewarmMain()
             });
         for (std::thread& t : kThreads)
             t.join();
+        g_aPrewarmPasses++;   // rhi::BootDone waits for passes after the last shader
         kPending.swap(kStill);
         QueryPerformanceCounter(&kNow);
         // Shaders the engine has not created yet (other render paths, later cells) are given three minutes.
@@ -348,6 +349,7 @@ void VulkanDevice::PrewarmMain()
         if (kReady.empty())
             Sleep(250);
     }
+    g_aPrewarmActive = false;
     QueryPerformanceCounter(&kNow);
     Log("Vulkan: prewarm: %zu manifest entries (%zu shipped), %zu pipelines built, %zu failed, %zu unresolved, %.0f ms",
         uiEntries, uiShipped, aBuilt.load(), aFailed.load(), kPending.size(),
@@ -409,11 +411,16 @@ static VulkanDevice* s_pPrewarmDevice;   // the device whose prewarm thread the 
 void VulkanDevice::StartPrewarm()
 {
     const char* pCache = getenv("VK_RHI_SHADER_CACHE");
-    m_kManifestPath = std::string(pCache && *pCache ? pCache : "VkShaderCache") + "/pipelines.manifest";
+    // A release records its own manifest (pipelines-<version>.manifest), as its pipeline cache: a development build's
+    // manifest in the same folder lists thousands of pipelines a release would then build at every start.
+    m_kManifestPath =
+        std::string(pCache && *pCache ? pCache : "VkShaderCache") +
+        (g_kCacheTag.empty() ? std::string("/pipelines.manifest") : "/pipelines-" + g_kCacheTag + ".manifest");
     if (const char* p = getenv("VK_RHI_NO_PREWARM"))
         if (*p == '1')
             return;
     s_pPrewarmDevice = this;   // ShutdownForExit stops it
+    g_aPrewarmActive = true;
     m_kPrewarm = std::thread([this] { PrewarmMain(); });
 }
 
@@ -441,6 +448,13 @@ void VulkanDevice::StopPrewarm()
 }
 
 }  // namespace vk
+
+void SetCacheTag(const char* pTag)
+{
+    // VK_RHI_CACHE_TAG: the agent check's stand-in for a release's version in a development build.
+    const char* pTest = getenv("VK_RHI_CACHE_TAG");
+    vk::g_kCacheTag = pTest && *pTest ? pTest : pTag ? pTag : "";
+}
 
 void ShutdownForExit()
 {

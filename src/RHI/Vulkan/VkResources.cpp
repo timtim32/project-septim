@@ -2346,6 +2346,7 @@ void VulkanDevice::QueueShader(ShaderModule& m)
     {
         m.state.store(ShaderModule::kQueued, std::memory_order_release);
         m_kShaderJobs.push_back(&m);
+        g_aShadersQueued++;   // the boot screen's count
         kLock.unlock();
         m_kShaderJobCv.notify_one();
         return;
@@ -2370,6 +2371,7 @@ void VulkanDevice::WaitShader(ShaderModule& m, bool bCancel)
             m_kShaderJobs.erase(it);
         if (bCancel)
         {
+            g_aShadersBuilt++;
             m.state.store(ShaderModule::kReady, std::memory_order_release);
             m_kShaderDoneCv.notify_all();
             return;
@@ -2379,6 +2381,7 @@ void VulkanDevice::WaitShader(ShaderModule& m, bool bCancel)
         BuildShader(m, true);
         kLock.lock();
         m.state.store(ShaderModule::kReady, std::memory_order_release);
+        g_aShadersBuilt++;
         m_kShaderDoneCv.notify_all();
         return;
     }
@@ -2407,6 +2410,7 @@ void VulkanDevice::StartShaderWorkers()
                 BuildShader(*m, false);
                 kLock.lock();
                 m->state.store(ShaderModule::kReady, std::memory_order_release);
+                g_aShadersBuilt++;
                 m_kShaderDoneCv.notify_all();
             }
         });
