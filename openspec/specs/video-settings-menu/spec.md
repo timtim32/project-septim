@@ -31,26 +31,6 @@ Switching SHALL wrap around from the last tab to the first and from the first to
 - **WHEN** the Interface tab is selected and the player presses E
 - **THEN** the Display tab is selected
 
-### Requirement: Look
-The menu SHALL use the game's own menu art, font and colours: parchment, the shared arrows and the selection bars.
-The list and the description panel SHALL sit side by side on 4:3 and wider windows, at every UI scale the menu offers.
-
-#### Scenario: Ultrawide window
-- **WHEN** the menu is open in a 21:9 window
-- **THEN** the list and the description panel sit side by side and no element is cut off or stretched
-
-#### Scenario: Largest UI scale
-- **WHEN** UI Scale is 150% in a 16:9 window
-- **THEN** every row label, value and the description text are readable and inside the menu
-
-### Requirement: Description panel
-A panel beside the list SHALL describe the row that has focus or is under the mouse: what the setting does, and the
-reason when the row is disabled.
-
-#### Scenario: Selecting a row
-- **WHEN** focus moves to the Sun Shadows row
-- **THEN** the panel describes sun shadows
-
 ### Requirement: Child rows
 A row that refines another row, such as Sun Shadow Range under Sun Shadows, SHALL be listed directly below its parent
 and indented.
@@ -225,3 +205,28 @@ layout.
 #### Scenario: A mod's menu
 - **WHEN** a mod replaces the Video menu file with its own layout
 - **THEN** the game shows the mod's layout, as with any other mod menu
+
+### Requirement: Readable values
+A row SHALL show its value as a name or with a unit the player knows (On, High, 50%, 16x, 85 degrees), not as a raw
+engine number. Sun Shadow Range SHALL show the names Short, Medium, Long, Very Long and Extreme for its five
+distances.
+
+#### Scenario: Sun shadow range
+- **WHEN** the Lighting tab is shown and Sun Shadow Range is set to 8000
+- **THEN** the row shows "Long"
+
+#### Scenario: Description gives the number
+- **WHEN** focus moves to Sun Shadow Range
+- **THEN** the panel describes the range and names the distance of each step
+
+### Requirement: Value between steps
+A row whose stored value is not one of its steps (set by hand in the ini or in F10) SHALL show "Custom". Opening the
+menu SHALL NOT change the stored value. The first arrow press SHALL move to the nearest step in that direction.
+
+#### Scenario: Range set in F10
+- **WHEN** Display:iSunShadowDistance is 13474 and the player opens the Lighting tab
+- **THEN** Sun Shadow Range shows "Custom" and the stored value stays 13474
+
+#### Scenario: Arrow from a custom value
+- **WHEN** Sun Shadow Range shows "Custom" for 13474 and the player presses the right arrow
+- **THEN** the range becomes 16000 and the row shows "Extreme"
