@@ -31,7 +31,8 @@ std::atomic<uint64_t> s_auiLastFrame[EV_COUNT];
 const std::chrono::steady_clock::time_point s_kStart = std::chrono::steady_clock::now();
 
 const char* const kapNames[EV_COUNT] = {"load", "setting",    "shader",  "pipeline",
-                                        "cell", "validation", "warning", "command", "combat"};
+                                        "cell", "validation", "warning", "command", "combat",
+                                        "coop"};
 }  // namespace
 
 const char* EventTypeName(int aiType) { return aiType >= 0 && aiType < EV_COUNT ? kapNames[aiType] : nullptr; }

@@ -2,7 +2,8 @@
 
 Port C/C++ (folders whose .clang-format does not turn formatting off) gets
 clang-format and clang-tidy. Every file gets the old TES4_ gate names and
-whitespace errors; Python files get a syntax check; C/C++ files get their
+whitespace errors; src/Coop/core gets a check that it includes no engine
+header; Python files get a syntax check; C/C++ files get their
 string literals checked against MSVC's 16380-character limit.
 
     python -I toolchain/tools/lint.py [--base origin/main] [--fix]
@@ -134,6 +135,24 @@ def check_gates(ranges):
                         and OLD_GATE.search(code_only(line))):
                     report(path, n, 'TES4_ gates are now VIBLIVION, '
                            'VIBLIVION_OBSE and VIBLIVION_SDL')
+
+
+# The co-op core links into the unit tests without the game (openspec: coop-transport, design D1).
+COOP_CORE = 'src/Coop/core/'
+ENGINE_INCLUDE = re.compile(r'#\s*include\s*[<"](?:\.\./)*(?:Oblivion|TESShared|Gamebryo2\.0|BSShader|BSShared|BSHavok|'
+                            r'Havok|SpeedTree|RHI|Port|DevTools|OBSE|Launcher)/')
+
+
+def check_coop_core(ranges):
+    for path, spans in ranges.items():
+        if not (path.startswith(COOP_CORE) and path.endswith(CPP)):
+            continue
+        lines = read(path).splitlines()
+        for first, last in spans:
+            for n in range(first, min(last, len(lines)) + 1):
+                if ENGINE_INCLUDE.search(lines[n - 1]):
+                    report(path, n, 'src/Coop/core must not include engine headers '
+                           '(put engine code in src/Coop/engine)')
 
 
 def check_whitespace(base):
@@ -326,6 +345,7 @@ def main():
     ignored = ignored_files()
     port = {p: s for p, s in ranges.items() if is_port(p, ignored)}
     check_gates(ranges)
+    check_coop_core(ranges)
     check_whitespace(base)
     check_python(ranges)
     check_literals(ranges)

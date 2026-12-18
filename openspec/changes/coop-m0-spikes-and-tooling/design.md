@@ -46,20 +46,23 @@ headers, so the unit tests link it alone. `src/Coop/engine/` holds the few engin
 state for `coop diff`, the frame hooks). *Alternative:* code in the engine folders. That was rejected: it cannot be unit
 tested and it conflicts with viblivion merges (research risk R3).
 
-### D2. GameNetworkingSockets behind `ITransport`, with a loopback backend
-`ITransport` has connect/listen, send on a lane (reliable ordered, unreliable), poll, disconnect and per-peer
-statistics. Backends:
-- **loopback**: in-process, used by unit tests and by the host's own player later;
-- **GameNetworkingSockets**: the real backend.
+### D2. Our own reliable UDP behind `ITransport` (decided by the user, 2026-12-18)
+Three layers, bottom up:
+- **Datagram sockets:** a loopback hub (in-process, for unit tests and later the host's own player) and a UDP socket
+  (IPv4/IPv6, non-blocking, Windows and POSIX).
+- **Link simulation** between the datagram socket and the connection: latency, jitter, loss, reordering and
+  duplication act on datagrams, so the reliable lane above still delivers everything. This fixes the flaw of placing
+  the simulation above a library that is already reliable.
+- **Connection:** handshake datagrams, a reliable ordered lane (sequence numbers, ack bitfields, resend after a
+  measured RTO) and an unreliable lane, both in one datagram where they fit. It also splits and reassembles large
+  messages (the join snapshot), keeps an RTT and loss estimate, times out after 10 s of silence, and paces sending
+  with a simple budget.
 
-The link simulation sits above the backend (a wrapper), so it behaves the same on both backends and in unit tests.
-GameNetworkingSockets has its own fake-lag settings, but those cannot run on the loopback backend.
-
-GameNetworkingSockets is built per platform as a static library through `get_deps.py` (Windows) and CMake
-(Linux/macOS), with its crypto dependency. **Time box:** if building it on all three platforms takes more than three
-days, M0 goes on with an ENet backend behind the same interface and records the dependency cost for later.
-*Alternatives:* ENet only (no encryption, no lanes); Steam or EOS (licence and platform reasons, research section
-7.7).
+`ITransport` (listen, connect, send on a lane, poll events, disconnect, per-peer statistics) hides all of it, so a
+GameNetworkingSockets backend can replace the layers later for encryption and NAT traversal (M5) without touching
+callers.
+*Alternatives:* GameNetworkingSockets now (protobuf and OpenSSL on three platforms; not in Homebrew), and ENet (needs
+a patched socket layer for the simulation). The user chose our own layer.
 
 ### D3. One network thread, queues to the main thread
 The backend runs on its own thread. The main thread drains incoming messages at the existing safe point after IO
@@ -119,14 +122,15 @@ weather once a second, and its player state at 30 Hz. The client shows the host'
 code. Nothing else is replicated in M0.
 
 ### D10. Unit tests
-doctest (single header, MIT) in `src/ThirdParty/doctest/`, a `septim_tests` target linking `src/Coop/core`,
-`enable_testing()` and `add_test`. CI adds a test job per platform to the existing workflows, built without game
-data. The release build does not include the test target.
+A minimal test harness of our own (`tests/Check.h`, `tests/TestMain.cpp`: `TEST_CASE`, `CHECK`, `REQUIRE`, a name
+filter and `--write-fixtures`) in place of doctest, so no third-party file has to be fetched. A `septim_tests` target
+links `CoopCore`, with `enable_testing()` and `add_test`. CI adds a test job per platform to the existing workflows,
+built without game data. Release packages list their files explicitly, so the test binary is never shipped.
 
 ## Risks / Trade-offs
 
-- [GameNetworkingSockets is costly to build on three platforms] → three-day time box, then ENet behind the same
-  interface (D2).
+- [Our reliability layer has subtle bugs (resend storms, reordering, large-message reassembly)] → property tests
+  over the link simulation with loss, reordering and duplication; a soak test of 100,000 messages in CI.
 - [`LoadGame(flags)` crashes or leaves the 3D stale on live references] → that is the spike's answer, not a failure of
   M0; the fallback (hand-written appliers per form type, +4–8 weeks) is recorded in the go / no-go report.
 - [The puppet flag touches `Actor::Update`, which viblivion merges also touch] → a single guarded branch at the top,
@@ -147,4 +151,3 @@ lock is backward compatible: a plain `vibctl start` and `bench.py` behave as bef
 
 - The exact snap threshold and interpolation delay for puppets are tuned in spike 1 and reported. They do not change
   the specs.
-- Whether ENet replaces GameNetworkingSockets for good is decided only if the time box in D2 runs out.

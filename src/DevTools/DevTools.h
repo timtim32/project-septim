@@ -23,6 +23,7 @@ enum EventType
     EV_WARNING,      // anything the renderer or game logs as a problem
     EV_COMMAND,      // a vibctl command and its result
     EV_COMBAT,       // melee timing: attack button, attack start with key times, phase changes, hit resolution
+    EV_COOP,         // co-op sessions: socket, connections, handshake, refusals, lost peers (src/Coop)
     EV_COUNT
 };
 

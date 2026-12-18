@@ -19,7 +19,7 @@ saying which run or session it is waiting for, or fail with `--no-wait`.
 
 ### Requirement: Co-op sessions
 `vibctl session start [--save NAME] --clients N [--headless N] [--latency MS --loss PCT]` SHALL start a host instance
-and N client instances (1 to 3), each in its own run folder, join the clients to the host, and return once every
+and N client instances (1 to 5), each in its own run folder, join the clients to the host, and return once every
 instance is in the world. `vibctl session quit` SHALL end every instance and free the lock.
 
 #### Scenario: One client
@@ -32,7 +32,7 @@ instance is in the world. `vibctl session quit` SHALL end every instance and fre
 - **THEN** `session start` ends every instance it started, frees the lock and reports which instance failed and why
 
 ### Requirement: Instance targets
-Every `vibctl` command SHALL accept an instance target (`@host`, `@c1`, `@c2`, `@c3`) while a session runs, and SHALL
+Every `vibctl` command SHALL accept an instance target (`@host`, `@c1` … `@c5`) while a session runs, and SHALL
 go to the host when no target is given.
 
 #### Scenario: Ask the client

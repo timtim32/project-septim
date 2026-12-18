@@ -22,15 +22,15 @@ server program. In this change hosting and joining SHALL exist only in developme
 
 ### Requirement: Session handshake
 A joining instance SHALL send its build version and a load-order hash of its plugin names, sizes and checksums. The
-host SHALL refuse the join, with a reason both sides log, when either differs or the session already has four
+host SHALL refuse the join, with a reason both sides log, when either differs or the session already has six
 players.
 
 #### Scenario: Different plugin
 - **WHEN** a client whose load order holds one plugin of a different size joins
 - **THEN** the host refuses with reason "load order differs" and names the plugin
 
-#### Scenario: Fifth player
-- **WHEN** a fifth instance joins a session with four players
+#### Scenario: Seventh player
+- **WHEN** a seventh instance joins a session with six players
 - **THEN** the host refuses with reason "session full"
 
 ### Requirement: Reliable and unreliable lanes

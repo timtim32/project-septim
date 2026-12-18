@@ -11,16 +11,17 @@ the research plans the tooling that replaces that person.
 ## What Changes
 
 - **Co-op core library** (`src/Coop/`), kept free of engine headers where possible:
-  - a thin transport interface, with GameNetworkingSockets as its first backend and a loopback backend;
-  - a session handshake: build version, load-order hash, player limit;
+  - a thin transport interface over our own reliable UDP layer (lanes, acks, resend, splitting large messages),
+    with a UDP and a loopback backend;
+  - a session handshake: build version, load-order hash, player limit of six;
   - a simulated link: latency, jitter, loss, reordering, duplication;
   - a netlog: every message with frame and time.
-- **Unit tests in CI:** a single-header test framework with `ctest`, run on Windows, Linux and macOS. They cover
+- **Unit tests in CI:** a small test harness of our own with `ctest`, run on Windows, Linux and macOS. They cover
   encode/decode round trips, golden binary fixtures for the wire format, the transport under simulated loss, and the
   join-snapshot strip and chunk round trip.
 - **Several instances on one Mac:**
   - `vibctl session start/quit` with a **session lock** in place of the per-run lock for a session's instances;
-  - instance targets (`@host`, `@c1` … `@c3`) and smaller, slower client windows;
+  - instance targets (`@host`, `@c1` … `@c5`) and smaller, slower client windows;
   - check files that address instances, so one check runs a whole session.
 - **Debug commands for co-op:** `coop net` (peers, RTT, loss, bandwidth per channel), `coop diff` (replicated state
   compared field by field between host and clients, the desync detector's first form), `coop lag`, `coop drop`,
@@ -72,8 +73,7 @@ mismatches for time, weather and the host player. The check then runs each spike
   post-processing, send after projectiles), `Actor`/`Character` (puppet drive with `bProcessMe` off),
   `Animation::ForceSection`, `TESForm::LoadGame` on live forms (spike 3), the menu-mode skip in `Main::OnIdle` (spike
   4), and the render call in `Main::OnIdle` (spike 5).
-- Dependencies: GameNetworkingSockets (BSD-3) and what it needs for encryption, built for Windows, Linux and macOS
-  through `toolchain/tools/get_deps.py`; a single-header test framework.
+- Dependencies: none new for networking (our own UDP layer, design D2); a minimal test harness of our own (design D10).
 - Tooling: `toolchain/tools/vibctl/vibctl.py`, `toolchain/tools/runlock.py`, `toolchain/tools/checks/coop-m0.chk`,
   CI workflows (`.github/workflows/`).
 - Docs: `docs/live-control.md` (sessions and co-op commands), `docs/building.md` (the dependency and tests), the M0

@@ -57,7 +57,7 @@ chapters and a guild questline.
 
 The co-op rules of section 10: votes for sleep, wait and fast travel; downed and revive; per-player crime and jail;
 factions and fame per player; `PartyLevel()`; client characters in the host's save plus export; followers and horses;
-connectivity tier 0 (UPnP/PCP, LAN discovery); up to four players; options to turn each rule to its most vanilla form.
+connectivity tier 0 (UPnP/PCP, LAN discovery); up to six players; options to turn each rule to its most vanilla form.
 **Playable result:** a full co-op release candidate for the tethered model.
 
 ### M5 and later (optional)
@@ -118,7 +118,7 @@ The user answered the open questions on 2026-12-18. Every answer was the recomme
 | Q-C | Player death | **Downed and revive; a party wipe reloads the host's last save**; "Original Oblivion" uses the vanilla rule (section 10.10) |
 | Q-D | Level scaling | **The host's level** (section 10.6) |
 | Q-E | Where client characters live | **In the host's save and exported to the client**; quest progress is never imported (section 10.11) |
-| Q-F | Player count | **2–4** |
+| Q-F | Player count | **2–6** (changed from 2–4 later on 2026-12-18) |
 | Q-G | Connectivity in the first release | **Direct address with UPnP/PCP, LAN discovery and a VPN fallback**; join codes and a relay later (M5) |
 
 The next step is milestone M0 (section 11.1); an OpenSpec change follows only after its go / no-go.

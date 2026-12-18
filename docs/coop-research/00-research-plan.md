@@ -62,7 +62,7 @@ Hard requirements given by the user:
 
 ## Out of scope
 
-- PvP, more than a handful of players (the target is 2–4), MMO-style persistence.
+- PvP, more than a handful of players (the target is 2–6; decided 2026-12-18, first 2–4), MMO-style persistence.
 - Anti-cheat. Co-op among friends trusts the clients.
 - Console platforms (the fork ships Windows, Linux, macOS only).
 - Mod compatibility beyond "all players run the same load order".

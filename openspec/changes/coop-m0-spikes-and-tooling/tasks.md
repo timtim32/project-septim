@@ -2,43 +2,44 @@
 
 ## 1. Unit tests and the co-op core skeleton
 
-- [ ] 1.1 Add doctest under `src/ThirdParty/doctest/`, `enable_testing()` and a `septim_tests` target with one
+- [x] 1.1 Add a minimal test harness (design D10; replaces doctest), `enable_testing()` and a `septim_tests` target with one
   placeholder test; verify `ctest` in `build/macos` reports 1 passed and the release packaging leaves the target out.
-- [ ] 1.2 Create `src/Coop/core/` (no engine headers) and `src/Coop/engine/` and link the core into the game and the
+- [x] 1.2 Create `src/Coop/core/` (no engine headers) and `src/Coop/engine/` and link the core into the game and the
   test target. Verify the build with `ninja -C build/macos`, and that `src/Coop/core/` includes no `src/Oblivion`,
   `src/TESShared` or `src/Gamebryo2.0` header (a lint rule in `toolchain/tools/lint.py`).
 - [ ] 1.3 Add a unit-test job for Windows, Linux and macOS in `.github/workflows/`, without game data. Verify by a push
   to the branch that the three jobs run and pass, and that a deliberately failing test fails them (then revert).
-- [ ] 1.4 Document the test target and how to run it in `docs/building.md`; verify that the documented command runs as
+- [x] 1.4 Document the test target and how to run it in `docs/building.md`; verify that the documented command runs as
   written.
 
 ## 2. Transport, framing and handshake
 
-- [ ] 2.1 Wire format per design D4: framing, little-endian writers and readers, quantisation helpers. Verify with
+- [x] 2.1 Wire format per design D4: framing, little-endian writers and readers, quantisation helpers. Verify with
   round-trip tests (10,000 random values per field type, position within its bound).
-- [ ] 2.2 `ITransport` with the loopback backend, and the link-simulation wrapper (latency, jitter, loss, reordering,
-  duplication). Verify with unit tests: 1,000 reliable messages arrive exactly once and in order at 10 % loss; the
-  unreliable lane never blocks the reliable one.
-- [ ] 2.3 GameNetworkingSockets backend, built for macOS, Linux and Windows (design D2, three-day time box; past it,
-  ENet behind the same interface, noted in the M0 results). Verify with the 2.2 tests on the real backend over
-  127.0.0.1 in CI on all three platforms.
+- [x] 2.2 `ITransport`, the loopback datagram hub, the link simulation on datagrams (latency, jitter, loss, reordering,
+  duplication) and the connection layer (design D2: reliable ordered and unreliable lanes, acks and resend, splitting
+  of large messages, RTT and loss estimate, time-out). Verify with unit tests: 1,000 reliable messages arrive exactly
+  once and in order at 10 % loss with reordering and duplication; the unreliable lane never blocks the reliable one; a
+  4 MB message arrives intact at 2 % loss; a 100,000-message soak test passes.
+- [ ] 2.3 UDP datagram backend for Windows and POSIX (non-blocking, IPv4 and IPv6). Verify with the 2.2 tests over
+  real sockets on 127.0.0.1 in CI on all three platforms.
 - [ ] 2.4 Session handshake: protocol version, build version, load-order hash (design D5, computed on a thread and
-  cached), player limit of four, refusal reasons. Verify with unit tests (different plugin size named, fifth player
+  cached), player limit of six, refusal reasons. Verify with unit tests (different plugin size named, seventh player
   refused), and in game that the hash of the user's load order is computed during the main menu without a frame over
   50 ms (events).
 - [ ] 2.5 Golden fixtures for every message type so far under `tests/fixtures/`, decoded in CI on all three platforms;
   verify the CI jobs pass with the fixtures written on macOS.
-- [ ] 2.6 Netlog (every message with frame, time, lane, type, size, in the run folder) and
+- [x] 2.6 Netlog (every message with frame, time, lane, type, size, in the run folder) and
   `toolchain/tools/netlog.py` (bandwidth per lane and type per direction). Verify on a netlog recorded by a unit
   test that the summary's totals equal the bytes sent.
-- [ ] 2.7 Network thread and main-thread queues (design D3): receive at the safe point after IO post-processing, send
+- [x] 2.7 Network thread and main-thread queues (design D3): receive at the safe point after IO post-processing, send
   after projectiles, all behind "a session is active". Verify that a development build without `--coop-host` or
   `--coop-join` opens no co-op socket (`lsof` on the process). Verify that its frame time at City Isle (Save 9,
   60 fps cap) matches the build before this change within noise, from one short run's `state` fps and events.
 
 ## 3. Sessions in vibctl
 
-- [ ] 3.1 `--coop-host PORT` and `--coop-join ADDR:PORT` start options in development builds. Verify with two
+- [x] 3.1 `--coop-host PORT` and `--coop-join ADDR:PORT` start options in development builds. Verify with two
   instances started by hand from a terminal: both log the session as connected.
 - [ ] 3.2 Session lock in `runlock.py` and `vibctl session start/quit` (design D6). The lock holder is "session" with
   its instances. Each instance gets its own run folder, clients get an APFS-cloned shader cache through
@@ -46,7 +47,7 @@
   `session start --save "Save 9" --clients 1` returns with both in the world; `bench.py` started meanwhile waits and
   names the session; a client that cannot join makes `session start` end every instance, free the lock and name the
   instance.
-- [ ] 3.3 Instance targets `@host`, `@c1` … `@c3` for every `vibctl` command. Verify that `@c1 state` returns the
+- [ ] 3.3 Instance targets `@host`, `@c1` … `@c5` for every `vibctl` command. Verify that `@c1 state` returns the
   client's own player position and window size during a session.
 - [ ] 3.4 Check files: `session start` lines and per-line instance targets in `vibctl check`. Verify with a small check
   that compares the host's and the client's game hour and prints PASS with both values, and that quits both
@@ -96,7 +97,7 @@
   Evidence goes in `build/macos/review/coop-m0-spikes-and-tooling/`, with one pair of shots (host and client) only
   for how the puppet looks.
 - [ ] 6.3 Write `docs/coop-research/13-m0-results.md`: per spike the measured result and its label, the go / no-go
-  per section 11.1 of the research, the transport choice (GameNetworkingSockets or ENet), and what changes in the
+  per section 11.1 of the research, the transport's measured behaviour (our own UDP layer, design D2), and what changes in the
   M1 plan. Link it from `docs/coop-research/README.md`.
 - [ ] 6.4 Add to the review-with-user change: watching a host and a client side by side for how the puppet moves (feel
   of the 100 ms delay), and one session between this Mac and a Windows or Linux machine on the local network when one

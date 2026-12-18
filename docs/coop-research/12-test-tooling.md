@@ -1,6 +1,6 @@
 # 12. Test tooling: as little manual testing as possible
 
-Co-op multiplies the cost of every test: each check needs two to four games, a network, and someone to notice that
+Co-op multiplies the cost of every test: each check needs two to six games, a network, and someone to notice that
 something on one screen differs from another. Section 11 already names that as a risk (R11) and the quest-by-quest bug
 tail as the biggest uncertainty. This section plans the tooling that moves almost all of that work from the user to
 automated checks. Everything here is a plan **[estimate]**; facts about today's tooling are **[verified]** in
@@ -68,7 +68,7 @@ platforms. **Effort: S** for the framework, then tests grow with the code.
 ### Headless clients (spike in M0)
 
 A client that skips `Swap`/render (the engine already separates simulation from rendering in `Main::OnIdle`,
-section 4.2) costs a fraction of a rendered one. Three headless "bot" clients plus a rendered host make four-player
+section 4.2) costs a fraction of a rendered one. Five headless "bot" clients plus a rendered host make six-player
 tests possible on one laptop. **Risk [assumption]:** Gamebryo culls animation of invisible objects, so a headless
 client may not animate puppets; that is fine for state checks, not for animation checks. **Effort: M.**
 
@@ -188,7 +188,7 @@ is automated.
 | Unit | `ctest` | every push, CI, all platforms | under a minute |
 | Smoke | `vibctl check checks/coop/smoke.chk` | after each co-op change, locally | about 2 minutes: host and one client, join, walk, one fight, one container, one stage, diff and invariants |
 | Milestone | `vibctl check checks/coop/m<N>/*.chk` | before a merge to main | 10–20 minutes |
-| Stage sweep, latency matrix (0 / 100 ms 2 % / 250 ms 5 %), four players | on request | when asked | long |
+| Stage sweep, latency matrix (0 / 100 ms 2 % / 250 ms 5 %), six players | on request | when asked | long |
 
 ## 12.13 Effort and placement in the roadmap
 

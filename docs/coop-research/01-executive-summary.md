@@ -31,8 +31,8 @@
 5. **In quests, "the player" is the host at first (P1); the most visible checks then learn about other players (P2).**
    Full per-call player context is rated very high and is not recommended (section 9.13).
 
-6. **Bandwidth is small.** About 20–40 bytes per actor snapshot, 50–200 kbit/s per client and 0.15–0.6 Mbit/s host
-   upload for three clients **[estimate]** (sections 5.12, 7.6, 8.6). A full save, the join snapshot, is
+6. **Bandwidth is small.** About 20–40 bytes per actor snapshot, 50–200 kbit/s per client and 0.25–1.0 Mbit/s host
+   upload for five clients (six players) **[estimate]** (sections 5.12, 7.6, 8.6). A full save, the join snapshot, is
    0.70–0.84 MB, or 0.23–0.25 MB compressed, for the user's saves **[verified]** (section 6.5.3).
 
 7. **Effort: roughly 50–81 engineer-weeks for full tethered co-op, 73–124 with free roaming**, test tooling included
@@ -62,7 +62,7 @@
 ## Recommended next steps
 
 1. Done on 2026-12-18: the user chose the recommended answer to every open question (section 11.4): tethered
-   first, P1 then P2, downed and revive, the host's level, characters in the host's save plus export, 2–4 players,
+   first, P1 then P2, downed and revive, the host's level, characters in the host's save plus export, 2–6 players,
    direct connection with UPnP/PCP.
 2. Milestone **M0** (6–9 weeks): the core test tooling of section 12 (unit tests, sessions of several instances on
    one Mac, a desync detector), a transport skeleton, and four spikes that

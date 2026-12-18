@@ -270,6 +270,10 @@ if(NOT VIBLIVION_BUILD_VERSION)
     set(VIBLIVION_BUILD_VERSION dev)
 endif()
 target_compile_definitions(Launcher PRIVATE VIBLIVION_BUILD_VERSION="${VIBLIVION_BUILD_VERSION}")
+if(VIBLIVION_DEV_TOOLS)   # the co-op handshake compares build versions (src/Coop/engine/Session.cpp)
+    set_property(SOURCE ${SRC}/Coop/engine/Session.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+                 "VIBLIVION_BUILD_VERSION=\"${VIBLIVION_BUILD_VERSION}\"")
+endif()
 set(LAUNCHER_FONT_FILES ${SRC}/Launcher/fonts/Cinzel-Bold.ttf ${SRC}/Launcher/fonts/EBGaramond-Regular.ttf
     ${SRC}/Launcher/fonts/EBGaramond-Italic.ttf)
 set(LAUNCHER_FONTS_FOUND TRUE)
@@ -302,6 +306,21 @@ target_compile_options(Launcher PRIVATE $<$<BOOL:${WIN32}>:/EHsc>)
 list(PREPEND VIBLIVION_LIBS Launcher)   # before RHI, whose ImGui it uses (static link order)
 if(APPLE)
     list(APPEND VIBLIVION_LIBS "-framework CoreGraphics")
+endif()
+
+# Co-op (openspec: coop-transport, coop-debug): the engine-independent core (src/Coop/core) is a library of its own,
+# so the unit tests link it without the game. The engine adapters (src/Coop/engine) are development-only in M0.
+include(${SRC}/Coop/CoopCore.cmake)
+list(APPEND VIBLIVION_LIBS CoopCore)
+if(VIBLIVION_DEV_TOOLS)
+    file(GLOB COOP_ENGINE_SOURCES CONFIGURE_DEPENDS ${SRC}/Coop/engine/*.cpp)
+    list(APPEND Oblivion_SOURCES ${COOP_ENGINE_SOURCES})
+endif()
+
+# Unit tests (openspec: unit-tests): no game data, no GPU; `ctest` in the build folder runs them.
+if(NOT NX)
+    enable_testing()
+    add_subdirectory(tests)
 endif()
 
 if(NOT WIN32)

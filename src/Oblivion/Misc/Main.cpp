@@ -800,6 +800,9 @@ class NiAVObject;
 #endif
 #include "RHI/DebugOverlay.h"
 #include "DevTools/DevTools.h"
+#ifdef VIBLIVION_DEV_TOOLS
+#include "Coop/engine/Session.h"
+#endif
 #include "SDK/zlib/zlib121/zlib.h"
 
 // Frame counter, incremented once per Main::OnIdle.
@@ -2786,6 +2789,11 @@ void Main::OnIdle()
 #ifdef VIBLIVION
     FpsUnlock::ProfMark(1);  // io: IOManager post-process queue
 #endif
+#ifdef VIBLIVION_DEV_TOOLS
+    // Co-op (design D3): what arrived is applied here, after IO and before the world updates. A no-op without a
+    // session.
+    coop::engine::OnSafePoint();
+#endif
 
     if (Main::bSceneIsComplex)
     {
@@ -3021,6 +3029,9 @@ void Main::OnIdle()
 #endif
 #ifdef VIBLIVION
     FpsUnlock::ProfMark(6);  // anim: temp effects, UpdateCellAnimations (Havok, scene), projectiles
+#endif
+#ifdef VIBLIVION_DEV_TOOLS
+    coop::engine::AfterUpdate();   // co-op: the frame's messages go to the network thread
 #endif
     Interface::PreIdleStuff();
     Interface::Idle();
@@ -8159,6 +8170,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     // The launcher (openspec: launcher) before anything else; development runs pass straight through.
     if (!launcher::Run())
         return 0;
+#endif
+#ifdef VIBLIVION_DEV_TOOLS
+    coop::engine::ParseCommandLine(pCmdLine);   // --coop-host / --coop-join (src/Coop; development builds for now)
 #endif
 #ifdef VIBLIVION
     rhi::SetCacheTag(launcher::ReleaseVersion().c_str());   // a release keeps its own pipeline cache file

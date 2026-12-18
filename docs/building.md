@@ -20,6 +20,24 @@ Seeded so on 2026-12-18: 221 entries (88 KB). Keep it under about 800: on a cold
 11 a second. A local release build (as for the macOS zip)
 needs VIBLIVION_VERSION=septim-v<version> set when CMake configures, so the binary names its own pipeline cache file.
 
+## Unit tests
+
+tests/ holds unit tests of code that needs neither the game data nor a GPU: so far the co-op core (src/Coop/core,
+which must not include engine headers; lint.py checks that). They use a small harness of their own (tests/Check.h:
+`TEST_CASE`, `CHECK`, `REQUIRE`). The game's build includes them; in its build folder:
+
+    ninja -C build/macos septim_tests && ctest --test-dir build/macos --output-on-failure
+    build/macos/tests/septim_tests transport          # only the cases whose name contains "transport"
+
+They also build on their own, without SDL, OpenAL or FFmpeg, as CI does on Windows, Linux and macOS
+(.github/workflows/tests.yml):
+
+    cmake -S tests -B build/tests && cmake --build build/tests --config Release && ctest --test-dir build/tests -C Release
+
+Golden fixtures (tests/fixtures/*.bin, encoded messages decoded on every platform) are rewritten with
+`septim_tests --write-fixtures`. A changed fixture means a changed wire format: raise the protocol version in the same
+change.
+
 ## Shader sources
 
 The renderer's hand-written GLSL is in src/RHI/Vulkan/shaders/, one file per source, in folders by pass

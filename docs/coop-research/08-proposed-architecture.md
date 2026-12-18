@@ -38,7 +38,7 @@ evidence.
  |  snapshots, relevance, RPC handling   |          |  send own player + requests           |
  |         |                ^            |          |         |                ^            |
  |  Session module (listen server)       |  UDP     |  Session module (client)              |
- |  Transport (GameNetworkingSockets)    |<-------->|  Transport (GameNetworkingSockets)    |
+ |  Transport (own reliable UDP)         |<-------->|  Transport (own reliable UDP)         |
  +---------------------------------------+          +---------------------------------------+
 ```
 
@@ -122,10 +122,11 @@ Notes:
 | 30-actor fight, per client | 15–30 KB/s (120–240 kbit/s) | section 5 |
 | Typical per-client load (exploring, small fights) | 50–200 kbit/s | section 7 |
 | Host upload for 3 clients | 0.15–0.6 Mbit/s | section 7 |
+| Host upload for 5 clients (6 players) | 0.25–1.0 Mbit/s | section 7, scaled per client |
 | Join snapshot | one host save, compressed | section 6 |
 | Host CPU overhead | small next to the game itself (serialisation of a few dozen actors, 30 Hz) | assumption, to measure |
 
-Halo: Reach ran 16 players on 250 kbit/s host upload (section 7); our target of 4 players is far below what home
+Halo: Reach ran 16 players on 250 kbit/s host upload (section 7); our target of 6 players is far below what home
 connections offer. **Bandwidth is not the risk; engine assumptions are.**
 
 ## 8.7 Identity of objects
@@ -174,7 +175,7 @@ dev-only `vibctl` socket thread (sections 4.8 and 4.9, E1).
 | Step | What happens |
 |---|---|
 | Host | Loads a save (or starts a game), chooses "Host co-op", gets an address or join code |
-| Join | Client connects, sends build version and load-order hash; host checks both and the player limit (2–4) |
+| Join | Client connects, sends build version and load-order hash; host checks both and the player limit (2–6) |
 | Character | Client sends its character (from the host's save if it played here before, otherwise from its exported character file) |
 | Snapshot | Host writes a save of the current world into memory and sends it; client loads it in presentation mode |
 | Live | Channels of 8.5; host creates the client's remote-player reference |
@@ -183,8 +184,11 @@ dev-only `vibctl` socket thread (sections 4.8 and 4.9, E1).
 
 ## 8.11 Transport and connectivity
 
-From section 7.7: **GameNetworkingSockets** (BSD-3, reliable and unreliable lanes, encryption, IPv6, all three of our
-platforms) behind a thin transport interface. Release 1 connects by address with UPnP/PCP port mapping and LAN
+Decided on 2026-12-18 while building M0: **our own reliable UDP layer** (lanes, acks, resend, splitting of large
+messages, link simulation beneath it) behind a thin transport interface, with no new dependency. GameNetworkingSockets
+(section 7.7) stays the candidate for encryption and NAT traversal later (M5), behind the same interface. Original
+recommendation (section 7.7): GameNetworkingSockets (BSD-3, reliable and unreliable lanes, encryption, IPv6, all
+three of our platforms). Release 1 connects by address with UPnP/PCP port mapping and LAN
 discovery, and documents Tailscale/ZeroTier as the fallback. A later release adds join codes through a small
 signalling service with public STUN and a TURN relay (one small VPS, about €6/month). Valve's relay network needs a
 game shipped on Steam and Epic Online Services has licence risks for this project, so neither is planned.
