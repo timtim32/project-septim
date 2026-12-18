@@ -1,0 +1,25 @@
+# add-mod-setup on a release (task 6.3): the packaged macOS release unzipped outside the game folder, started as a
+# player (a fake HOME) on an APFS clone of the game; the setups through the launcher's control files, DarN's recipe
+# from Recipes/ beside the binary; then the harness loads Save 9 and quits after 90 s. Release builds have no vibctl:
+# the in-game font values come from the release's log. First build and package the release:
+#   ninja -C build/macos-release
+#   python3 -I toolchain/tools/package_release.py macos-arm64 0.0.0-check --build build/macos-release --out /tmp/septim-dist
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/add-mod-setup-release.chk
+sh python3 -I toolchain/tools/checks/mod_setup_release.py /tmp/septim-dist/project-septim-0.0.0-check-macos-arm64.zip
+expect sh.recipe_beside_binary == true
+expect sh.bain_needs_setup == true
+expect sh.script_needs_setup == true
+expect sh.csharp_blocked == true
+expect sh.obse_flagged == true
+expect sh.bain_large == true
+expect sh.script_xml_edited == true
+expect sh.darn_present == true
+expect sh.darn_ready_files == 155
+expect sh.darn_files == 155
+expect sh.darn_recipe == true
+expect sh.darn_on == true
+expect sh.exit_code == 0
+expect sh.harness_quit == true
+expect sh.overlay_font2_darn == true
+expect sh.ini_keeps_game_fonts == true
+expect sh.real_launcher_dir_untouched == true

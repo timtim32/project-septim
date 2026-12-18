@@ -49,17 +49,21 @@
 - [x] 6.2 Test packages from `make_test_mod.py`: a BAIN package (two sub-packages, a wizard with a SelectOne and an
   EditINI, an ini tweak), an OMOD with an OBMM script (a Select, a CopyDataFile, an EditINI, an EditXMLReplace on a
   game menu file), an OMOD with a C# script and no recipe, and a mod with an OBSE plugin.
-- [ ] 6.3 Agent check `toolchain/tools/checks/add-mod-setup.chk`, without the user, on an APFS clone with the release
+- [x] 6.3 Agent check `toolchain/tools/checks/add-mod-setup.chk`, without the user, on an APFS clone with the release
   binary started from outside the game: each test package through its options page by the test channel, the installed
   files and `septim-mod.ini` checked as numbers; DarNified UI from `~/Projects/viblivion-mods` through its recipe with
   the default answers; then in game (Save 9, 60 fps, sound off): `GetStringIniSetting` returns DarN's font files,
   Oblivion.ini still holds the game's own, a brightness change written by the game keeps them, DarN turned off gives
   the game's fonts back; one shot of the character menu with DarN on.
   (2026-12-18: 29/29 PASS on the development build, from a run folder with a fresh launcher folder; the font values
-  read with `vibctl get Fonts:sFontFile_2`. Still to do: the same on an APFS clone with the release binary.)
+  read with `vibctl get Fonts:sFontFile_2`. The release: add-mod-setup-release.chk, the packaged macOS release unzipped
+  outside the game, a fake HOME, an APFS clone; 17/17 values pass. Release builds have no vibctl, so there the font
+  value is read from the log ("mod overlay: ini sfontfile_2:fonts = ...DarN...") and the harness quits after 90 s.)
 - [x] 6.4 review-with-user (added as 5e.1-5e.3): DarN's look in character setup and the inventory; a BAIN mod with a wizard the user uses
   (Better Cities or Unique Landscapes) through the options page.
-- [ ] 6.5 CI release build for Windows and Linux on the branch; the macOS release rebuilt.
+- [x] 6.5 CI release build for Windows and Linux on the branch; the macOS release rebuilt.
+  (2026-12-18: Windows passed in run 50321717735; Linux x86_64 and aarch64 passed in run 50353255656 after the
+  <cstring> fix. The macOS release rebuilt and packaged for 6.3.)
 
 ## Workflow follow-up
 
