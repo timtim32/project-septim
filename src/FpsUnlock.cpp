@@ -36,6 +36,7 @@ static LONGLONG Now()
 #include "TESShared/TESConditionItem.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/TES.h"
+#include "TESShared/GridDistant.h"
 #include "TESShared/TESGlobal.h"
 #include "TESShared/TESScriptCompiler.h"
 #include "TESShared/BSTimer.h"
@@ -91,8 +92,11 @@ SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
 // Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, VideoMenu <command>, WindowMode <0|1>,
 // LogDisplay, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
-// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>, Repro <file> (Repro.h).
+// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>, Repro <file> (Repro.h), DumpLOD [radius].
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
+// "seconds:command;..." run again at every sHarnessTour stop, timed from its arrival (e.g. "1:DumpLOD;8:DumpLOD").
+SettingT<INISettingCollection> sHarnessTourConsole("sHarnessTourConsole:General", "");
+static int s_iTourConsoleDone;
 static ScriptCompiler* s_pHarnessCompiler;
 SettingT<INISettingCollection> iHarnessShotMethod("iHarnessShotMethod:General", 0);
 #ifdef VIBLIVION_SDL
@@ -1226,6 +1230,13 @@ void FpsUnlock::RunCommand(const char* acCmd, TESObjectREFR* apRef)
         VideoMenu::HarnessCommand(acCmd + 10);
     else if (!_strnicmp(acCmd, "WindowMode ", 11))
         Renderer::HarnessWindowMode(atoi(acCmd + 11) != 0);
+    else if (!_strnicmp(acCmd, "DumpLOD", 7) && tes && tes->GetGridDistantArray())
+    {
+        // DumpLOD [radius]: the player's spot, then which distant (far) and full models are drawn around it
+        float fRadius = acCmd[7] ? (float)atof(acCmd + 7) : 6000.0f;
+        HarnessLogPos();
+        tes->GetGridDistantArray()->HarnessDump(fRadius > 0.0f ? fRadius : 6000.0f, HarnessLog);
+    }
     else if (!_stricmp(acCmd, "LogDisplay"))
     {
         char acDisplay[200];
@@ -1417,6 +1428,28 @@ void FpsUnlock::HarnessTick()
                 if (*p)
                     p++;
             }
+            if (bTour && s_bHarnessInWorld >= 2)
+            {
+                int iTour = 0;
+                for (const char* p = sHarnessTourConsole.uValue.str; p && *p; iTour++)
+                {
+                    const char* pColon = strchr(p, ':');
+                    size_t n = strcspn(p, ";");
+                    if (iTour == s_iTourConsoleDone && pColon && pColon < p + n && fsince >= atof(p))
+                    {
+                        char acCmd[200];
+                        size_t uiLen = (size_t)(p + n - pColon - 1) < sizeof(acCmd) - 1 ? (size_t)(p + n - pColon - 1) : sizeof(acCmd) - 1;
+                        memcpy(acCmd, pColon + 1, uiLen);
+                        acCmd[uiLen] = 0;
+                        RunCommand(acCmd);
+                        s_iTourConsoleDone++;
+                        break;
+                    }
+                    p += n;
+                    if (*p)
+                        p++;
+                }
+            }
             static int s_iShotsDone;
             const char* pShots = sHarnessShots.uValue.str;
             int iShot = 0;
@@ -1605,6 +1638,7 @@ void FpsUnlock::HarnessTick()
             _snprintf(acMsg, sizeof(acMsg) - 1, "tour '%s': loaded in %.3f s (stop %d)", s_acTourCell, fload, s_iStop);
         acMsg[sizeof(acMsg) - 1] = 0;
         s_bHarnessInWorld = s_iStop;
+        s_iTourConsoleDone = 0;
         HarnessSetHour();
         HarnessLog(acMsg);
         HarnessLogPos();

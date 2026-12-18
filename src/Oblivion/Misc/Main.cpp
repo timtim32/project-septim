@@ -8705,6 +8705,13 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     rhi::ShutdownForExit();
     port::ShutdownPlatform();
 #endif
+#if defined(_WIN32) && defined(VIBLIVION)
+    // NiStaticDataManager::Shutdown has torn down the pools and critical sections that the remaining static
+    // destructors (light lists, buffer lists, smart pointers) still touch; letting the C runtime run them crashed on
+    // every quit. Everything worth keeping is written above: flush the C streams and end the process here.
+    fflush(nullptr);
+    ExitProcess(0);
+#endif
     return 0;
 }
 #else
@@ -10239,6 +10246,14 @@ void Main::ApplyVideoSettings(bool abFromIni)
 #endif
     }
     bool bResize = uGridDistantCount.uValue.u != s_uiSnapGridDistant;
+#ifdef VIBLIVION
+    // The grid keeps the size it was built with; the snapshot can be taken after the range changed (the first-start
+    // preset sets LOD Range before the first ApplyVideoSettings). A grid of another size puts its loaded centre in the
+    // wrong slots, and the far models of the cells around the player stay drawn over their full models.
+    if (GridDistantArray* pGrid = tes ? tes->GetGridDistantArray() : 0)
+        if (pGrid->GetDimension() != uGridsToLoad.uValue.u + 2 * uGridDistantCount.uValue.u)
+            bResize = true;
+#endif
     if (bResize || bDisplayLODBuildings.uValue.b != s_bSnapLODBuildings || bDisplayLODTrees.uValue.b != s_bSnapLODTrees)
     {
         ReloadDistantLOD(bResize);

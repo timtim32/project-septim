@@ -42,8 +42,9 @@ BUILDS = {
             'map': os.path.join(X64_OUT, 'Oblivion.map'),
             'debugger': os.path.join(X64_TREE, 'toolchain', 'tools', 'crashcatch64.py'),
             'copy': [],                                           # Vulkan only: nothing from the game folder
-            'dlls': ['SDL2.dll', 'OpenAL32.dll'],                 # SDL builds: copied from next to the exe
-            'dll_dir': os.path.join(X64_TREE, 'toolchain', 'ffmpeg', 'bin')},   # FFmpeg for movies (tools/build_ffmpeg.py)
+            # SDL builds load DLLs only from viblivion\ next to the exe (PlatformSDL.cpp): SDL2, OpenAL, FFmpeg and
+            # shaderc_shared.dll, mirrored from the build's own viblivion\ (build_x64.py fills it).
+            'dll_subdir': 'viblivion'},
 }
 LOCK = os.path.join(LOCK_ROOT, 'run.lock')   # one game at a time across sessions (GPU contention, kills)
 
@@ -425,16 +426,16 @@ def refresh_exe(build, rd):
     if build == 'x64':
         sync_shaders(build, rd)
     src, dst = BUILDS[build]['exe'], os.path.join(rd, exe_name(build))
-    for f in BUILDS[build].get('dlls', []):
-        p, q = os.path.join(os.path.dirname(src), f), os.path.join(rd, f)
-        if os.path.exists(p) and not (os.path.exists(q) and os.path.getsize(p) == os.path.getsize(q)
-                                      and int(os.path.getmtime(p)) == int(os.path.getmtime(q))):
-            shutil.copy2(p, q)
-    dlls = BUILDS[build].get('dll_dir')
-    for f in sorted(os.listdir(dlls)) if dlls and os.path.isdir(dlls) else []:
-        d = os.path.join(rd, f)
-        if not os.path.exists(d) or os.path.getsize(d) != os.path.getsize(os.path.join(dlls, f)):
-            shutil.copy2(os.path.join(dlls, f), d)
+    sub = BUILDS[build].get('dll_subdir')
+    sdir = os.path.join(os.path.dirname(src), sub) if sub else None
+    if sdir and os.path.isdir(sdir):
+        ddir = os.path.join(rd, sub)
+        os.makedirs(ddir, exist_ok=True)
+        for f in sorted(os.listdir(sdir)):
+            p, q = os.path.join(sdir, f), os.path.join(ddir, f)
+            if os.path.isfile(p) and not (os.path.exists(q) and os.path.getsize(p) == os.path.getsize(q)
+                                          and int(os.path.getmtime(p)) == int(os.path.getmtime(q))):
+                shutil.copy2(p, q)
     if os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(src) and \
             int(os.path.getmtime(dst)) == int(os.path.getmtime(src)):
         return
@@ -470,7 +471,8 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
         proc = subprocess.Popen([sys.executable, '-I', '-u', dbg, os.path.join(rd, exe_name(build)), rd, BUILDS[build]['map'],
                                  trigger, os.path.join(rd, 'samples.jsonl') if profile else ''], stdout=crashlog, stderr=subprocess.STDOUT,
                                 cwd=os.environ.get('SystemRoot', 'C:\\'),
-                                env=dict(os.environ, _NO_DEBUG_HEAP='1'))   # normal heap under the debugger
+                                # normal heap under the debugger; no launcher: the run loads its save unattended
+                                env=dict(os.environ, _NO_DEBUG_HEAP='1', VIBLIVION_LAUNCHER='0'))
         try:
             proc.wait(timeout=timeout or seconds + 300)
             timed_out = False

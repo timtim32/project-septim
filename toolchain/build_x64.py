@@ -4,8 +4,8 @@
 #   python -I toolchain\build_x64.py -f TESForm         only files whose path contains "TESForm"
 #   python -I toolchain\build_x64.py --link             also archive libs and link build\x64\Oblivion.exe
 #   python -I toolchain\build_x64.py --clean            delete build\x64 first
-# Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll and
-# OpenAL32.dll next to the exe. VIBLIVION_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
+# Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll,
+# OpenAL32.dll and the FFmpeg DLLs next to the exe. VIBLIVION_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
 # SDL builds also get the controller-driven menus. Their DLLs go in build\x64\viblivion: the exe
 # delay-loads them and loads DLLs only from there and System32 (PlatformSDL.cpp), never from the game folder.
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
@@ -405,10 +405,14 @@ def link_all(units, env):
     unresolved = len(re.findall(r'LNK2001|LNK2019', out))
     if code == 0 and 'LNK4199' in out:   # a /DELAYLOAD skipped: that DLL would load at start, from the game folder
         sys.exit('link: ' + ''.join(l for l in out.splitlines(True) if 'LNK4199' in l))
-    if SDL and code == 0:
-        os.makedirs(os.path.join(OUT, 'viblivion'), exist_ok=True)
-        for name, src in SDL_DLLS.items():
-            shutil.copy2(src, os.path.join(OUT, 'viblivion', name))
+    if code == 0:
+        # The exe delay-loads FFmpeg too: an SDL build finds DLLs only in viblivion\ (and System32), as in a release.
+        dlls = dict(SDL_DLLS) if SDL else {}
+        dlls.update((os.path.basename(p), p) for p in glob.glob(os.path.join(FFMPEG, 'bin', '*.dll')))
+        dest = os.path.join(OUT, 'viblivion') if SDL else OUT
+        os.makedirs(dest, exist_ok=True)
+        for name, src in dlls.items():
+            shutil.copy2(src, os.path.join(dest, name))
     print(f'link exit {code}; {unresolved} unresolved-symbol errors; log {os.path.relpath(OUT, ROOT)}\\link.log')
 
 

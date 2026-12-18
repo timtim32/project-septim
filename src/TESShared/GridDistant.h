@@ -112,6 +112,12 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00483CD0 XB1.2.1 0x821AF8A8 PC1.2 0x00483AF0 PC1.1 0x0047C7A0 PC1.0 0x0047C910 XB1.0 ?.
     void SetLocalDLODCellsCulled(bool abCulled);
+#ifdef VIBLIVION
+    // Harness DumpLOD: what is drawn around the player, read from the scene graph. Per loaded cell its distant LOD
+    // node (attached, culled), every far model drawn within afRadius of the player, and the nearest full models with
+    // or without their 3D. A far model drawn inside the loaded cells is the "low LOD house up close" case.
+    void HarnessDump(float afRadius, void (*apLog)(const char*));
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00483750 XB1.2.1 0x821AF810 PC1.2 0x00483570 PC1.1 0x0047C370 PC1.0 0x0047C4B0 XB1.0 ?.
     void UpdateEmptyIndexes();

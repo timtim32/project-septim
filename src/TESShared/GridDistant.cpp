@@ -528,3 +528,179 @@ void GridDistantArray::UpdateDistant3DForWorld(TESWorldSpace* apWorld)
         GridDistantArray::fFadeEnd = fEnd - fStart;
     }
 }
+
+#ifdef VIBLIVION
+#include "Oblivion/AI/PlayerCharacter.h"
+#include "TESShared/TESObjectCELL.h"
+#include "TESShared/TESObjectREFR.h"
+#include <math.h>
+#include <stdio.h>
+
+namespace
+{
+// Culled here or by an ancestor: what the culling process skips.
+bool EffectivelyCulled(NiAVObject* apObj)
+{
+    for (NiAVObject* p = apObj; p; p = p->GetParent())
+        if (p->GetAppCulled())
+            return true;
+    return false;
+}
+
+float Dist2D(const NiPoint3& a, const NiPoint3& b)
+{
+    float dx = a.x - b.x, dy = a.y - b.y;
+    return sqrtf(dx * dx + dy * dy);
+}
+
+struct NearRef
+{
+    float fDist;
+    TESObjectREFR* pRef;
+};
+}  // namespace
+
+void GridDistantArray::HarnessDump(float afRadius, void (*apLog)(const char*))
+{
+    char acLine[400];
+    if (!pPlayer || !tes)
+        return;
+    const NiPoint3 kP = pPlayer->GetLocationOnReference();
+    SInt32 iPCX = (SInt32)floorf(kP.x / 4096.0f), iPCY = (SInt32)floorf(kP.y / 4096.0f);
+    _snprintf(acLine, sizeof(acLine) - 1, "lod: player %.0f %.0f %.0f cell %d,%d; grid center %d,%d dim %u, loaded %u, distant ring %u",
+              kP.x, kP.y, kP.z, iPCX, iPCY, iCenterX, iCenterY, iDimension, uGridsToLoad.uValue.u, uGridDistantCount.uValue.u);
+    acLine[sizeof(acLine) - 1] = 0;
+    apLog(acLine);
+
+    // 1. The distant LOD node of every slot inside the loaded area: it must be culled (or empty).
+    UInt32 uiNearShown = 0;
+    for (UInt32 x = 0; x < iDimension; x++)
+        for (UInt32 y = 0; y < iDimension; y++)
+        {
+            if (IsGridCoordDistant(x, y))
+                continue;
+            GridDistant* pItem = Get(x, y);
+            NiNode* pNode = pItem->spNode;
+            UInt32 uiKids = pNode ? pNode->GetChildCount() : 0;
+            bool bCulled = pNode ? EffectivelyCulled(pNode) : true;
+            bool bInTree = pNode && pNode->GetParent();
+            if (pNode && !bCulled && uiKids)
+                uiNearShown++;
+            _snprintf(acLine, sizeof(acLine) - 1, "lod: loaded slot %u,%u cell %d,%d attached %d node %d in-scene %d culled %d far-models %u%s",
+                      x, y, pItem->iX, pItem->iY, pItem->bAttached, pNode != 0, bInTree, bCulled, uiKids,
+                      (pNode && !bCulled && uiKids) ? "  <-- DRAWN INSIDE LOADED AREA" : "");
+            acLine[sizeof(acLine) - 1] = 0;
+            apLog(acLine);
+        }
+
+    // 2. Every far model drawn within the radius (children of the per-cell nodes under the distant root).
+    UInt32 uiFarNear = 0, uiFarListed = 0, uiOrphans = 0;
+    float fNearestFar = 1e30f;
+    NiNode* pRoot = spDistant3DNode;
+    for (UInt32 i = 0; pRoot && i < pRoot->GetArrayCount(); i++)
+    {
+        NiAVObject* pCellObj = pRoot->GetAt(i);
+        NiNode* pCellNode = pCellObj ? pCellObj->IsNode() : 0;
+        if (!pCellNode)
+            continue;
+        // the grid slot that owns this node, if any: a node no slot points at is never culled or detached again
+        SInt32 iOwnX = -1, iOwnY = -1;
+        for (UInt32 x = 0; x < iDimension && iOwnX < 0; x++)
+            for (UInt32 y = 0; y < iDimension; y++)
+                if ((NiNode*)Get(x, y)->spNode == pCellNode)
+                {
+                    iOwnX = (SInt32)x;
+                    iOwnY = (SInt32)y;
+                    break;
+                }
+        if (iOwnX < 0)
+            uiOrphans++;
+        char acOwner[96];
+        if (iOwnX < 0)
+            _snprintf(acOwner, sizeof(acOwner) - 1, "ORPHAN node #%u (no grid slot)", i);
+        else
+            _snprintf(acOwner, sizeof(acOwner) - 1, "node #%u slot %d,%d cell %d,%d %s", i, iOwnX, iOwnY, Get(iOwnX, iOwnY)->iX,
+                      Get(iOwnX, iOwnY)->iY, IsGridCoordDistant(iOwnX, iOwnY) ? "distant" : "LOADED");
+        acOwner[sizeof(acOwner) - 1] = 0;
+        for (UInt32 k = 0; k < pCellNode->GetArrayCount(); k++)
+        {
+            NiAVObject* pFar = pCellNode->GetAt(k);
+            if (!pFar || EffectivelyCulled(pFar))
+                continue;
+            const NiPoint3& kW = pFar->GetWorldTranslate();
+            float fD = Dist2D(kW, kP);
+            if (fD < fNearestFar)
+                fNearestFar = fD;
+            if (fD > afRadius)
+                continue;
+            uiFarNear++;
+            if (uiFarListed++ < 30)
+            {
+                _snprintf(acLine, sizeof(acLine) - 1, "lod: FAR MODEL DRAWN '%s' at %.0f %.0f %.0f (cell %d,%d) dist %.0f; %s",
+                          pFar->GetName() ? pFar->GetName() : "?", kW.x, kW.y, kW.z,
+                          (SInt32)floorf(kW.x / 4096.0f), (SInt32)floorf(kW.y / 4096.0f), fD, acOwner);
+                acLine[sizeof(acLine) - 1] = 0;
+                apLog(acLine);
+            }
+        }
+    }
+
+    // 3. The full models of the loaded cells within the radius: with or without their 3D.
+    UInt32 uiFull = 0, uiFullNo3D = 0;
+    NearRef akNear[8];
+    UInt32 uiNear = 0;
+    GridCellArray* pCells = tes->GetGridCellA();
+    for (UInt32 x = 0; pCells && x < pCells->GetDimension(); x++)
+        for (UInt32 y = 0; y < pCells->GetDimension(); y++)
+        {
+            GridCell* pGC = pCells->Get(x, y);
+            TESObjectCELL* pCell = pGC ? pGC->pCell : 0;
+            if (!pCell)
+                continue;
+            for (const BSSimpleList<TESObjectREFR*>* pL = pCell->HarnessReferences(); pL; pL = pL->GetNext())
+            {
+                TESObjectREFR* pRef = pL->GetItem();
+                if (!pRef || pRef->IsActor() || !pRef->GetObjectReference() || pRef->GetObjectReference()->GetFormType() != STAT_ID)
+                    continue;
+                float fD = Dist2D(pRef->GetLocationOnReference(), kP);
+                if (fD > afRadius)
+                    continue;
+                uiFull++;
+                if (!pRef->Get3D())
+                    uiFullNo3D++;
+                // keep the 8 nearest
+                UInt32 j;
+                if (uiNear < 8)
+                    j = uiNear++;
+                else if (akNear[7].fDist > fD)
+                    j = 7;
+                else
+                    continue;
+                akNear[j].fDist = fD;
+                akNear[j].pRef = pRef;
+                while (j > 0 && akNear[j - 1].fDist > akNear[j].fDist)
+                {
+                    NearRef t = akNear[j - 1]; akNear[j - 1] = akNear[j]; akNear[j] = t;
+                    j--;
+                }
+            }
+        }
+    for (UInt32 j = 0; j < uiNear; j++)
+    {
+        TESObjectREFR* pRef = akNear[j].pRef;
+        const char* pModel = pRef->GetObjectReference()->GetModelFileName(pRef);
+        NiAVObject* p3D = pRef->Get3D();
+        _snprintf(acLine, sizeof(acLine) - 1, "lod: full model %08X '%s' dist %.0f 3D %s%s", pRef->GetFormID(), pModel ? pModel : "?",
+                  akNear[j].fDist, p3D ? "loaded" : "MISSING", p3D && EffectivelyCulled(p3D) ? " (culled)" : "");
+        acLine[sizeof(acLine) - 1] = 0;
+        apLog(acLine);
+    }
+    _snprintf(acLine, sizeof(acLine) - 1,
+              "lod: summary: loaded slots with LOD drawn %u; far models drawn within %.0f: %u (nearest drawn far model %.0f); "
+              "full statics within %.0f: %u, without 3D %u; LOD cell nodes %u, orphans %u",
+              uiNearShown, afRadius, uiFarNear, fNearestFar > 1e29f ? -1.0f : fNearestFar, afRadius, uiFull, uiFullNo3D,
+              pRoot ? pRoot->GetArrayCount() : 0, uiOrphans);
+    acLine[sizeof(acLine) - 1] = 0;
+    apLog(acLine);
+}
+#endif

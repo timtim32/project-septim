@@ -7,6 +7,7 @@
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShaderProgramFactory.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStageGroup.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9RendererSDM.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX92DBufferData.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/Win32/NiShaderFactory.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiStaticDataManager.h"
@@ -145,6 +146,14 @@ void NiDX9RendererSDM::Shutdown()
     if (!sbInitialized)
         return;
     sbInitialized = false;
+
+#ifdef VIBLIVION
+    // The list's nodes come from NiMain's pointer pool, which NiMainSDM frees after this; emptied only at process exit
+    // (its static destructor), the list would walk freed nodes and the game crashed on every quit.
+    NiDX9AdditionalDepthStencilBufferData::ms_kAddDSListCriticalSection.Lock();
+    NiDX9AdditionalDepthStencilBufferData::ms_kAddDepthStencil.RemoveAll();
+    NiDX9AdditionalDepthStencilBufferData::ms_kAddDSListCriticalSection.Unlock();
+#endif
 
     NiD3DShaderProgramCreatorHLSL::_SDMShutdown();
     NiD3DShaderProgramCreatorObj::_SDMShutdown();

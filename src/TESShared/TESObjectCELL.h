@@ -123,6 +123,10 @@ class TESObjectCELL : public TESForm, public TESFullName, public TESMemContextFo
     friend class TESTrapListener;
     friend class TESWorldSpace;
 public:
+#ifdef VIBLIVION
+    // Harness DumpLOD (GridDistant.cpp): the cell's references, read only.
+    const BSSimpleList<TESObjectREFR*>* HarnessReferences() const { return &listReferences; }
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     char GetCellFlags() { return cCellFlags; }

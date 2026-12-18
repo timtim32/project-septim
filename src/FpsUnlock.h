@@ -22,6 +22,7 @@
 //   [General] fHarnessTourDwell=15     seconds per tour stop
 //   [General] fHarnessGameHour=-1      GameHour set on each arrival; < 0 leaves it
 //   [General] sHarnessConsole=         "seconds:command;..." console commands run in world (RunScriptFile <path> too)
+//   [General] sHarnessTourConsole=     "seconds:command;..." run again at every tour stop, from its arrival (DumpLOD ...)
 //   [General] bHarnessConsoleLog=0     console output to Harness.log
 //   [General] bFPSLogFrames=0          every frame time to FPSFrames.csv
 //   [General] bProfilePhases=0         main-loop phase times to FPSPhases.csv
