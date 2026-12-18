@@ -8,5 +8,6 @@ build/openal-switch
 build/ffmpeg-switch/
 dist/
 build/linux/
+build/linux-dev/
 build/linux-deps/
 build/macos-deps/
