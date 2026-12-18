@@ -36,4 +36,5 @@ built or run.
 | 8 | [Proposed architecture](08-proposed-architecture.md) | Host model, authority, the area model, channels, identity, sessions |
 | 9 | [System-by-system sync design](09-sync-design.md) | Per system: owner, channel, engine change, difficulty |
 | 10 | [Gameplay rules in co-op](10-gameplay-rules.md) | Menus, sleep, death, levels, quests, dialogue, crime, saves |
-| 11 | [Roadmap, effort and risks](11-roadmap-effort-risks.md) | Milestones M0–M5, effort, risks, open questions |
+| 11 | [Roadmap, effort and risks](11-roadmap-effort-risks.md) | Milestones M0–M5, effort, risks, decisions |
+| 12 | [Test tooling](12-test-tooling.md) | How almost all co-op testing is automated, and what stays manual |

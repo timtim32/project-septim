@@ -9,7 +9,7 @@ They exclude the long tail of quest-by-quest testing, which is listed separately
 
 Every milestone ends in something two people can play, and every milestone keeps single-player unchanged.
 
-### M0. Spikes and test harness (go / no-go) — 4–6 weeks
+### M0. Spikes and test tooling (go / no-go) — 6–9 weeks
 
 Prove the four assumptions of section 9.20 before building on them, and build the tooling first (lesson from earlier
 work in this fork: tooling before retries).
@@ -18,11 +18,16 @@ work in this fork: tooling before retries).
 |---|---|
 | Two game instances on one Mac, each with its own `My Games` folder and save directory, started in background mode | Both run side by side from one command; a script can start a host and a client |
 | Transport skeleton: GameNetworkingSockets behind a thin interface, a session handshake with build version and load-order hash, latency and loss simulation | Two instances connect over loopback with 100 ms simulated latency and 2 % loss |
+| Unit tests in CI (section 12.3): test framework, encode/decode round trips, golden files, transport under loss | `ctest` passes on Windows, Linux and macOS in CI |
+| Session check files and the desync detector skeleton (sections 12.5, 12.6) | `coop diff` and `coop net` answer in a two-instance session |
+| Spike 5: a headless client (section 12.4) | A client without rendering joins, follows the host and answers `coop diff` |
 | Spike 1: a `Character` puppet driven by recorded movement | A recorded walk, run, jump and swim replays smoothly on a puppet |
 | Spike 2: animation replay with `ForceSection` | A recorded melee fight replays with the right attacks, blocks and idles |
 | Spike 3: `LoadGame(flags)` applied to a live, 3D-attached reference | A door, a container and an NPC's inventory change on a live client without a reload |
 | Spike 4: the host's world keeps running while its own player is in a menu | NPCs keep moving and time keeps passing with the inventory open |
 | Network debugging tools | Packet log, per-channel bandwidth counters and a replication overlay in the dev tools |
+
+The full tooling plan, including what is built in later milestones, is [section 12](12-test-tooling.md).
 
 **Go / no-go:** if spike 3 fails, delta replication needs its own serialisers (adds 4–8 weeks). If spike 1 or 4 fails,
 re-plan before going on.
@@ -68,10 +73,14 @@ connectivity tier 0 (UPnP/PCP, LAN discovery); up to four players; options to tu
 
 | Scope | Engine work | Testing and bug tail | Total |
 |---|---|---|---|
-| M0 | 4–6 | – | 4–6 weeks |
-| M0–M2 (explore and fight together) | 18–28 | 4–8 | 22–36 weeks |
-| M0–M4 (full tethered co-op) | 34–52 | 12–24 | **46–76 weeks** |
-| Plus free roaming (M5 delegated areas) and P2 | +18–32 | +8–16 | **72–124 weeks** |
+| M0 | 6–9 (including the core test tooling) | – | 6–9 weeks |
+| M0–M2 (explore and fight together) | 23–36 | 3–5 | 26–41 weeks |
+| M0–M4 (full tethered co-op) | 42–65 | 8–16 | **50–81 weeks** |
+| Plus free roaming (M5 delegated areas) and P2 | +18–32 | +5–11 | **73–124 weeks** |
+
+Engine work includes the test tooling of [section 12](12-test-tooling.md) (about 10–16 weeks in all). The testing
+and bug-tail column assumes that tooling removes roughly a third of the testing work it would otherwise take
+**[estimate]**.
 
 **[estimate]** For comparison: TiltedEvolution's multiplayer logic proper is about 35k lines on top of a 27.6k-line
 hooking layer, built by a team over several years (section 2.11); SkyMP is about 106k lines (section 3b.8). Our
@@ -96,7 +105,7 @@ the Dark Brotherhood, Shivering Isles and Knights of the Nine is weeks of play b
 | R8 | Host CPU: more actors in high process when players spread across the leash | low | medium | Leash distance tuned by measurement; priority accumulator caps bandwidth, not CPU |
 | R9 | Connectivity: about 1 in 10 sessions fails without a relay (section 7.5) | medium | medium | Tier 0 with UPnP/PCP and a documented VPN fallback; relay in M5 |
 | R10 | Latency makes melee against NPCs feel wrong for clients | medium | medium | Predicted local hits (section 9.6); measure at 100 ms in the M0 harness |
-| R11 | Test cost: every check needs two running games | certain | medium | M0 harness with two instances on one Mac, recorded sessions and replay |
+| R11 | Test cost: every check needs two running games | certain | medium | The tooling plan of [section 12](12-test-tooling.md): unit tests in CI, sessions of several instances, desync and authority detectors, session bundles |
 
 ## 11.4 Decisions
 

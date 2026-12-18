@@ -35,8 +35,9 @@
    upload for three clients **[estimate]** (sections 5.12, 7.6, 8.6). A full save, the join snapshot, is
    0.70–0.84 MB, or 0.23–0.25 MB compressed, for the user's saves **[verified]** (section 6.5.3).
 
-7. **Effort: roughly 46–76 engineer-weeks for full tethered co-op, 72–124 with free roaming** **[estimate]**
-   (section 11.2). The quest-by-quest bug tail is the biggest uncertainty.
+7. **Effort: roughly 50–81 engineer-weeks for full tethered co-op, 73–124 with free roaming**, test tooling included
+   **[estimate]** (section 11.2). The quest-by-quest bug tail is the biggest uncertainty. Section 12 plans the tooling
+   that keeps the user's manual testing to feel, one internet test per release and a few risky quests.
 
 ## What our engine gives us that the mods did not have
 
@@ -63,7 +64,8 @@
 1. Done on 2026-12-18: the user chose the recommended answer to every open question (section 11.4): tethered
    first, P1 then P2, downed and revive, the host's level, characters in the host's save plus export, 2–4 players,
    direct connection with UPnP/PCP.
-2. Milestone **M0** (4–6 weeks): a two-instance test harness on one Mac, a transport skeleton, and four spikes that
+2. Milestone **M0** (6–9 weeks): the core test tooling of section 12 (unit tests, sessions of several instances on
+   one Mac, a desync detector), a transport skeleton, and four spikes that
    prove the riskiest assumptions: puppet movement, animation replay, live change-form application, a running world
    while the host is in a menu (section 11.1). Go / no-go after M0.
 3. Only then an OpenSpec change for M1 ("walk together").

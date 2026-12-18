@@ -58,6 +58,7 @@ Hard requirements given by the user:
 | 9 | System-by-system sync design | Per subsystem: what to sync, who owns it, how, difficulty |
 | 10 | Gameplay rules in co-op | Q7, with options per rule |
 | 11 | Roadmap, effort and risks | Q8, milestones, open questions for the user |
+| 12 | Test tooling (added on request) | How to keep manual testing to a minimum |
 
 ## Out of scope
 
