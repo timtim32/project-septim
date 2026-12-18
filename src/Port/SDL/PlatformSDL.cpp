@@ -2,6 +2,7 @@
 #ifdef VIBLIVION_SDL
 
 #ifdef VIBLIVION
+#include "Launcher/AppIcon.h"
 #include "Launcher/Product.h"
 #endif
 #include <mutex>
@@ -188,6 +189,7 @@ namespace port
         }
 #ifdef VIBLIVION
         SDL_SetWindowTitle(s_pWindow, product::kProductName);   // the product's name (openspec: launcher)
+        launcher::SetAppIcon(s_pWindow);
 #endif
         int iLeft, iTop, iOriginX, iOriginY;
         FrameBorders(iLeft, iTop);

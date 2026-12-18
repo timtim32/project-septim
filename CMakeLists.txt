@@ -287,6 +287,17 @@ if(LAUNCHER_FONTS_FOUND AND NOT NX)
     target_sources(Launcher PRIVATE ${LAUNCHER_FONTS_INC})
     target_compile_definitions(Launcher PRIVATE LAUNCHER_FONTS_EMBEDDED)
 endif()
+# The app icon on the launcher's and the game's window (src/Launcher/AppIcon.cpp; Windows uses the exe's own).
+if(NOT NX)
+    set(LAUNCHER_ICON_PNG ${CMAKE_SOURCE_DIR}/assets/icon/png/septim-256.png)
+    set(LAUNCHER_ICON_INC ${CMAKE_BINARY_DIR}/generated/launcher_icon.inc)
+    add_custom_command(OUTPUT ${LAUNCHER_ICON_INC}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_icon.py ${LAUNCHER_ICON_INC}
+                ${LAUNCHER_ICON_PNG}
+        DEPENDS ${LAUNCHER_ICON_PNG} ${CMAKE_SOURCE_DIR}/toolchain/tools/embed_icon.py)
+    target_sources(Launcher PRIVATE ${LAUNCHER_ICON_INC})
+    target_compile_definitions(Launcher PRIVATE LAUNCHER_ICON_EMBEDDED)
+endif()
 target_compile_options(Launcher PRIVATE $<$<BOOL:${WIN32}>:/EHsc>)
 list(PREPEND VIBLIVION_LIBS Launcher)   # before RHI, whose ImGui it uses (static link order)
 if(APPLE)

@@ -1,6 +1,7 @@
 // The launcher's screen (openspec: launcher): direction A "Illuminated Codex" of the mockups (canvas "viblivion
 // launcher mockups", artboard Main). Everything is laid out on a 1280x800 design and scaled with the window; the frame
 // keeps to the window's corners, the content stays centred. No file of the game is read for the look.
+#include "Launcher/AppIcon.h"
 #include "Launcher/FolderPicker.h"
 #include "Launcher/Fonts.h"
 #include "Launcher/ImGuiSdl.h"
@@ -1110,6 +1111,7 @@ bool RunScreen(State& s)
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);
         return true;
     }
+    SetAppIcon(w);
     SDL_SetWindowMinimumSize(w, 960, 600);
     ImGuiContext* pCtx = ImGui::CreateContext();
     ImGuiSdlInit(w, r);
