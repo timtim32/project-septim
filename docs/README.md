@@ -6,4 +6,4 @@
 - [Live control](live-control.md): driving a development build with vibctl, check files, render probes and A/B frames.
 - [Render benchmarks](benchmarks.md): measuring render cost on macOS.
 
-Research notes: [combat feel](combat-feel-research.md) and [rendering](rendering-research/).
+Research notes: [combat feel](combat-feel-research.md), [rendering](rendering-research/) and [co-op](coop-research/).
