@@ -104,6 +104,18 @@ wizard-gone, launcher-after-wizard).
   on another Mac): after loading a save outside City Isle, no long frames; whether objects popping in during the first
   seconds are noticeable; the map is complete.
 
+## 5e. Mod setups (add-mod-setup)
+
+Evidence of the agent check: build/macos/review/add-mod-setup/ (mods-before, bain-ready, darn-options, darn-ready,
+mods-after, race-menu-darn).
+
+- [ ] 5e.1 DarNified UI through its options page in the launcher, then its look in character setup and the inventory
+  (the garbled text is gone), with the Normal and the Large font size.
+- [ ] 5e.2 A BAIN mod with a wizard the user uses (Better Cities or Unique Landscapes) through the options page; the
+  options page's look and the pad (A ticks, B goes back).
+- [ ] 5e.3 Turning DarN off in the launcher gives the game's own menus and fonts back, and the user's Oblivion.ini
+  never holds DarN's font lines.
+
 ## 6. Follow-ups
 
 - [ ] 6.0 Found by the agent, to decide with the user: in the free camera left on by a mark, the point-light slots in

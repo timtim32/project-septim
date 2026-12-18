@@ -24,11 +24,36 @@ its own art and fonts. Play is focused, so Enter or A starts the game. It has th
 - Expansions: the official plugins found in the game's Data, on or off.
 - Mods: zips, folders and OMODs placed in the launcher's Mods folder, unpacked there when the launcher opens. They are
   turned on or off and put in load order (X/Y on a pad, Alt+Up/Down on a keyboard); later mods win. Mods are an overlay:
-  the game's Data stays untouched. OMOD scripts are not run (every file is installed, and the row says so).
+  the game's Data stays untouched. A mod with a setup asks its questions on an options page first (below).
 - Profiles: Default (the user folder above) and named profiles, each with its own saves, Oblivion.ini, Plugins.txt and
   mods. Remove moves a profile to Removed/.
 - About: the version, the folders, the origin, "skip the launcher at start", and the update check (once a day, it only
   reports a newer release; nothing is downloaded).
+
+### Mod setups
+
+An archive is unpacked once as the mod's source, in Mods/.source/<name>; the mod itself, Mods/<name>, is installed from
+it. A mod without questions (a plain zip or folder, an OMOD without a script) is installed at once. A mod with a setup
+shows "needs setup" and stays off until its options page has run; Play works without it. The options page asks one
+question at a time (Back, Next, Install; B goes back on a pad) and shows what will be installed. "Options…" on the
+mod's row runs it again later, with the earlier answers preset. These setups run, for any mod:
+
+- BAIN packages: numbered sub-packages ("00 Core", "10 Option", ...), ini tweaks (ini tweaks/Oblivion*.ini) and a
+  wizard.txt (SelectOne, SelectMany, If, For, EditINI, Note and the rest of the wizard language). A BAIN folder dropped in
+  Mods/ is moved to Mods/.source/ and set up the same way.
+- OMODs with an OBMM script: Select, If, DataFileExists, PluginActive, CopyDataFile, EditINI, EditXMLLine and
+  EditXMLReplace (also on a menu file that only the game's archives hold: the edited copy goes in the mod) and the rest
+  of the script language. Steps that cannot apply here (SetGMST, OBSE-only edits) are listed as "not applied" on the
+  options page and the mod's row.
+- OMODs with a C# script: these scripts cannot run in the launcher, on any platform. A recipe, a file in Recipes/
+  beside the binary, replays such a script in OBMM's language; DarNified UI 1.3.2 has one. Without a recipe the row says
+  "setup cannot run here" and nothing is installed.
+
+Each installed mod holds septim-mod.ini: its form, recipe, answers, ini settings, steps not applied and notes. A mod's
+ini settings for Oblivion.ini (DarN's fonts, for example) apply only while the mod is on, read over Oblivion.ini at
+start; Oblivion.ini keeps its own lines, also when the game writes its settings back. The start-up log lists them
+("mod overlay: ini ..."). Mods with OBSE/Plugins/*.dll are installed and marked "needs OBSE plugins": those plugins do
+not load here. Mods installed by an earlier launcher without their OMOD script are set up again from their source.
 
 At the first start a setup wizard comes before the tabs. It lists every Oblivion it found, with where it came from:
 the release's own folder, Steam (every library in libraryfolders.vdf, in the folder its appmanifest names), on Windows

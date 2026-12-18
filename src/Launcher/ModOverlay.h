@@ -16,4 +16,7 @@ const char* PluginName(unsigned aiIndex);
 // The mods' BSA file names in load order (Find resolves them).
 unsigned ArchiveCount();
 const char* ArchiveName(unsigned aiIndex);
+// The ini layer (openspec: mod-ini-layer): an enabled mod's setting for a key of Oblivion.ini ("SFontFile_1:Fonts",
+// any case), the later mod winning; 0 when no mod sets it. Read from each mod's septim-mod.ini at Init.
+const char* IniOverride(const char* apSettingKey);
 }  // namespace modoverlay

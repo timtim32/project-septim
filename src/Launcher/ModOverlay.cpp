@@ -22,6 +22,7 @@ struct Plugin
 };
 std::vector<Plugin> s_kPlugins;
 std::vector<std::string> s_kArchives;
+std::unordered_map<std::string, std::pair<std::string, std::string>>* s_pIni;   // "sfontfile_1:fonts" -> value, mod
 std::atomic<int> s_iHits{0};
 
 std::string Key(const char* p)
@@ -88,7 +89,7 @@ void Init(const char* apLocalAppDataPath)
             if (!it->is_regular_file(e))
                 continue;
             std::string kRel = fs::relative(it->path(), kRoot, e).string();
-            if (kRel.empty() || kRel[0] == '.')
+            if (kRel.empty() || kRel[0] == '.' || Lower(kRel) == "septim-mod.ini")
                 continue;
             (*s_pFiles)[Key(kRel.c_str())] = it->path().string();
             if (it.depth() == 0)
@@ -101,6 +102,27 @@ void Init(const char* apLocalAppDataPath)
                 else if (x == ".bsa")
                     kBsa.push_back(n);
             }
+        }
+        // Its ini settings for Oblivion.ini: "[ini]" lines "Oblivion.ini|Section|Key=value" of septim-mod.ini.
+        std::ifstream kRec(kRoot / "septim-mod.ini");
+        bool bIni = false;
+        for (std::string l; std::getline(kRec, l);)
+        {
+            while (!l.empty() && (l.back() == '\r' || l.back() == ' '))
+                l.pop_back();
+            if (!l.empty() && l[0] == '[')
+            {
+                bIni = Lower(l) == "[ini]";
+                continue;
+            }
+            size_t a = l.find('|'), b = a == std::string::npos ? a : l.find('|', a + 1), c = l.find('=');
+            if (!bIni || b == std::string::npos || c == std::string::npos || c < b ||
+                Lower(l.substr(0, a)) != "oblivion.ini")
+                continue;
+            if (!s_pIni)
+                s_pIni = new std::unordered_map<std::string, std::pair<std::string, std::string>>;
+            std::string kKey = Lower(l.substr(b + 1, c - b - 1) + ":" + l.substr(a + 1, b - a - 1));
+            (*s_pIni)[kKey] = {l.substr(c + 1), kRoot.filename().string()};
         }
         std::sort(kEsm.begin(), kEsm.end());
         std::sort(kEsp.begin(), kEsp.end());
@@ -116,6 +138,10 @@ void Init(const char* apLocalAppDataPath)
     }
     fprintf(stderr, "mod overlay: %zu files from %zu mods, %zu plugins, %zu archives\n", s_pFiles->size(), uiMods,
             s_kPlugins.size(), s_kArchives.size());
+    if (s_pIni)
+        for (const auto& k : *s_pIni)
+            fprintf(stderr, "mod overlay: ini %s = %s (from %s)\n", k.first.c_str(), k.second.first.c_str(),
+                    k.second.second.c_str());
 }
 
 bool Active() { return s_pFiles && !s_pFiles->empty(); }
@@ -137,5 +163,13 @@ unsigned PluginCount() { return (unsigned)s_kPlugins.size(); }
 const char* PluginDir(unsigned i) { return i < s_kPlugins.size() ? s_kPlugins[i].kDir.c_str() : ""; }
 const char* PluginName(unsigned i) { return i < s_kPlugins.size() ? s_kPlugins[i].kName.c_str() : ""; }
 unsigned ArchiveCount() { return (unsigned)s_kArchives.size(); }
+
+const char* IniOverride(const char* apSettingKey)
+{
+    if (!s_pIni || !apSettingKey)
+        return 0;
+    auto it = s_pIni->find(Lower(apSettingKey));
+    return it == s_pIni->end() ? 0 : it->second.first.c_str();
+}
 const char* ArchiveName(unsigned i) { return i < s_kArchives.size() ? s_kArchives[i].c_str() : ""; }
 }  // namespace modoverlay

@@ -1,0 +1,34 @@
+# add-mod-setup agent check (task 6.3): BAIN with a wizard, an OMOD with an OBMM script, a C# OMOD without a recipe, an
+# OBSE-plugin mod and DarNified UI 1.3.2 (its recipe), each set up through the options page; then in game the ini
+# layer (DarN's fonts read, Oblivion.ini untouched) and a second run with DarN off. Save 9, 60 fps, sound off.
+# Shots in build/macos/review/add-mod-setup/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/add-mod-setup.chk
+sh python3 -I toolchain/tools/checks/mod_setup.py
+expect sh.bain_needs_setup == true
+expect sh.script_needs_setup == true
+expect sh.csharp_blocked == true
+expect sh.csharp_installed == false
+expect sh.obse_flagged == true
+expect sh.obse_installed == true
+expect sh.bain_question == Texture size
+expect sh.bain_core == true
+expect sh.bain_large == true
+expect sh.bain_ini == true
+expect sh.bain_answers == true
+expect sh.script_question == Which colour?
+expect sh.script_chosen_blue == true
+expect sh.script_no_red == true
+expect sh.script_xml_edited == true
+expect sh.darn_present == true
+expect sh.darn_ready_files == 155
+expect sh.darn_files == 155
+expect sh.darn_recipe == true
+expect sh.darn_font2 == true
+expect sh.darn_on == true
+expect sh.overlay_ini_line == true
+expect sh.ingame_font2_darn == true
+expect sh.oblivion_ini == true
+expect sh.ini_keeps_game_fonts == true
+expect sh.shot_race == true
+expect sh.darn_off == true
+expect sh.off_font2_game == true

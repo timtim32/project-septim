@@ -7,6 +7,7 @@
 #include "Launcher/ImGuiSdl.h"
 #include "Launcher/Launcher.h"
 #include "Launcher/Product.h"
+#include "Launcher/Setup.h"
 #include "Launcher/Ui.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -57,7 +58,8 @@ enum Page
     PAGE_TABS,
     PAGE_INSTALLS,
     PAGE_FOLDER,
-    PAGE_BROWSER
+    PAGE_BROWSER,
+    PAGE_SETUP   // a mod's options page (openspec: mod-setup)
 };
 
 struct Ui
@@ -87,6 +89,13 @@ struct Ui
     char acPath[1024] = {};
     std::vector<int> kSaves;   // per profile
     std::vector<Row> kRows;    // reported each frame (vibctl)
+    // The options page: the mod, its source, the answers so far, the kept ones (presets), the current step.
+    std::string kSetupMod;
+    Source kSetupSrc;
+    std::vector<std::string> kSetupAnswers, kSetupKept;
+    SetupResult kSetupNow;
+    std::vector<bool> kSetupSel;
+    int iSetupHot = 0;
 
     ImVec2 P(float x, float y) const { return ImVec2(kOrigin.x + x * fScale, kOrigin.y + y * fScale); }
     float S(float v) const { return v * fScale; }
@@ -337,6 +346,8 @@ void ExpansionList(Ui& u, float x, float y, float w, int iMax)
         Text(u, u.kFonts.pItalic, 17, x, yy, kFaint, "No expansions found in the game's Data folder.");
 }
 
+void OpenSetup(Ui& u, const std::string& akMod);
+
 void MoveMod(Ui& u, int i, int d)
 {
     int j = i + d;
@@ -351,6 +362,9 @@ void ModList(Ui& u, float x, float y, float w, bool bFull)
     Heading(u, x, y, "Mods \xC2\xB7 load order");
     float yy = y + 40;
     std::vector<Mod>& k = u.s->kMods;
+    float fw = w;   // the whole width, for the box and buttons below
+    if (bFull)
+        w -= 132;   // the rows leave room for Options...
     for (int i = 0; i < (int)k.size(); i++)
     {
         if (!bFull && i == 6)
@@ -362,8 +376,14 @@ void ModList(Ui& u, float x, float y, float w, bool bFull)
         bool b = RowButton(u, id.c_str(), x, yy, w, 38);
         if (b && m.bReady)
             m.bOn = !m.bOn;
+        else if (b && m.bNeedsSetup)
+            OpenSetup(u, m.kName);
+        else if (b && m.bBlocked)
+            u.kMessage = m.kName + ": " + m.kSetupError;
         bool focused = ImGui::IsItemFocused();
         Report(u, id, m.kName, m.bOn ? "On" : "Off");
+        if (!m.kNote.empty())
+            u.kRows.push_back({"modnote:" + m.kName, m.kName, m.kNote, 0, 0, 0, 0, false});
         Text(u, u.kFonts.pHeading, 17, x, yy + 9, kGold, Roman(i + 1));
         Text(u, u.kFonts.pBody, 19, x + 46, yy + 8, m.bReady ? kText : kFaint, m.kName);
         // The note when it fits between the name and the box (the narrow Play page), else the kind.
@@ -375,6 +395,16 @@ void ModList(Ui& u, float x, float y, float w, bool bFull)
             Text(u, u.kFonts.pItalic, 15, x + w - 40 - TextW(u, u.kFonts.pItalic, 15, kNote), yy + 11, kFaint, kNote);
         Check(u, x + w - 22, yy + 10, m.bOn);
         ImGui::GetWindowDrawList()->AddLine(u.P(x, yy + 38), u.P(x + w, yy + 38), kGoldLine, 1.0f);
+        // Options...: the setup again, with the kept answers preset (openspec: mod-setup, "Options page")
+        if (bFull && (m.bOptions || m.bNeedsSetup))
+        {
+            std::string kOpt = "options:" + m.kName;
+            float bw = ButtonW(u, "Options\xE2\x80\xA6", 110);
+            ImGui::PushID(kOpt.c_str());
+            if (GoldButton(u, kOpt.c_str(), "Options\xE2\x80\xA6", x + fw - bw, yy + 2, bw, 34, true, false))
+                OpenSetup(u, m.kName);
+            ImGui::PopID();
+        }
         if (focused && bFull)
         {
             if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) ||
@@ -388,6 +418,7 @@ void ModList(Ui& u, float x, float y, float w, bool bFull)
     }
     if (u.iFocusMod >= 0 && ImGui::GetFrameCount() % 2 == 0)
         u.iFocusMod = -1;
+    w = fw;
     if (!bFull && k.size() > 6)
         Text(u, u.kFonts.pItalic, 16, x, yy + 6, kFaint, "+ more on the Mods tab");
     std::string kLine;
@@ -558,6 +589,251 @@ void TabAbout(Ui& u, float x, float y, float w)
          "(viblivion-licenses/Launcher-fonts-OFL.txt next to the game). "
          "All launcher art is drawn by the program itself.",
          w);
+}
+
+// ---- a mod's options page (openspec: mod-setup) ----
+void OpenPage(Ui& u, int iPage);
+void FocusFirst(Ui& u);
+
+SetupEnv EnvFor(const State& s)
+{
+    std::vector<std::string> kActive;
+    for (const Expansion& x : s.kExpansions)
+        if (x.bOn)
+            kActive.push_back(x.kFile);
+    kActive.insert(kActive.end(), s.kOtherPlugins.begin(), s.kOtherPlugins.end());
+    for (const Mod& m : s.kMods)
+        if (m.bOn)
+            kActive.insert(kActive.end(), m.kPlugins.begin(), m.kPlugins.end());
+    for (std::string& k : kActive)
+        std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    std::string kData = (fs::path(s.kGameFolder) / "Data").string(),
+                kMods = (fs::path(s.kLauncherDir) / "Mods").string();
+    SetupEnv e;
+    e.fPluginActive = [kActive](const std::string& n) {
+        std::string l = n;
+        std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return std::find(kActive.begin(), kActive.end(), l) != kActive.end();
+    };
+    e.fDataFileExists = [kData, kMods](const std::string& n) {
+        std::string p = n;
+        std::replace(p.begin(), p.end(), '\\', '/');
+        std::error_code x;
+        return fs::exists(fs::path(kData) / p, x) || fs::exists(fs::path(kMods) / p, x);
+    };
+    return e;
+}
+
+// Runs the setup with the answers so far and presets the next question's choices (kept answer, else its defaults).
+void SetupStep(Ui& u)
+{
+    u.kSetupNow = RunSetup(u.kSetupSrc, u.kSetupAnswers, EnvFor(*u.s));
+    u.kSetupSel.clear();
+    u.iSetupHot = 0;
+    u.iPageFrames = 0;
+    if (!u.kSetupNow.bQuestion)
+        return;
+    const Question& q = u.kSetupNow.kQuestion;
+    size_t i = u.kSetupAnswers.size();
+    std::vector<std::string> kKept =
+        i < u.kSetupKept.size() ? SplitAnswer(u.kSetupKept[i]) : std::vector<std::string>();
+    bool bUseKept = i < u.kSetupKept.size() &&
+                    (q.bMany || std::any_of(
+                                    q.kChoices.begin(), q.kChoices.end(),
+                                    [&](const Choice& c) {
+                                        return std::find(kKept.begin(), kKept.end(), c.kLabel) != kKept.end();
+                                    }));
+    for (const Choice& c : q.kChoices)
+        u.kSetupSel.push_back(bUseKept ? std::find(kKept.begin(), kKept.end(), c.kLabel) != kKept.end() : c.bDefault);
+}
+
+void OpenSetup(Ui& u, const std::string& akMod)
+{
+    State& s = *u.s;
+    std::error_code e;
+    std::string kSrc = SourceDir(s, akMod);
+    if (!fs::is_directory(kSrc, e))
+    {
+        u.kMessage = akMod + ": its source is gone; put its archive in the Mods folder again.";
+        return;
+    }
+    u.kSetupMod = akMod;
+    u.kSetupSrc = ReadSource(kSrc, RecipeDir());
+    u.kSetupAnswers.clear();
+    u.kSetupKept = ReadModRecord((fs::path(s.kLauncherDir) / "Mods" / akMod).string()).kAnswers;
+    OpenPage(u, PAGE_SETUP);
+    SetupStep(u);
+    fprintf(stderr, "launcher: options for %s (%s, %zu kept answers)\n", akMod.c_str(), FormName(u.kSetupSrc.eForm),
+            u.kSetupKept.size());
+}
+
+void CloseSetup(Ui& u)
+{
+    OpenPage(u, PAGE_TABS);
+    u.iTab = TAB_MODS;
+}
+
+void InstallSetup(Ui& u)
+{
+    State& s = *u.s;
+    std::string kErr;
+    std::string kDest = (fs::path(s.kLauncherDir) / "Mods" / u.kSetupMod).string();
+    std::string kData = (fs::path(s.kGameFolder) / "Data").string();
+    bool b = InstallPlan(u.kSetupSrc, u.kSetupNow.kPlan, u.kSetupAnswers, kDest, kData, &kErr);
+    fprintf(stderr, "launcher: install %s: %s\n", u.kSetupMod.c_str(), b ? "ok" : kErr.c_str());
+    std::string kMod = u.kSetupMod;
+    CloseSetup(u);
+    if (!b)
+    {
+        u.kMessage = "Could not install " + kMod + ": " + kErr;
+        return;
+    }
+    ScanMods(s);
+    for (Mod& m : s.kMods)
+        if (m.kName == kMod)
+            m.bOn = m.bReady;   // set up to be used: on
+    u.kMessage = kMod + " is installed with your choices and turned on.";
+}
+
+void PageSetup(Ui& u, float x, float y, float w)
+{
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    Heading(u, x, y, u.kSetupMod.c_str());
+    Report(u, "setup-mod", "Mod", u.kSetupMod);
+    const SetupResult& r = u.kSetupNow;
+    float by = 620;   // the buttons
+    if (!r.kError.empty())
+    {
+        Text(u, u.kFonts.pBody, 19, x, y + 48, kBad, "This mod's setup cannot run here.", w);
+        Text(u, u.kFonts.pBody, 18, x, y + 84, kText, r.kError, w);
+        Report(u, "setup-error", "Error", r.kError);
+        if (GoldButton(u, "setup-close", "Close", x, by, 160, 44, true, false))
+            CloseSetup(u);
+        FocusFirst(u);
+        return;
+    }
+    if (!r.bQuestion)
+    {
+        // Ready: what will be installed.
+        const Plan& p = r.kPlan;
+        Text(u, u.kFonts.pBody, 19, x, y + 48, kText, "Ready to install with your choices.", w);
+        std::string kFiles = std::to_string(p.kFiles.size()) + (p.kFiles.size() == 1 ? " file" : " files");
+        Text(u, u.kFonts.pBody, 18, x, y + 86, kMuted, kFiles);
+        Report(u, "setup-files", "Files", std::to_string(p.kFiles.size()));
+        float yy = y + 120;
+        if (!p.kIni.empty())
+        {
+            Text(u, u.kFonts.pItalic, 17, x, yy, kFaint,
+                 "Settings for Oblivion.ini, applied only while the mod is on (Oblivion.ini itself stays as it is):");
+            yy += 28;
+            for (size_t i = 0; i < p.kIni.size() && i < 8; i++)
+            {
+                std::string k = "[" + p.kIni[i].kSection + "] " + p.kIni[i].kKey + " = " + p.kIni[i].kValue;
+                Text(u, u.kFonts.pBody, 17, x + 16, yy, kText, k, w - 16);
+                Report(u, "setup-ini:" + std::to_string(i), p.kIni[i].kSection + ":" + p.kIni[i].kKey,
+                       p.kIni[i].kValue);
+                yy += 26;
+            }
+        }
+        for (const std::string& n : p.kNotApplied)
+        {
+            Text(u, u.kFonts.pItalic, 17, x, yy + 6, kBad, "Not applied: " + n, w);
+            yy += 28;
+        }
+        for (const std::string& n : p.kNotes)
+        {
+            Text(u, u.kFonts.pItalic, 17, x, yy + 6, kMuted, n, w);
+            yy += 28;
+        }
+        if (GoldButton(u, "setup-install", "Install", x, by, 180, 44, true, false))
+            InstallSetup(u);
+        FocusFirst(u);
+        if (!u.kSetupAnswers.empty() && GoldButton(u, "setup-back", "Back", x + 196, by, 140, 44, true, false))
+        {
+            u.kSetupAnswers.pop_back();
+            SetupStep(u);
+        }
+        if (GoldButton(u, "setup-cancel", "Cancel", x + 352, by, 140, 44, true, false))
+            CloseSetup(u);
+        return;
+    }
+    const Question& q = r.kQuestion;
+    std::string kStep = "Step " + std::to_string(u.kSetupAnswers.size() + 1) +
+                        (q.bMany ? " \xC2\xB7 choose any" : " \xC2\xB7 choose one");
+    Text(u, u.kFonts.pItalic, 16, x + w - TextW(u, u.kFonts.pItalic, 16, kStep), y + 4, kFaint, kStep);
+    Text(u, u.kFonts.pBody, 20, x, y + 44, kText, q.kTitle, w);
+    Report(u, "setup-question", q.kTitle, q.bMany ? "many" : "one");
+    // Choices in up to three columns of twelve rows.
+    size_t n = std::min<size_t>(q.kChoices.size(), 36);
+    int iCols = n <= 12 ? 1 : n <= 24 ? 2 : 3;
+    float cw = (w - (iCols - 1) * 24) / iCols, rowY = y + 86;
+    size_t uiRows = (n + iCols - 1) / iCols;
+    for (size_t i = 0; i < n; i++)
+    {
+        const Choice& c = q.kChoices[i];
+        size_t uiCol = i / uiRows, uiRow = i % uiRows;   // column-major
+        float cx = x + (float)uiCol * (cw + 24), cy = rowY + (float)uiRow * 36;
+        std::string id = "setup-choice:" + c.kLabel;
+        ImGui::PushID((int)i);
+        bool b = RowButton(u, id.c_str(), cx, cy, cw, 34);
+        ImGui::PopID();
+        if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
+            u.iSetupHot = (int)i;
+        if (i == 0)
+            FocusFirst(u);
+        if (b)
+        {
+            if (q.bMany)
+                u.kSetupSel[i] = !u.kSetupSel[i];
+            else
+                for (size_t j = 0; j < u.kSetupSel.size(); j++)
+                    u.kSetupSel[j] = j == i;
+        }
+        Report(u, id, c.kLabel, u.kSetupSel[i] ? "On" : "Off");
+        if (q.bMany)
+            Check(u, cx + 2, cy + 8, u.kSetupSel[i]);
+        else
+        {
+            ImVec2 m = u.P(cx + 11, cy + 17);
+            float r1 = u.S(8);
+            ImVec2 pts[4] = {{m.x, m.y - r1}, {m.x + r1, m.y}, {m.x, m.y + r1}, {m.x - r1, m.y}};
+            d->AddPolyline(pts, 4, kGold, ImDrawFlags_Closed, u.S(1.2f));
+            if (u.kSetupSel[i])
+            {
+                float r2 = u.S(4.5f);
+                ImVec2 in[4] = {{m.x, m.y - r2}, {m.x + r2, m.y}, {m.x, m.y + r2}, {m.x - r2, m.y}};
+                d->AddConvexPolyFilled(in, 4, kGoldBright);
+            }
+        }
+        Text(u, u.kFonts.pBody, 18, cx + 32, cy + 6, kText, c.kLabel, cw - 36);
+    }
+    if (q.kChoices.size() > n)
+        Text(u, u.kFonts.pItalic, 16, x, rowY + uiRows * 36 + 4, kFaint,
+             std::to_string(q.kChoices.size() - n) + " more choices are not shown.");
+    // The description of the choice under the pointer or focus.
+    float descY = rowY + (float)uiRows * 36 + 14;
+    if (u.iSetupHot >= 0 && u.iSetupHot < (int)q.kChoices.size() && !q.kChoices[u.iSetupHot].kDescription.empty())
+        Text(u, u.kFonts.pItalic, 17, x, std::min(descY, by - 60), kMuted, q.kChoices[u.iSetupHot].kDescription, w);
+    int iSel = (int)std::count(u.kSetupSel.begin(), u.kSetupSel.end(), true);
+    bool bOk = q.bMany || iSel == 1;
+    if (GoldButton(u, "setup-next", "Next", x, by, 160, 44, bOk, false))
+    {
+        std::vector<std::string> k;
+        for (size_t i = 0; i < q.kChoices.size(); i++)
+            if (u.kSetupSel[i])
+                k.push_back(q.kChoices[i].kLabel);
+        u.kSetupAnswers.push_back(JoinAnswer(k));
+        SetupStep(u);
+        return;
+    }
+    if (!u.kSetupAnswers.empty() && GoldButton(u, "setup-back", "Back", x + 176, by, 140, 44, true, false))
+    {
+        u.kSetupAnswers.pop_back();
+        SetupStep(u);
+        return;
+    }
+    if (GoldButton(u, "setup-cancel", "Cancel", x + 332, by, 140, 44, true, false))
+        CloseSetup(u);
 }
 
 // ---- the setup wizard ----
@@ -945,6 +1221,8 @@ void Frame(Ui& u)
             PageInstalls(u, wx, wy, ww);
         else if (iPage == PAGE_FOLDER)
             PageFolder(u, wx, wy, ww);
+        else if (iPage == PAGE_SETUP)
+            PageSetup(u, wx, wy, ww);
         else
             PageBrowser(u, wx, wy, ww);
         if (u.iPage == iPage && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))   // B: back one page
@@ -953,11 +1231,21 @@ void Frame(Ui& u)
                 OpenPage(u, PAGE_FOLDER);
             else if (iPage == PAGE_FOLDER && !s.kInstalls.empty())
                 OpenPage(u, PAGE_INSTALLS);
+            else if (iPage == PAGE_SETUP && !u.kSetupAnswers.empty())
+            {
+                u.kSetupAnswers.pop_back();
+                SetupStep(u);
+            }
+            else if (iPage == PAGE_SETUP)
+                CloseSetup(u);
         }
         if (u.iPage != PAGE_TABS)
             Text(u, u.kFonts.pItalic, 17, 160, 696, u.kMessage.empty() ? kFaint : kBad,
-                 u.kMessage.empty() ? std::string("Choose your Oblivion to continue. Close the window to quit.")
-                                    : u.kMessage,
+                 u.kMessage.empty()
+                     ? std::string(iPage == PAGE_SETUP
+                                       ? "The mod stays off until it is installed. Play is possible without it."
+                                       : "Choose your Oblivion to continue. Close the window to quit.")
+                     : u.kMessage,
                  960);
         Report(u, "setup-message", "Message", u.kMessage);
         u.iPageFrames++;

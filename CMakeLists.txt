@@ -300,6 +300,18 @@ if(NOT NX)
 endif()
 target_compile_options(Launcher PRIVATE $<$<BOOL:${WIN32}>:/EHsc>)
 list(PREPEND VIBLIVION_LIBS Launcher)   # before RHI, whose ImGui it uses (static link order)
+# The mod setup's tests (openspec: mod-setup): the interpreters, BAIN and the DarN recipe, without the game.
+#   build/macos/launcher-setup-tests "<DarNified UI 132 OMOD-10763.zip>" src/Launcher/Recipes
+if(VIBLIVION_DEV_TOOLS AND NOT WIN32)
+    find_package(ZLIB)
+    if(ZLIB_FOUND)
+        add_executable(launcher-setup-tests ${SRC}/Launcher/tests/SetupTests.cpp ${SRC}/Launcher/Plan.cpp
+                       ${SRC}/Launcher/Bain.cpp ${SRC}/Launcher/ObmmScript.cpp ${SRC}/Launcher/Unpack.cpp)
+        set_target_properties(launcher-setup-tests PROPERTIES CXX_STANDARD 17)
+        target_include_directories(launcher-setup-tests PRIVATE ${SRC})
+        target_link_libraries(launcher-setup-tests PRIVATE ZLIB::ZLIB)
+    endif()
+endif()
 if(APPLE)
     list(APPEND VIBLIVION_LIBS "-framework CoreGraphics")
 endif()
@@ -450,6 +462,10 @@ else()
     target_link_libraries(shader_precompile PRIVATE dl pthread)
     target_link_options(shader_precompile PRIVATE -fuse-ld=lld)
 endif()
+# The launcher's mod setup recipes (openspec: mod-setup) beside the binary: Recipes/*.txt.
+add_custom_command(TARGET Oblivion POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${SRC}/Launcher/Recipes $<TARGET_FILE_DIR:Oblivion>/Recipes)
+
 if(VIBLIVION_GAME_DIR AND EXISTS "${VIBLIVION_GAME_DIR}/Data/Shaders")
     file(GLOB VIBLIVION_SHADER_PACKAGES CONFIGURE_DEPENDS "${VIBLIVION_GAME_DIR}/Data/Shaders/*.sdp")
     set(VIBLIVION_VKSHADERS ${CMAKE_BINARY_DIR}/VkShaders)

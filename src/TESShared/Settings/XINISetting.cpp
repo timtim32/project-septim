@@ -18,6 +18,9 @@
 #include "TESShared/Settings/XGameSetting.h"
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/TESDataHandler.h"
+#ifdef VIBLIVION
+#include "Launcher/ModOverlay.h"
+#endif
 #include "TESShared/TESFile.h"
 #include <windows.h>
 #include "TESShared/Settings/XSettingsFile.h"
@@ -47,6 +50,75 @@ void GetRGBA(UInt32 color, UInt32* r, UInt32* g, UInt32* b, UInt32* a)
     *a = color & 0xFF;
 }
 
+#ifdef VIBLIVION
+// The ini layer (openspec: mod-ini-layer): enabled mods' settings for Oblivion.ini apply over it and are never written
+// into it. Only the main Oblivion.ini collection takes part.
+static bool IsOblivionIni(const char* apFile)
+{
+    size_t n = apFile ? strlen(apFile) : 0;
+    return n >= 12 && !_stricmp(apFile + n - 12, "oblivion.ini");
+}
+
+static void ApplyIniText(Setting& arSetting, const char* apValue)
+{
+    UInt32 r = 0, g = 0, b = 0, a = 0xFF;
+    switch (arSetting.DataType())
+    {
+    case 6:
+        arSetting.operator=(apValue);
+        break;
+    case 1:
+        arSetting.uValue.c = (char)atoi(apValue);
+        break;
+    case 3:
+        arSetting.uValue.i = atoi(apValue);
+        break;
+    case 5:
+        arSetting.uValue.f = (float)atof(apValue);
+        break;
+    case 7:
+    case 8:
+        sscanf(apValue, "%u,%u,%u,%u", &r, &g, &b, &a);
+        arSetting.uValue.u = MakeRGBA(r, g, b, arSetting.DataType() == 7 ? 0xFF : a);
+        break;
+    case 0:
+        arSetting.uValue.b = atoi(apValue) != 0;
+        break;
+    default:
+        arSetting.uValue.u = (UInt32)strtoul(apValue, 0, 10);
+        break;
+    }
+}
+
+// Whether the setting still holds the mod's value (then the player did not change it in game).
+static bool HoldsIniText(Setting& arSetting, const char* apValue)
+{
+    switch (arSetting.DataType())
+    {
+    case 6:
+        return arSetting.uValue.str && !strcmp(arSetting.uValue.str, apValue);
+    case 1:
+        return arSetting.uValue.c == (char)atoi(apValue);
+    case 3:
+        return arSetting.uValue.i == atoi(apValue);
+    case 5:
+        return fabs(arSetting.uValue.f - (float)atof(apValue)) < 1e-4f;
+    case 0:
+        return (arSetting.uValue.b != 0) == (atoi(apValue) != 0);
+    default:
+    {
+        Setting::SETTING_TYPE e = arSetting.DataType();
+        UInt32 u = arSetting.uValue.u;
+        ApplyIniText(arSetting, apValue);
+        bool b = arSetting.uValue.u == u;
+        arSetting.uValue.u = u;
+        (void)e;
+        return b;
+    }
+    }
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004A85F0 XB1.2.1 0x821D7B18 PC1.2 0x004A8360 PC1.1 0x004A0D50 PC1.0 0x004A0EA0 XB1.0 ?.
 bool INISettingCollection::WriteSetting(Setting& arSetting)
@@ -57,6 +129,12 @@ bool INISettingCollection::WriteSetting(Setting& arSetting)
     char pbuffer[256];
     if (arSetting.Key())
     {
+#ifdef VIBLIVION
+        if (IsOblivionIni(pSettingFile))
+            if (const char* pMod = modoverlay::IniOverride(arSetting.Key()))
+                if (HoldsIniText(arSetting, pMod))
+                    return true;   // a mod's value: Oblivion.ini keeps its own
+#endif
         bool bOpened = pHandle == 0;
         if (bOpened)
             Open(true);
@@ -125,6 +203,14 @@ bool INISettingCollection::ReadSetting(Setting& arSetting)
     char acValue[1024];
     if (arSetting.Key())
     {
+#ifdef VIBLIVION
+        if (IsOblivionIni(pSettingFile))
+            if (const char* pMod = modoverlay::IniOverride(arSetting.Key()))
+            {
+                ApplyIniText(arSetting, pMod);
+                return true;
+            }
+#endif
         bool bres = pHandle == 0;
         if (bres)
             Open(true);

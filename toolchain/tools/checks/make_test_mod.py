@@ -5,7 +5,15 @@ OUT_DIR/SeptimTestMod/            a folder: SeptimTestMod.esp (one global, Septi
                                   and textures/sky/sun.dds (a 4x4 magenta texture over the game's sun)
 OUT_DIR/SeptimTestZip.zip         the same inside Data/ in a zip, so the data root has to be found
 OUT_DIR/SeptimTestOmod.omod       the same as an OMOD (data and plugins as raw LZMA streams with .crc lists)
-Prints {"folder": ..., "zip": ..., "omod": ..., "global": "SeptimTestGlobal", "value": 42}."""
+and the setup forms (openspec: mod-setup, task 6.2):
+OUT_DIR/SeptimTestBain.zip        a BAIN package: "00 Core", "10 Small", "20 Large", an ini tweak and a wizard.txt
+                                  (a SelectOne for the size, an EditINI)
+OUT_DIR/SeptimTestScript.omod     an OMOD with an OBMM script: a Select, a CopyDataFile, an EditINI and an
+                                  EditXMLReplace on menus/main/hud_reticle.xml, which only the game's archives hold
+OUT_DIR/SeptimTestCSharp.omod     an OMOD with a C# script and no recipe
+OUT_DIR/SeptimTestObse.zip        a mod with OBSE/Plugins/SeptimTest.dll
+Prints {"folder": ..., "zip": ..., "omod": ..., "bain": ..., "script": ..., "csharp": ..., "obse": ...,
+"global": "SeptimTestGlobal", "value": 42}."""
 import json, lzma, os, struct, sys, zipfile, zlib
 
 
@@ -55,6 +63,78 @@ def lzma_raw(data):
     return alone[:5] + alone[13:]
 
 
+def net_string(text):
+    b = text.encode('latin-1')
+    ln, enc = len(b), b''
+    while True:
+        x = ln & 0x7F
+        ln >>= 7
+        enc += bytes([x | (0x80 if ln else 0)])
+        if not ln:
+            break
+    return enc + b
+
+
+def omod(path, title, data_files, script):
+    """script: (type char, text) as OBMM writes it: 0 OBMM, 2 C#."""
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_STORED) as z:
+        z.writestr('config', b'\x04' + net_string(title))
+        z.writestr('data.crc', crc_list(data_files))
+        z.writestr('data', lzma_raw(b''.join(d for _, d in data_files)))
+        z.writestr('script', net_string(script[0] + script[1]))
+
+
+WIZARD = """; SeptimTestBain's wizard
+SelectSubPackage "00 Core"
+SelectOne "Texture size", \\
+    "|Small", "Small textures", "", \\
+    "Large", "Large textures", ""
+    Case "Small"
+        SelectSubPackage "10 Small"
+        Break
+    Case "Large"
+        SelectSubPackage "20 Large"
+        Break
+EndSelect
+EditINI "Oblivion.ini", "Display", "fDecalLifetime", "12.5"
+Note "SeptimTestBain is set up."
+"""
+
+OBMM = """DontInstallAnyDataFiles
+Select "Which colour?" "|Red" "Blue"
+Case Red
+\tCopyDataFile textures\\septim\\red.dds textures\\septim\\chosen.dds
+\tBreak
+Case Blue
+\tCopyDataFile textures\\septim\\blue.dds textures\\septim\\chosen.dds
+\tBreak
+EndSelect
+EditINI [Display] fDecalLifetime 11.5
+EditXMLReplace menus\\main\\hud_reticle.xml "<menufade> 0.25 </menufade>" "<menufade> 0.5 </menufade>"
+"""
+
+
+def setup_forms(out, tex):
+    bpath = os.path.join(out, 'SeptimTestBain.zip')
+    with zipfile.ZipFile(bpath, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('SeptimTestBain/00 Core/textures/septim/core.dds', tex)
+        z.writestr('SeptimTestBain/10 Small/textures/septim/size.dds', tex + b'small')
+        z.writestr('SeptimTestBain/20 Large/textures/septim/size.dds', tex + b'large')
+        z.writestr('SeptimTestBain/ini tweaks/Oblivion - Septim.ini', '[Display]\nfDecalLifetime=13\n')
+        z.writestr('SeptimTestBain/wizard.txt', WIZARD)
+    spath = os.path.join(out, 'SeptimTestScript.omod')
+    omod(spath, 'Septim Test Script', [('textures\\septim\\red.dds', tex + b'red'),
+                                        ('textures\\septim\\blue.dds', tex + b'blue')], ('\x00', OBMM))
+    cpath = os.path.join(out, 'SeptimTestCSharp.omod')
+    omod(cpath, 'Septim Test CSharp', [('textures\\septim\\cs.dds', tex)],
+         ('\x02', 'using OblivionModManager.Scripting;\nclass Script : IScript { public void Execute(IScriptFunctions sf) {} }\n'))
+    opath = os.path.join(out, 'SeptimTestObse.zip')
+    with zipfile.ZipFile(opath, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('Data/OBSE/Plugins/SeptimTest.dll', b'MZ not a real plugin')
+        z.writestr('Data/textures/septim/obse.dds', tex)
+    return {'bain': bpath, 'script': spath, 'csharp': cpath, 'obse': opath}
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -78,7 +158,9 @@ def main():
         z.writestr('plugins.crc', crc_list(plugin_files))
         z.writestr('plugins', lzma_raw(b''.join(d for _, d in plugin_files)))
         z.writestr('script', b'\x00; a script, which the launcher does not run\n')
-    print(json.dumps({'folder': folder, 'zip': zpath, 'omod': opath, 'global': 'SeptimTestGlobal', 'value': 42}))
+    forms = setup_forms(out, tex)
+    print(json.dumps(dict({'folder': folder, 'zip': zpath, 'omod': opath, 'global': 'SeptimTestGlobal', 'value': 42},
+                          **forms)))
 
 
 if __name__ == '__main__':

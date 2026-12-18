@@ -413,6 +413,8 @@ def link_all(units, env):
         os.makedirs(dest, exist_ok=True)
         for name, src in dlls.items():
             shutil.copy2(src, os.path.join(dest, name))
+        # The launcher's mod setup recipes beside the exe (openspec: mod-setup).
+        shutil.copytree(os.path.join(ROOT, 'src', 'Launcher', 'Recipes'), os.path.join(OUT, 'Recipes'), dirs_exist_ok=True)
     print(f'link exit {code}; {unresolved} unresolved-symbol errors; log {os.path.relpath(OUT, ROOT)}\\link.log')
 
 

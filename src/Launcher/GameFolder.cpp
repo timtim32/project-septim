@@ -32,6 +32,8 @@ std::string Home()
     return p ? p : "";
 }
 
+}  // namespace
+
 std::string ExeDir()
 {
     char ac[4096] = {};
@@ -48,6 +50,9 @@ std::string ExeDir()
 #endif
     return fs::path(ac).parent_path().string();
 }
+
+namespace
+{
 
 // The value of a "key" "value" line in Steam's flat .vdf/.acf text, or "".
 std::string VdfValue(const std::string& akLine, const char* apKey)

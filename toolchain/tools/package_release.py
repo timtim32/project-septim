@@ -239,6 +239,8 @@ def main():
                 copy(f, os.path.join(stage, leaf))
         shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
         shutil.copytree(os.path.join(TC, 'luts'), os.path.join(stage, 'Data', 'LUTs'))   # color grading looks
+        # The launcher's recipes for mods whose setup is a C# script (openspec: mod-setup).
+        shutil.copytree(os.path.join(ROOT, 'src', 'Launcher', 'Recipes'), os.path.join(stage, 'Recipes'))
         # The seeded pipeline manifest (pipeline descriptions by shader hash, no game data): the start-up prewarm
         # builds its entries while the boot screen shows (openspec: shader-preparation).
         os.makedirs(os.path.join(stage, 'VkShaders'))

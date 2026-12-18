@@ -1,12 +1,15 @@
-// The Mods folder (openspec: mod-overlay): folders are mods; zips and OMODs are unpacked once into a folder of their
-// own (through a ".part" folder and a rename), on a worker thread while the launcher shows.
+// The Mods folder (openspec: mod-overlay, mod-setup): folders are mods; zips and OMODs are unpacked once as the mod's
+// source (Mods/.source/<name>, through a ".part" folder and a rename) on a worker thread while the launcher shows, and
+// installed into Mods/<name> from their install plan: at once when the setup asks nothing, else from the options page.
 #include "Launcher/Launcher.h"
+#include "Launcher/Setup.h"
 #include "Launcher/Unpack.h"
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <set>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -51,6 +54,21 @@ std::vector<std::string> Plugins(const fs::path& akDir)
     return k;
 }
 
+bool HasObsePlugins(const fs::path& akDir)
+{
+    std::error_code e;
+    for (const auto& d : fs::directory_iterator(akDir, e))
+        if (d.is_directory() && Lower(d.path().filename().string()) == "obse")
+            for (const auto& p : fs::directory_iterator(d.path(), e))
+                if (p.is_directory() && Lower(p.path().filename().string()) == "plugins")
+                    for (const auto& f : fs::directory_iterator(p.path(), e))
+                        if (Lower(f.path().extension().string()) == ".dll")
+                            return true;
+    return false;
+}
+
+void AddNote(Mod& m, const std::string& k) { m.kNote = m.kNote.empty() ? k : m.kNote + ", " + k; }
+
 std::vector<std::string> EnabledFromTxt()
 {
     std::vector<std::string> k;
@@ -83,13 +101,54 @@ void ScanMods(State& s)
             Mod m;
             m.kName = n;
             m.kKind = "folder";
-            m.bOn = false;
             m.bReady = true;
             m.kPlugins = Plugins(d.path());
-            if (fs::exists(d.path() / ".omod-script", e))
-                m.kNote = "OMOD script not run: every file was installed";
+            ModRecord r = ReadModRecord(d.path().string());
+            m.bOptions = r.bFound && r.kForm != "plain" && r.kForm != "omod";
+            m.iNotApplied = (int)r.kNotApplied.size();
+            // Installed by an earlier launcher without its OMOD script: set up again from its source.
+            if (!r.bFound && fs::exists(d.path() / ".omod-script", e) && fs::exists(kDir / ".source" / n, e))
+            {
+                m.bReady = false;
+                m.bNeedsSetup = true;
+            }
+            m.bObse = HasObsePlugins(d.path());
             kFound.push_back(m);
         }
+    }
+    // Sources without an installed folder wait for their options page (or cannot be set up here).
+    for (const auto& d : fs::directory_iterator(kDir / ".source", e))
+    {
+        std::string n = d.path().filename().string();
+        if (!d.is_directory() || n.empty() || n[0] == '.')
+            continue;
+        if (std::find_if(kFound.begin(), kFound.end(), [&](const Mod& m) { return m.kName == n; }) != kFound.end())
+            continue;
+        Mod m;
+        m.kName = n;
+        m.kKind = "folder";
+        m.bNeedsSetup = true;
+        Source src = ReadSource(d.path().string(), RecipeDir());
+        m.bObse = src.bObsePlugins;
+        if (src.eForm == FORM_OMOD_CSHARP)
+        {
+            m.bNeedsSetup = false;
+            m.bBlocked = true;
+            m.kSetupError = RunSetup(src, {}, SetupEnv()).kError;
+        }
+        kFound.push_back(m);
+    }
+    for (Mod& m : kFound)
+    {
+        if (m.bBlocked)
+            AddNote(m, "setup cannot run here");
+        else if (m.bNeedsSetup)
+            AddNote(m, "needs setup");
+        if (m.bObse)
+            AddNote(m, "needs OBSE plugins");
+        if (m.iNotApplied)
+            AddNote(m,
+                    std::to_string(m.iNotApplied) + (m.iNotApplied == 1 ? " step not applied" : " steps not applied"));
     }
     for (const auto& d : fs::directory_iterator(kDir, e))
     {
@@ -105,8 +164,6 @@ void ScanMods(State& s)
             Mod m;
             m.kName = n;
             m.kKind = kKind;
-            m.bOn = false;
-            m.bReady = false;
             m.kNote = "not unpacked yet";
             kFound.push_back(m);
         }
@@ -144,45 +201,124 @@ void ScanMods(State& s)
     s.kMods = std::move(kNew);
 }
 
+std::string SourceDir(const State& s, const std::string& akName)
+{
+    return (fs::path(s.kLauncherDir) / "Mods" / ".source" / akName).string();
+}
+
+std::string RecipeDir() { return (fs::path(ExeDir()) / "Recipes").string(); }
+
 void StartUnpacking(State& s)
 {
     if (s_bBusy)
         return;
-    std::vector<std::pair<fs::path, fs::path>> kJobs;
-    fs::path kDir = fs::path(s.kLauncherDir) / "Mods";
+    struct Job
+    {
+        fs::path kArchive;   // empty: a folder to move into .source
+        fs::path kFrom;      // that folder
+        std::string kName;
+    };
+    std::vector<Job> kJobs;
+    fs::path kDir = fs::path(s.kLauncherDir) / "Mods", kSrc = kDir / ".source";
     std::error_code e;
     for (const auto& d : fs::directory_iterator(kDir, e))
-        if (d.is_regular_file() && IsArchive(d.path()) && !fs::exists(kDir / d.path().stem(), e))
-            kJobs.push_back({d.path(), kDir / d.path().stem()});
+    {
+        std::string n = d.path().stem().string();
+        if (d.is_regular_file() && IsArchive(d.path()) && !fs::exists(kSrc / n, e) &&
+            (!fs::exists(kDir / n, e) || fs::exists(kDir / n / ".omod-script", e)))
+            kJobs.push_back({d.path(), {}, n});
+        // A BAIN package dropped as a folder: it becomes its own source, installed from its options page.
+        std::string f = d.path().filename().string();
+        if (d.is_directory() && !f.empty() && f[0] != '.' && !fs::exists(d.path() / "septim-mod.ini", e) &&
+            !fs::exists(d.path() / ".omod-script", e) && !fs::exists(kSrc / f, e))
+        {
+            std::vector<std::string> kFiles;
+            for (auto it = fs::recursive_directory_iterator(d.path(), e); it != fs::recursive_directory_iterator();
+                 it.increment(e))
+            {
+                if (e || kFiles.size() > 20000)
+                    break;
+                if (it->is_regular_file(e))
+                    kFiles.push_back(fs::relative(it->path(), d.path(), e).generic_string());
+            }
+            std::string kRoot;
+            bool bWizard = false;
+            if (LooksLikeBain(kFiles, &kRoot, &bWizard))
+                kJobs.push_back({{}, d.path(), f});
+        }
+    }
     if (kJobs.empty())
         return;
     if (s_kWorker.joinable())
         s_kWorker.join();
+    // What the setups see when they run without questions here: the profile's plugins and the game's Data.
+    std::set<std::string> kActive;
+    for (const Expansion& x : s.kExpansions)
+        if (x.bOn)
+            kActive.insert(Lower(x.kFile));
+    for (const std::string& l : s.kOtherPlugins)
+        kActive.insert(Lower(l));
+    for (const Mod& m : s.kMods)
+        if (m.bOn)
+            for (const std::string& p : m.kPlugins)
+                kActive.insert(Lower(p));
+    std::string kData = (fs::path(s.kGameFolder) / "Data").string(), kRecipes = RecipeDir();
     s_bBusy = true;
-    s_kWorker = std::thread([kJobs] {
-        for (const auto& j : kJobs)
+    s_kWorker = std::thread([kJobs, kDir, kSrc, kActive, kData, kRecipes] {
+        SetupEnv kEnv;
+        kEnv.fPluginActive = [kActive](const std::string& n) { return kActive.count(Lower(n)) > 0; };
+        kEnv.fDataFileExists = [kData, kDir](const std::string& n) {
+            std::error_code x;
+            std::string p = n;
+            std::replace(p.begin(), p.end(), '\\', '/');
+            return fs::exists(fs::path(kData) / p, x) || fs::exists(kDir / p, x);
+        };
+        for (const Job& j : kJobs)
         {
+            std::string kLabel = j.kArchive.empty() ? j.kName : j.kArchive.filename().string();
             {
                 std::lock_guard<std::mutex> l(s_kLock);
-                s_kLine = "Unpacking " + j.first.filename().string() + "...";
+                s_kLine = (j.kArchive.empty() ? "Reading " : "Unpacking ") + kLabel + "...";
             }
-            fs::path kPart = j.second.parent_path() / ("." + j.second.filename().string() + ".part");
             std::error_code e;
-            fs::remove_all(kPart, e);
+            fs::create_directories(kSrc, e);
+            fs::path kPart = kSrc / ("." + j.kName + ".part"), kSource = kSrc / j.kName;
+            bool b = true;
             UnpackInfo kInfo;
-            bool b = UnpackArchive(j.first.string(), kPart.string(), &kInfo);
-            if (b && kInfo.bScript)
-                std::ofstream(kPart / ".omod-script") << "This OMOD has an install script, which was not run.\n";
-            if (b)
-                fs::rename(kPart, j.second, e);
-            fprintf(stderr, "launcher: unpack %s: %s\n", j.first.filename().string().c_str(),
-                    b && !e ? "ok" : kInfo.kError.c_str());
-            std::lock_guard<std::mutex> l(s_kLock);
-            if (!b || e)
+            if (j.kArchive.empty())
+            {
+                fs::rename(j.kFrom, kSource, e);
+                b = !e;
+                kInfo.kError = e.message();
+            }
+            else
             {
                 fs::remove_all(kPart, e);
-                s_kLine = "Could not unpack " + j.first.filename().string() + ": " + kInfo.kError;
+                b = UnpackSource(j.kArchive.string(), kPart.string(), &kInfo);
+                if (b)
+                    fs::rename(kPart, kSource, e);
+                b = b && !e;
+                if (!b)
+                    fs::remove_all(kPart, e);
             }
+            std::string kResult = b ? "ok" : kInfo.kError;
+            if (b)
+            {
+                // A setup that asks nothing (a plain mod, an OMOD without a script) is installed now.
+                Source src = ReadSource(kSource.string(), kRecipes);
+                SetupResult r = RunSetup(src, {}, kEnv);
+                std::string kErr;
+                if (!r.bQuestion && r.kError.empty())
+                    kResult = InstallPlan(src, r.kPlan, {}, (kDir / j.kName).string(), kData, &kErr)
+                                  ? "installed, " + std::to_string(r.kPlan.kFiles.size()) + " files"
+                                  : "install failed: " + kErr;
+                else
+                    kResult = r.bQuestion ? std::string("waits for its options") : "setup cannot run: " + r.kError;
+            }
+            fprintf(stderr, "launcher: %s: %s\n", kLabel.c_str(), kResult.c_str());
+            std::lock_guard<std::mutex> l(s_kLock);
+            if (!b)
+                s_kLine = "Could not unpack " + kLabel + ": " + kInfo.kError;
             else
                 s_kLine.clear();
             s_iGeneration++;

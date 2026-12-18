@@ -3,6 +3,7 @@
 #include "Launcher/Unpack.h"
 #include "SDK/zlib/zlib121/zlib.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -419,7 +420,8 @@ bool Place(const fs::path& akDest, const std::string& akRoot, const std::string&
     return k.empty() || WriteFile(akDest / k, apData, auiSize);
 }
 
-bool UnpackZipBytes(const std::vector<unsigned char>& z, const fs::path& akDest, std::string* apError)
+bool UnpackZipBytes(const std::vector<unsigned char>& z, const fs::path& akDest, std::string* apError,
+                    bool abRaw = false)
 {
     std::vector<ZipEntry> k;
     if (!ZipList(z, k))
@@ -434,7 +436,7 @@ bool UnpackZipBytes(const std::vector<unsigned char>& z, const fs::path& akDest,
         if (!e.kName.empty() && e.kName.back() != '/')
             kNames.push_back(e.kName);
     }
-    std::string kRoot = DataRoot(kNames);
+    std::string kRoot = abRaw ? std::string() : DataRoot(kNames);
     std::vector<unsigned char> b;
     for (const ZipEntry& e : k)
     {
@@ -456,7 +458,7 @@ bool UnpackZipBytes(const std::vector<unsigned char>& z, const fs::path& akDest,
 
 // An OMOD stream: a .crc list (7-bit-length names, crc32, int64 size) and its data (LZMA or zip).
 bool UnpackOmodStream(const std::vector<unsigned char>& crc, const std::vector<unsigned char>& data,
-                      const fs::path& akDest, std::string* apError)
+                      const fs::path& akDest, std::string* apError, std::vector<std::string>* apNames = nullptr)
 {
     struct File
     {
@@ -489,6 +491,8 @@ bool UnpackOmodStream(const std::vector<unsigned char>& crc, const std::vector<u
         p += 8;
         uiTotal += f.uiSize;
         k.push_back(f);
+        if (apNames)
+            apNames->push_back(f.kName);
     }
     if (data.size() >= 4 && U32(data.data()) == 0x04034b50)
         return UnpackZipBytes(data, akDest, apError);  // a zip-compressed OMOD
@@ -520,7 +524,27 @@ bool LzmaDecode(const unsigned char* apIn, size_t auiIn, std::vector<unsigned ch
 }
 
 static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, const std::string& akDest,
-                        UnpackInfo* apInfo, int aiDepth);
+                        UnpackInfo* apInfo, int aiDepth, bool abSource = false);
+
+std::string DataRootOf(const std::vector<std::string>& akPaths) { return DataRoot(akPaths); }
+
+// A .NET string as the OMOD writes it: a 7-bit length, then the bytes.
+static std::string NetString(const std::vector<unsigned char>& b, size_t& p)
+{
+    uint32_t n = 0;
+    for (int shift = 0; p < b.size(); shift += 7)
+    {
+        unsigned char c = b[p++];
+        n |= (uint32_t)(c & 0x7F) << shift;
+        if (!(c & 0x80))
+            break;
+    }
+    if (p + n > b.size())
+        n = (uint32_t)(b.size() - p);
+    std::string k((const char*)b.data() + p, n);
+    p += n;
+    return k;
+}
 
 // The one archive inside a zip that holds nothing else of a mod (a Nexus download of an OMOD: a zip with one .omod
 // and maybe a readme), or an empty name.
@@ -546,6 +570,17 @@ static std::string NestedArchive(const std::vector<ZipEntry>& k)
     return kFound;
 }
 
+bool UnpackSource(const std::string& akArchive, const std::string& akDest, UnpackInfo* apInfo)
+{
+    std::vector<unsigned char> z;
+    if (!ReadFile(akArchive, z))
+    {
+        apInfo->kError = "cannot read the archive";
+        return false;
+    }
+    return UnpackBytes(z, Lower(fs::path(akArchive).extension().string()), akDest, apInfo, 0, true);
+}
+
 bool UnpackArchive(const std::string& akArchive, const std::string& akDest, UnpackInfo* apInfo)
 {
     std::vector<unsigned char> z;
@@ -558,7 +593,7 @@ bool UnpackArchive(const std::string& akArchive, const std::string& akDest, Unpa
 }
 
 static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, const std::string& akDest,
-                        UnpackInfo* apInfo, int aiDepth)
+                        UnpackInfo* apInfo, int aiDepth, bool abSource)
 {
     if (ext != ".omod")
     {
@@ -575,10 +610,11 @@ static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, c
                         apInfo->kError = "cannot read " + e.kName;
                         return false;
                     }
-                    return UnpackBytes(b, Lower(fs::path(kInner).extension().string()), akDest, apInfo, aiDepth + 1);
+                    return UnpackBytes(b, Lower(fs::path(kInner).extension().string()), akDest, apInfo, aiDepth + 1,
+                                       abSource);
                 }
         }
-        return UnpackZipBytes(z, akDest, &apInfo->kError);
+        return UnpackZipBytes(z, akDest, &apInfo->kError, abSource);
     }
     std::vector<ZipEntry> k;
     if (!ZipList(z, k))
@@ -590,7 +626,7 @@ static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, c
     for (const ZipEntry& e : k)
     {
         std::string n = Lower(e.kName);
-        if (n == "data" || n == "data.crc" || n == "plugins" || n == "plugins.crc" || n == "script")
+        if (n == "data" || n == "data.crc" || n == "plugins" || n == "plugins.crc" || n == "script" || n == "config")
             if (!ZipRead(z, e, kParts[n]))
             {
                 apInfo->kError = "cannot read " + e.kName;
@@ -600,8 +636,42 @@ static bool UnpackBytes(std::vector<unsigned char>& z, const std::string& ext, c
     apInfo->bScript = kParts.count("script") && !kParts["script"].empty();
     if (kParts.count("data") && !UnpackOmodStream(kParts["data.crc"], kParts["data"], akDest, &apInfo->kError))
         return false;
-    if (kParts.count("plugins") && !UnpackOmodStream(kParts["plugins.crc"], kParts["plugins"], akDest, &apInfo->kError))
+    std::vector<std::string> kPlugins;
+    if (kParts.count("plugins") &&
+        !UnpackOmodStream(kParts["plugins.crc"], kParts["plugins"], akDest, &apInfo->kError, &kPlugins))
         return false;
+    if (!abSource)
+        return true;
+    // The source keeps what a setup needs: the script (its first character names the language: OBMM, Python, C#,
+    // VB), the OMOD's title from its config, the data stream's CRC (recipes) and which files are plugins.
+    std::string kScript, kType = "none", kTitle;
+    if (apInfo->bScript)
+    {
+        size_t p = 0;
+        kScript = NetString(kParts["script"], p);
+        kType = "obmm";
+        if (!kScript.empty() && (unsigned char)kScript[0] < 4)
+        {
+            static const char* const kapTypes[] = {"obmm", "python", "csharp", "vb"};
+            kType = kapTypes[(unsigned char)kScript[0]];
+            kScript.erase(0, 1);
+        }
+        WriteFile(fs::path(akDest) / ".omod" / "script.txt", (const unsigned char*)kScript.data(), kScript.size());
+    }
+    if (kParts.count("config") && kParts["config"].size() > 1)
+    {
+        size_t p = 1;  // a version byte, then the name
+        kTitle = NetString(kParts["config"], p);
+    }
+    unsigned long uiCrc = 0;
+    if (kParts.count("data"))
+        uiCrc = crc32(0, kParts["data"].data(), (uInt)kParts["data"].size());
+    char acCrc[16];
+    snprintf(acCrc, sizeof(acCrc), "%08lX", uiCrc);
+    std::string kIni = "[source]\nform=omod\ntitle=" + kTitle + "\nscript=" + kType + "\ndatacrc=" + acCrc + "\n";
+    for (const std::string& n : kPlugins)
+        kIni += "plugin=" + n + "\n";
+    WriteFile(fs::path(akDest) / ".septim-source.ini", (const unsigned char*)kIni.data(), kIni.size());
     return true;
 }
 }  // namespace launcher

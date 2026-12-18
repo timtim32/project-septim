@@ -27,10 +27,17 @@ struct Mod
 {
     std::string kName;    // its folder under Mods/
     std::string kKind;    // folder, zip, OMOD
-    std::string kNote;    // "script not run", "unpacking", "missing"
+    std::string kNote;    // "needs setup", "setup cannot run here", "not unpacked yet"
     std::vector<std::string> kPlugins;   // its .esm/.esp files
-    bool bOn;
-    bool bReady;          // unpacked
+    bool bOn = false;
+    bool bReady = false;  // installed: can be turned on
+    // Mod setup (openspec: mod-setup).
+    bool bNeedsSetup = false;   // its source waits for the options page
+    bool bBlocked = false;      // its setup cannot run here (kSetupError says why)
+    bool bOptions = false;      // installed from a setup: Options... runs it again
+    bool bObse = false;         // holds OBSE/Plugins/*.dll, which cannot load
+    int iNotApplied = 0;        // setup steps that could not be applied
+    std::string kSetupError;
 };
 
 struct Install
@@ -106,12 +113,18 @@ std::vector<Install> FindInstalls(std::vector<std::string>* apTried);
 // Whether a chosen folder is the 2006 Oblivion (a Data folder gives its parent), with the wizard's message if not.
 FolderCheck CheckGameFolder(const std::string& akFolder);
 
+// The folder of the binary (GameFolder.cpp); the shipped recipes are its Recipes/ folder.
+std::string ExeDir();
+std::string RecipeDir();
+
 // Mods (Mods.cpp).
 void ScanMods(State& s);     // Mods/ folder against the profile's Mods.txt
 void StartUnpacking(State& s);
 bool UnpackBusy(std::string* apLine);
 void FinishUnpacking();
 int UnpackGeneration();
+// Mods/.source/<name>: a mod's source (an unpacked archive, a BAIN folder moved out of Mods/).
+std::string SourceDir(const State& s, const std::string& akName);
 
 // Update notice (Update.cpp).
 void StartUpdateCheck(State& s);

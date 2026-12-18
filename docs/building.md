@@ -37,3 +37,24 @@ constant whose initialiser is more than string literals stays in C++. A moved co
 table that kept it as const char* no longer compiles: hold a std::string there, or (as VkReplacement's entries do) the
 source's name, read with shaders::Source when it is compiled, so a reload picks up an edit. With VIBLIVION_LOG_SHADER_HASHES=1 the RHI log
 lists every compiled source's name, hash and size; two builds that compile the same text give the same list.
+
+## Mod setup recipes and tests
+
+The launcher runs BAIN wizards and OBMM scripts itself (src/Launcher/Bain.cpp, ObmmScript.cpp, Plan.cpp). A C# OMOD
+script needs a recipe: a text file in src/Launcher/Recipes/, shipped as Recipes/ beside the binary (CMake for
+development builds, package_release.py and build_x64.py for releases). Its first line names the OMOD it replaces:
+
+    ; recipe: <OMOD title> | <data CRC32, 8 hex digits>
+
+The title is the OMOD's config name and the CRC that of its data stream; the launcher writes both into
+Mods/.source/<name>/.septim-source.ini when it unpacks an OMOD. The rest is OBMM script: the same pages, choices,
+defaults, file lists and ini edits as the C# script, read from its source (the OMOD's "script" part, after the type
+character). `If PluginActive` is true for a plugin on in the profile. The DarNified UI recipe is the example.
+
+The interpreters' unit tests are a development target, without the game:
+
+    ninja -C build/macos launcher-setup-tests
+    build/macos/launcher-setup-tests "<DarNified UI 132 OMOD-10763.zip>" src/Launcher/Recipes
+
+Without the zip the DarN tests are skipped. The agent check toolchain/tools/checks/add-mod-setup.chk runs every setup
+form through the options page and DarN in game.

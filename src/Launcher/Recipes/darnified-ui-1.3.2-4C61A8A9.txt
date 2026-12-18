@@ -1,0 +1,287 @@
+; recipe: DarNified UI | 4C61A8A9
+;
+; DarNified UI 1.3.2 (Nexus 10763): the OMOD's C# install script (by DarN) rewritten in OBMM's script language for
+; Project Septim (openspec: mod-setup, "Recipes for C# OMOD scripts"). Same pages, choices, defaults, file lists, file
+; copies, XML edits and ini settings as the C# script; its picture previews and the name prompt for the credits are
+; left out (the credits keep "You"). `If PluginActive` is Project Septim's: true when the plugin is on in the profile.
+
+DontInstallAnyDataFiles
+DontInstallAnyPlugins
+SetVar insstats 0
+SetVar inslevelup 0
+SetVar insinventory 0
+SetVar insloading 0
+SetVar oxp 0
+If PluginActive "Oblivion XP.esp"
+	SetVar oxp 1
+EndIf
+
+; ---- the first page: everything, or the menus one by one ----
+SelectWithDescriptions "How do you want to install DarNified UI?" "|Install everything" "Every DarNified menu, its textures and meshes." "Choose the menus" "Pick the menus to install, one by one; the HUD, quick keys, credits, book and stats menus always come along."
+Case Install everything
+	InstallDataFolder textures True
+	InstallDataFolder menus True
+	If Equal %oxp% 1
+		DontInstallDataFile menus\main\stats_menu.xml
+		DontInstallDataFile menus\prefabs\darn\stats_config.xml
+		DontInstallDataFile menus\levelup_menu.xml
+	EndIf
+	InstallDataFolder meshes True
+	SetVar insstats 1
+	SetVar inslevelup 1
+	SetVar insinventory 1
+	SetVar insloading 1
+	Break
+Case Choose the menus
+	; shared components
+	InstallDataFolder menus\prefabs\darn True
+	If Equal %oxp% 1
+		DontInstallDataFile menus\prefabs\darn\stats_config.xml
+	EndIf
+	InstallDataFolder textures\menus\darn True
+	InstallDataFolder meshes\Menus\darn True
+	InstallDataFile menus\main\quickkeys_menu.xml
+	InstallDataFile menus\options\credits_menu.xml
+	InstallDataFile menus\main\hud_main_menu.xml
+	InstallDataFile menus\main\hud_reticle.xml
+	InstallDataFile menus\book_menu.xml
+	IfNot Equal %oxp% 1
+		InstallDataFile menus\main\stats_menu.xml
+	EndIf
+	SetVar insstats 1
+	SetVar levelup "LevelUp Menu"
+	If Equal %oxp% 1
+		SetVar levelup ""
+	EndIf
+	SelectMany "Which menus?" "Breathmeter" "Info Menu" "Subtitles" "Inventory" "Dialog Menu" "Magic Menu" "Map Menu" "Spell Purchase Menu" "Container Menu" "Repair Menu" "Alchemy Menu" "Persuasion Menu" "Lockpick Menu" "Recharge Menu" "Training Menu" "Spellmaking Menu" "Enchantment Menu" "System Menus" "Quest Added Menu" "Barter Pack" "SleepWait Menu" "%levelup%" "Chargen Pack" "TextEdit Menu" "Sigilstone Menu" "Skill Perk Menu" "Enchantment Setting Menu" "Message Menu" "Loading Menu"
+	Case Breathmeter
+		InstallDataFile menus\breath_meter_menu.xml
+		Break
+	Case Info Menu
+		InstallDataFile menus\main\hud_info_menu.xml
+		Break
+	Case Subtitles
+		InstallDataFile menus\main\hud_subtitle_menu.xml
+		Break
+	Case Inventory
+		InstallDataFile menus\main\inventory_menu.xml
+		InstallDataFile menus\main\magic_popup_menu.xml
+		SetVar insinventory 1
+		Break
+	Case Dialog Menu
+		InstallDataFile menus\dialog\dialog_menu.xml
+		Break
+	Case Magic Menu
+		InstallDataFile menus\main\magic_menu.xml
+		Break
+	Case Map Menu
+		InstallDataFile menus\main\map_menu.xml
+		Break
+	Case Spell Purchase Menu
+		InstallDataFile menus\dialog\spell_purchase.xml
+		Break
+	Case Container Menu
+		InstallDataFile menus\container_menu.xml
+		Break
+	Case Repair Menu
+		InstallDataFile menus\repair_menu.xml
+		Break
+	Case Alchemy Menu
+		InstallDataFile menus\dialog\alchemy.xml
+		Break
+	Case Persuasion Menu
+		InstallDataFile menus\dialog\persuasion_menu.xml
+		Break
+	Case Lockpick Menu
+		InstallDataFile menus\lockpick_menu.xml
+		Break
+	Case Recharge Menu
+		InstallDataFile menus\recharge_menu.xml
+		Break
+	Case Training Menu
+		InstallDataFile menus\training_menu.xml
+		Break
+	Case Spellmaking Menu
+		InstallDataFile menus\dialog\spellmaking.xml
+		Break
+	Case Enchantment Menu
+		InstallDataFile menus\dialog\enchantment.xml
+		Break
+	Case System Menus
+		InstallDataFolder menus\options True
+		Break
+	Case Quest Added Menu
+		InstallDataFile menus\generic\quest_added.xml
+		Break
+	Case Barter Pack
+		InstallDataFile menus\negotiate_menu.xml
+		InstallDataFile menus\quantity_menu.xml
+		Break
+	Case SleepWait Menu
+		InstallDataFile menus\sleep_wait_menu.xml
+		Break
+	Case LevelUp Menu
+		InstallDataFile menus\levelup_menu.xml
+		SetVar inslevelup 1
+		Break
+	Case Chargen Pack
+		InstallDataFolder menus\chargen True
+		Break
+	Case TextEdit Menu
+		InstallDataFile menus\dialog\texteditmenu.xml
+		Break
+	Case Sigilstone Menu
+		InstallDataFile menus\dialog\sigilstone.xml
+		Break
+	Case Skill Perk Menu
+		InstallDataFile menus\generic\skill_perk.xml
+		Break
+	Case Enchantment Setting Menu
+		InstallDataFile menus\dialog\enchantmentsetting_menu.xml
+		Break
+	Case Message Menu
+		InstallDataFile menus\message_menu.xml
+		Break
+	Case Loading Menu
+		InstallDataFile menus\loading_menu.xml
+		SetVar insloading 1
+		Break
+	EndSelect
+	Break
+EndSelect
+
+; ---- custom options: KCAS, Trollf and the classic inventory only where the C# script offers them ----
+SetVar kcas ""
+SetVar trollf ""
+SetVar classic ""
+If PluginActive "RealisticLeveling.esp"
+	SetVar kcas "KCAS-AF Menus" "Stats and level-up menus for KCAS, AF or Realistic Leveling."
+EndIf
+If PluginActive "Kobu's Character Advancement System.esp"
+	SetVar kcas "KCAS-AF Menus" "Stats and level-up menus for KCAS, AF or Realistic Leveling."
+EndIf
+If PluginActive "AFLevelMod.esp"
+	SetVar kcas "KCAS-AF Menus" "Stats and level-up menus for KCAS, AF or Realistic Leveling."
+EndIf
+If Equal %oxp% 1
+	SetVar kcas ""
+EndIf
+If Equal %insloading% 1
+	If DataFileExists "LoadingScreens.esp"
+		SetVar trollf "Trollf Loading Screens" "The loading menu for Trollf's loading screens."
+	EndIf
+	If DataFileExists "LoadingScreens-OOO.esp"
+		SetVar trollf "Trollf Loading Screens" "The loading menu for Trollf's loading screens."
+	EndIf
+	If DataFileExists "LoadingScreensSI.esp"
+		SetVar trollf "Trollf Loading Screens" "The loading menu for Trollf's loading screens."
+	EndIf
+	If DataFileExists "LoadingScreensAddOn.esp"
+		SetVar trollf "Trollf Loading Screens" "The loading menu for Trollf's loading screens."
+	EndIf
+EndIf
+If Equal %insinventory% 1
+	SetVar classic "Classic Inventory" "The inventory laid out as in the original game."
+EndIf
+SetVar font1 0
+SelectManyWithDescriptions "Custom options" "Custom Font 1" "Choose another font for font 1, the main text font." %kcas% %trollf% %classic% "Documentation" "DarNified UI's documentation, in Data/Docs." "Colored Local Map" "The local map in colour (bLocalMapShader off)." "No Quest Added popup" "No popup when a quest is added."
+Case Custom Font 1
+	SetVar font1 1
+	Break
+Case KCAS-AF Menus
+	If Equal %insstats% 1
+		EditXMLReplace menus\prefabs\darn\stats_config.xml "<_KCAS> &false; </_KCAS>" "<_KCAS> &true; </_KCAS>"
+	EndIf
+	If Equal %inslevelup% 1
+		CopyDataFile custom_files\KCAS_levelup_menu.xml menus\levelup_menu.xml
+	EndIf
+	Break
+Case Trollf Loading Screens
+	CopyDataFile custom_files\trollf_loading_menu.xml menus\loading_menu.xml
+	Break
+Case Classic Inventory
+	CopyDataFolder custom_files\classic_inventory "" True
+	Break
+Case Colored Local Map
+	EditINI [Display] bLocalMapShader 0
+	Break
+Case Documentation
+	InstallDataFolder Docs True
+	Break
+Case No Quest Added popup
+	CopyDataFile custom_files\empty.xml menus\generic\quest_added.xml
+	Break
+EndSelect
+
+; ---- font 1, when chosen ----
+If Equal %font1% 1
+	SetVar font Default
+	Select "Font 1" "|Default" "!Sketchy_Times_36" "Dundalk_28" "Endor_20" "FantaisieArtistique_28" "Immortal_28" "Kingthings_Exeter_28" "Knights_Quest_36" "Morris_Roman_28" "Ringbearer_22" "Roosevelt_28" "Walshes_36" "Yataghan_24" "Kingthings_Calligraphica_36" "LaBrit_28" "Gushing_Meadow_28"
+	Case !Sketchy_Times_36
+		SetVar font !Sketchy_Times_36
+		Break
+	Case Dundalk_28
+		SetVar font Dundalk_28
+		Break
+	Case Endor_20
+		SetVar font Endor_20
+		Break
+	Case FantaisieArtistique_28
+		SetVar font FantaisieArtistique_28
+		Break
+	Case Immortal_28
+		SetVar font Immortal_28
+		Break
+	Case Kingthings_Exeter_28
+		SetVar font Kingthings_Exeter_28
+		Break
+	Case Knights_Quest_36
+		SetVar font Knights_Quest_36
+		Break
+	Case Morris_Roman_28
+		SetVar font Morris_Roman_28
+		Break
+	Case Ringbearer_22
+		SetVar font Ringbearer_22
+		Break
+	Case Roosevelt_28
+		SetVar font Roosevelt_28
+		Break
+	Case Walshes_36
+		SetVar font Walshes_36
+		Break
+	Case Yataghan_24
+		SetVar font Yataghan_24
+		Break
+	Case Kingthings_Calligraphica_36
+		SetVar font Kingthings_Calligraphica_36
+		Break
+	Case LaBrit_28
+		SetVar font LaBrit_28
+		Break
+	Case Gushing_Meadow_28
+		SetVar font Gushing_Meadow_28
+		Break
+	EndSelect
+	IfNot Equal %font% Default
+		CopyDataFile custom_files\fonts\DarN_%font%.fnt Fonts\DarN_%font%.fnt
+		CopyDataFile custom_files\fonts\DarN_%font%.tex Fonts\DarN_%font%.tex
+		EditINI [Fonts] SFontFile_1 Data\Fonts\DarN_%font%.fnt
+	EndIf
+EndIf
+
+; ---- the font size ----
+SelectWithDescriptions "Font size" "|Normal" "DarN's fonts at their normal size." "Large" "Larger fonts for the dialogue and the menus' text."
+Case Large
+	InstallDataFolder fonts True
+	EditINI [Fonts] SFontFile_2 Data\Fonts\DarN_LG_Kingthings_Petrock_14.fnt
+	EditINI [Fonts] SFontFile_3 Data\Fonts\DarN_LG_Kingthings_Petrock_18.fnt
+	Break
+Default
+	InstallDataFolder fonts True
+	EditINI [Fonts] SFontFile_2 Data\Fonts\DarN_Kingthings_Petrock_14.fnt
+	EditINI [Fonts] SFontFile_3 Data\Fonts\DarN_Kingthings_Petrock_16.fnt
+	Break
+EndSelect
+EditINI [Fonts] SFontFile_4 Data\Fonts\DarN_Oblivion_28.fnt
+EditINI [Fonts] SFontFile_5 Data\Fonts\Handwritten.fnt

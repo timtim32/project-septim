@@ -8297,11 +8297,11 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     g_kRegSettingCollection.ReadSettingsFromFile("Software\\Bethesda Softworks\\Oblivion");
 #ifdef VIBLIVION
     PlayerOptions::BeforeIniLoad();
+    modoverlay::Init(BSUtilities::pLocalAppDataPath);   // before Oblivion.ini: its mods' ini settings read over it
 #endif
     SettingT<INISettingCollection>::stCollection.ReadSettingsFromFile(acIniPath);
 #ifdef VIBLIVION
     PlayerOptions::AfterIniLoad();
-    modoverlay::Init(BSUtilities::pLocalAppDataPath);
 #endif
     ReadBlendSettings();
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
