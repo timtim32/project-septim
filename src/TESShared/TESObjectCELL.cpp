@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectCELL.cpp).
 #include "BSShared/BSAssert.h"
+#ifdef VIBLIVION
+#include "RHI/RHI.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionFilter.h"
@@ -5748,6 +5751,9 @@ class ShadowSceneNode;
 // FUNCTION PC1.2.1 0x004D0190 XB1.2.1 0x822091A0 PC1.2 0x004D01E0 PC1.1 0x004C4540 PC1.0 0x004C45E0 XB1.0 ?.
 NiPointer<BSRenderedTexture> TESObjectCELL::TakeLocalMapPicture(NiCamera* apCamera)
 {
+#ifdef VIBLIVION
+    rhi::CompleteRenderScope kComplete;   // a picture taken once: no draw is left out for a pipeline still building
+#endif
     SetDeviceThreadMode(3);
     bool bHDR;
     if (g_bUseLocalMapShader && BSShaderManager::bImageSpaceEffects && BSShaderManager::eShaderLevel >= 2)

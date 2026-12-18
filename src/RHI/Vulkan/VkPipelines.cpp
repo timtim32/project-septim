@@ -420,6 +420,9 @@ void VulkanDevice::PurgeModule(VkShaderModule hModule)
         }
     };
     Purge(m_kPipelines);
+    // A pending build pins its modules, so a purged module has none queued; a stale pending key goes with it.
+    for (auto it = m_kAsyncPending.begin(); it != m_kAsyncPending.end();)
+        it = (it->first.vs == hModule || it->first.ps == hModule) ? m_kAsyncPending.erase(it) : std::next(it);
     {
         std::lock_guard<std::recursive_mutex> kLibLock(m_kLibraryMutex);
         Purge(m_kPreRasterLibs);

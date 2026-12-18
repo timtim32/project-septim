@@ -98,6 +98,12 @@ wizard-gone, launcher-after-wizard).
   readable, and the intro or main menu follows without a black wait.
 - [ ] 5c.3 The "Preparing shaders…" notice: noticeable but not in the way, and whether 250 ms is the right threshold.
 
+## 5d. World stutters (fix-world-stutters)
+
+- [ ] 5d.1 A release's first start on a cold driver cache (a fresh folder, no VkShaderCache, ideally after a reboot or
+  on another Mac): after loading a save outside City Isle, no long frames; whether objects popping in during the first
+  seconds are noticeable; the map is complete.
+
 ## 6. Follow-ups
 
 - [ ] 6.0 Found by the agent, to decide with the user: in the free camera left on by a mark, the point-light slots in

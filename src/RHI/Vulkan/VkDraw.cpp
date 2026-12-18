@@ -1229,6 +1229,15 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
         hPipeline = m_hLastKeyPipeline;
     else if ((it = m_kPipelines.find(k)) != m_kPipelines.end())
         hPipeline = it->second;
+    else if (m_bDeferPipelines && !m_iCompleteRender && !m_kAsyncThreads.empty() && !db.ps->compare && !db.ps->probe &&
+             QueueAsyncPipeline(k, db.vs, db.ps))
+    {
+        // In the world: the pipeline builds in the background and this draw is left out until it is ready, instead
+        // of holding the frame (openspec: shader-preparation).
+        m_kProf.drawsDeferred++;
+        m_uiAsyncDeferredTotal++;
+        return false;
+    }
     else
     {
         int64_t tCreate = Ticks();

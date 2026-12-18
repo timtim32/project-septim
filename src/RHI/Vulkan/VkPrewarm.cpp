@@ -248,6 +248,23 @@ VkPipeline VulkanDevice::CreatePrewarmPipeline(const PipelineKey& k)
     return h;
 }
 
+static double AsyncMs(int64_t iTicks)
+{
+    LARGE_INTEGER k;
+    QueryPerformanceFrequency(&k);
+    return (double)iTicks * 1000.0 / (double)k.QuadPart;
+}
+
+// Pins a module's owner so the module outlives a background build: false when the owner is already going away.
+static bool PinOwner(const ShaderModule* p, Unknown*& pOwner)
+{
+    pOwner = nullptr;
+    if (!p->module || (p->owner && p->ownerTryAddRef && !p->ownerTryAddRef(p->owner)))
+        return false;
+    pOwner = p->owner;
+    return true;
+}
+
 void VulkanDevice::PrewarmMain()
 {
     LARGE_INTEGER kFreq, kStart, kNow;
@@ -297,10 +314,11 @@ void VulkanDevice::PrewarmMain()
                         return;
                     for (ShaderModule* p : it->second)
                     {
-                        if (!p->module || (p->owner && p->ownerTryAddRef && !p->ownerTryAddRef(p->owner)))
+                        Unknown* pOwner;
+                        if (!PinOwner(p, pOwner))
                             continue;
                         hOut = p->module;
-                        kOwner.p = p->owner;
+                        kOwner.p = pOwner;
                         return;
                     }
                 };
@@ -327,6 +345,9 @@ void VulkanDevice::PrewarmMain()
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                 for (size_t i; !m_bPrewarmStop && (i = aNext++) < kReady.size();)
                 {
+                    // Pipelines the world is waiting for come first.
+                    for (AsyncJob j; TakeAsyncJob(j, false);)
+                        RunAsyncJob(j);
                     VkPipeline h = CreatePrewarmPipeline(kReady[i]);
                     if (!h)
                     {
@@ -387,7 +408,22 @@ void VulkanDevice::MergePrewarmed()
     VkDevice hDevice = m_hDevice;
     for (auto& d : kDone)
     {
+        auto itPending = m_kAsyncPending.find(d.first);
+        if (itPending != m_kAsyncPending.end())
+        {
+            double fWait = AsyncMs(Ticks() - itPending->second);
+            m_fAsyncWaitMax = std::max(m_fAsyncWaitMax, fWait);
+            m_fAsyncWaitLogMax = std::max(m_fAsyncWaitLogMax, fWait);
+            m_kAsyncPending.erase(itPending);
+        }
         auto it = m_kPipelines.find(d.first);
+        if (!d.second)
+        {
+            // A background build failed: the draws stay left out, as for a failed build on the spot.
+            if (it == m_kPipelines.end())
+                m_kPipelines[d.first] = VK_NULL_HANDLE;
+            continue;
+        }
         if (it == m_kPipelines.end())
         {
             if (m_kLimits.maxPipelines && m_kPipelines.size() >= m_kLimits.maxPipelines)
@@ -404,6 +440,129 @@ void VulkanDevice::MergePrewarmed()
         if (hOld)
             Defer([=]() { vkDestroyPipeline(hDevice, hOld, 0); });
     }
+}
+
+void VulkanDevice::StartAsyncPipelines()
+{
+    // With pipeline libraries a miss is a quick link on the spot; only full builds go to the background.
+    if (m_bGPL)
+        return;
+    unsigned uiThreads = std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 2));
+    m_bAsyncStop = false;
+    for (unsigned i = 0; i < uiThreads; i++)
+        m_kAsyncThreads.emplace_back([this] {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            for (AsyncJob j; TakeAsyncJob(j, true);)
+                RunAsyncJob(j);
+        });
+    Log("Vulkan: async pipelines: %u background threads (bAsyncPipelines %d)", uiThreads, (int)rhi::AsyncPipelines());
+}
+
+void VulkanDevice::StopAsyncPipelines()
+{
+    {
+        std::lock_guard<std::mutex> kLock(m_kAsyncMutex);
+        m_bAsyncStop = true;
+    }
+    m_kAsyncCv.notify_all();
+    for (std::thread& t : m_kAsyncThreads)
+        if (t.joinable())
+            t.join();
+    if (m_kAsyncThreads.empty())
+        return;
+    m_kAsyncThreads.clear();
+    std::deque<AsyncJob> kLeft;
+    {
+        std::lock_guard<std::mutex> kLock(m_kAsyncMutex);
+        kLeft.swap(m_kAsyncQueue);
+    }
+    for (AsyncJob& j : kLeft)
+    {
+        if (j.vsOwner)
+            j.vsOwner->Release();
+        if (j.psOwner)
+            j.psOwner->Release();
+    }
+    Log("Vulkan: async pipelines: %u queued, %u built (%.0f ms building), %u failed, %u draws left out, longest wait "
+        "%.0f ms",
+        m_uiAsyncQueued, m_aAsyncBuilt.load(), AsyncMs(m_aAsyncBuildTicks.load()), m_aAsyncFailed.load(),
+        m_uiAsyncDeferredTotal, m_fAsyncWaitMax);
+}
+
+bool VulkanDevice::QueueAsyncPipeline(const PipelineKey& k, const ShaderModule* vs, const ShaderModule* ps)
+{
+    if (m_kAsyncPending.count(k))
+        return true;
+    AsyncJob j;
+    j.key = k;
+    if (!PinOwner(vs, j.vsOwner))
+        return false;
+    if (!PinOwner(ps, j.psOwner))
+    {
+        if (j.vsOwner)
+            j.vsOwner->Release();
+        return false;
+    }
+    j.queued = Ticks();
+    m_kAsyncPending[k] = j.queued;
+    m_uiAsyncQueued++;
+    RecordPipeline(k, vs, ps);
+    {
+        std::lock_guard<std::mutex> kLock(m_kAsyncMutex);
+        m_kAsyncQueue.push_back(j);
+    }
+    m_kAsyncCv.notify_one();
+    return true;
+}
+
+bool VulkanDevice::TakeAsyncJob(AsyncJob& j, bool bWait)
+{
+    std::unique_lock<std::mutex> kLock(m_kAsyncMutex);
+    if (bWait)
+        m_kAsyncCv.wait(kLock, [this] { return m_bAsyncStop || !m_kAsyncQueue.empty(); });
+    if (m_bAsyncStop || m_kAsyncQueue.empty())
+        return false;
+    j = m_kAsyncQueue.front();
+    m_kAsyncQueue.pop_front();
+    return true;
+}
+
+void VulkanDevice::RunAsyncJob(AsyncJob& j)
+{
+    int64_t iStart = Ticks();
+    VkPipeline h = CreatePrewarmPipeline(j.key);
+    m_aAsyncBuildTicks += Ticks() - iStart;
+    (h ? m_aAsyncBuilt : m_aAsyncFailed)++;
+    {
+        std::lock_guard<std::mutex> kLock(m_kPrewarmMutex);
+        m_kPrewarmed.push_back(std::make_pair(j.key, h));
+    }
+    // After the hand-over: a module freed now is purged from the hand-over list too.
+    if (j.vsOwner)
+        j.vsOwner->Release();
+    if (j.psOwner)
+        j.psOwner->Release();
+}
+
+void VulkanDevice::AsyncTick()
+{
+    if (m_kAsyncThreads.empty())
+        return;
+    int64_t iNow = Ticks();
+    if (m_iAsyncLogLast && AsyncMs(iNow - m_iAsyncLogLast) < 1000.0)
+        return;
+    uint32_t uiBuilt = m_aAsyncBuilt.load();
+    if (m_kAsyncPending.empty() && uiBuilt == m_uiAsyncLogBuilt && m_uiAsyncQueued == m_uiAsyncLogQueued)
+        return;
+    Log("Vulkan: async pipelines: %zu pending, %u queued, %u built, %u draws left out since the last line, longest "
+        "wait %.0f ms",
+        m_kAsyncPending.size(), m_uiAsyncQueued - m_uiAsyncLogQueued, uiBuilt - m_uiAsyncLogBuilt,
+        m_uiAsyncDeferredTotal - m_uiAsyncLogDeferred, m_fAsyncWaitLogMax);
+    m_iAsyncLogLast = iNow;
+    m_uiAsyncLogQueued = m_uiAsyncQueued;
+    m_uiAsyncLogBuilt = uiBuilt;
+    m_uiAsyncLogDeferred = m_uiAsyncDeferredTotal;
+    m_fAsyncWaitLogMax = 0.0;
 }
 
 static VulkanDevice* s_pPrewarmDevice;   // the device whose prewarm thread the exit hook stops
@@ -426,6 +585,7 @@ void VulkanDevice::StartPrewarm()
 
 void VulkanDevice::ExitPrewarm()
 {
+    StopAsyncPipelines();
     m_bPrewarmStop = true;
     if (m_kPrewarm.joinable())
         m_kPrewarm.join();
@@ -436,6 +596,7 @@ void VulkanDevice::ExitPrewarm()
 
 void VulkanDevice::StopPrewarm()
 {
+    StopAsyncPipelines();
     if (s_pPrewarmDevice == this)
         s_pPrewarmDevice = 0;
     m_bPrewarmStop = true;

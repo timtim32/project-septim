@@ -679,6 +679,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     StartPipelineWorker();
     StartShaderWorkers();
     StartPrewarm();
+    StartAsyncPipelines();
     Log("Vulkan: graphics pipeline libraries %s", m_bGPL ? "on" : "off");
     if (const char* pTrace = getenv("VK_RHI_TRACE_FRAME"))
         m_uiTraceFrame = _strtoui64(pTrace, 0, 10);
@@ -1953,6 +1954,7 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     }
     EndRendering();
     MergePrewarmed();
+    AsyncTick();
     SwapInOptimizedPipelines();
     static const char* const s_pNoticeInShots = getenv("VK_RHI_NOTICE_IN_SHOTS");
     static const bool s_bNoticeInShots = s_pNoticeInShots && *s_pNoticeInShots == '1';

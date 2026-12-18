@@ -9,9 +9,15 @@ shader reload. Release packages are built with -DVIBLIVION_DEV_TOOLS=OFF; packag
 build that has them, and the Windows build (build_x64.py) never does.
 
 Before a release, reseed the pipeline manifest the releases ship (toolchain/pipelines.manifest, pipeline descriptions
-by shader hash, no game data): one short City Isle run with an empty cache, then copy the run's manifest:
-`VK_RHI_SHADER_CACHE=<empty folder> vibctl start --save "Save 9"`, wait 20 s in the world, `vibctl quit`, and copy
-`<empty folder>/pipelines.manifest` over toolchain/pipelines.manifest. A local release build (as for the macOS zip)
+by shader hash, no game data) from three runs into one empty cache (`VK_RHI_SHADER_CACHE=<empty folder>` on each
+`vibctl start`, sound off), then copy `<empty folder>/pipelines.manifest` over toolchain/pipelines.manifest:
+1. the city tour: `--save "Save 9" --set "General:sHarnessTour=$(cat toolchain/tools/sweeps/tour_cells.txt)" --set
+   General:fHarnessTourDwell=5 --set General:fHarnessGameHour=12` (every city, about 75 s; it quits by itself);
+2. an interior: `--save "Save 10" --set General:fHarnessTurnRate=30`, 20 s, `vibctl quit`;
+3. a travel route: `--save "Save 9" --set General:fHarnessMoveSpeed=1000 --set General:fHarnessGameHour=12`, 40 s,
+   `vibctl quit`.
+Seeded so on 2026-12-18: 221 entries (88 KB). Keep it under about 800: on a cold Metal cache the prewarm builds about
+11 a second. A local release build (as for the macOS zip)
 needs VIBLIVION_VERSION=septim-v<version> set when CMake configures, so the binary names its own pipeline cache file.
 
 ## Shader sources

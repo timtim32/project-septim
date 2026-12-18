@@ -24,6 +24,10 @@ SettingT<INISettingCollection> iRHIUploadQueue("iRHIUploadQueue:Display", 0);
 SettingT<INISettingCollection> iShaderNoticeMs("iShaderNoticeMs:Display", 250);
 
 int rhi::ShaderNoticeMs() { return iShaderNoticeMs.uValue.i; }
+// In the world, a draw whose pipeline needs a full build is left out while it builds in the background (openspec:
+// shader-preparation); 0 waits for every pipeline.
+SettingT<INISettingCollection> bAsyncPipelines("bAsyncPipelines:Display", true);
+bool rhi::AsyncPipelines() { return bAsyncPipelines.uValue.b; }
 
 rhi::Limits rhi::GetConfiguredLimits()
 {

@@ -1384,6 +1384,36 @@ public:
     void MergePrewarmed();
     VkShaderModule ResolveFF(bool bPixel, const uint8_t* pKey);
     VkPipeline CreatePrewarmPipeline(const PipelineKey& k);
+    // Background pipeline builds for draws in the world (VkPrewarm.cpp; openspec: shader-preparation). The worker
+    // queues a key once and leaves its draws out; the pool builds it and hands it over like the prewarm.
+    struct AsyncJob
+    {
+        PipelineKey key;
+        Unknown* vsOwner;  // pinned: the module cannot be freed while it builds
+        Unknown* psOwner;
+        int64_t queued;
+    };
+    bool m_bDeferPipelines = false;  // the worker's copy, in stream order (SetDeferPipelines)
+    int m_iCompleteRender = 0;  // CompleteRender depth, in stream order
+    std::mutex m_kAsyncMutex;
+    std::condition_variable m_kAsyncCv;
+    std::deque<AsyncJob> m_kAsyncQueue;
+    std::vector<std::thread> m_kAsyncThreads;
+    bool m_bAsyncStop = false;
+    std::unordered_map<PipelineKey, int64_t, PipelineKeyHash, PipelineKeyEq> m_kAsyncPending;  // worker only: queued
+                                                                                               // or building, since
+    std::atomic<uint32_t> m_aAsyncBuilt{0}, m_aAsyncFailed{0};
+    std::atomic<int64_t> m_aAsyncBuildTicks{0};
+    uint32_t m_uiAsyncQueued = 0, m_uiAsyncDeferredTotal = 0, m_uiAsyncLogQueued = 0, m_uiAsyncLogBuilt = 0,
+             m_uiAsyncLogDeferred = 0;
+    double m_fAsyncWaitMax = 0.0, m_fAsyncWaitLogMax = 0.0;  // queue to hand-over, ms
+    int64_t m_iAsyncLogLast = 0;
+    void StartAsyncPipelines();
+    void StopAsyncPipelines();
+    bool QueueAsyncPipeline(const PipelineKey& k, const ShaderModule* vs, const ShaderModule* ps);
+    bool TakeAsyncJob(AsyncJob& j, bool bWait);
+    void RunAsyncJob(AsyncJob& j);
+    void AsyncTick();  // per present, after MergePrewarmed: the log line while builds are pending
     void SwapInOptimizedPipelines();
     void StartPipelineWorker();
     void StopPipelineWorker();
@@ -1611,6 +1641,8 @@ public:
     void ProbeTap(int iTap) override;
     void SetDrawSource(const void* pGeometry) override;
     void SetTwoSidedCasters(bool bOn) override;
+    void SetDeferPipelines(bool bAllowed) override;
+    void CompleteRender(bool bBegin) override;
     void RequestProbe(const ProbeRequest& kRequest) override;
     bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut) override;
     bool GetProbeSources(uint32_t uiProbeFrame, std::vector<ProbeDrawSource>& kOut) override;
@@ -1639,6 +1671,7 @@ public:
     struct ProfCounters
     {
         uint32_t draws, pipelineBinds, pipelinesCreated, shadersCompiled, samplerPushes, uboBinds, readbacks;
+        uint32_t drawsDeferred;  // left out while their pipeline builds in the background
         uint32_t stateCalls, dedupedCalls, submits, stagingFlushes, ringOverflows;
         int64_t drawTicks, stateTicks;
         uint64_t uploadBytes;

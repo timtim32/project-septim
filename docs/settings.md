@@ -64,6 +64,9 @@ the port:
 - [Display] iMaxFPS=0: frame cap, 0 for none (Video menu: Display > Frame Limit)
 - [Display] iShaderNoticeMs=250: a frame in the world that waits longer than this many ms for shaders shows
   "Preparing shaders…" in the bottom-right corner for 2 s; 0 turns the notice off
+- [Display] bAsyncPipelines=1: in the world (and behind a loading screen) a new pipeline that needs a full build is
+  built in the background and the object it draws is left out until it is ready, usually a few frames, instead of
+  the frame waiting for it; menus and the local map picture always wait. 0 waits for every pipeline, as before
 - [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner (Video menu: Interface >
   Show FPS)
 - [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default

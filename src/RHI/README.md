@@ -48,10 +48,18 @@ every device (`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core), `V
   fragment-output libraries are built too) while the engine initialises and the main menu runs. Results are merged at
   Present; a draw never waits for the prewarm. At most 3/4 of `iRHIMaxPipelines` are prewarmed. The game exits
   without tearing the device down, so the manifest and pipeline cache are saved every 15 s when new pipelines appeared.
-  The shipped manifest is `toolchain/pipelines.manifest` (seeded from one City Isle run with an empty cache; reseed it
-  the same way before a release); CMake copies it into `VkShaders`, `package_release.py` ships it in every release and
+  The shipped manifest is `toolchain/pipelines.manifest` (seeded from the city tour, an interior and a travel route
+  with an empty cache; docs/building.md has the runs); CMake copies it into `VkShaders`, `package_release.py` ships it in every release and
   `build_x64.py` installs it unless `suite.py --seed-pipelines` left a `build/x64/pipelines.manifest`.
   `VK_RHI_NO_PREWARM=1` turns it off.
+  Background builds for draws (`[Display] bAsyncPipelines`, default 1): when a draw in the world needs a pipeline that
+  would be built in full on the worker (pipeline libraries off, as under MoltenVK), the key is queued once on a pool of
+  background threads (hardware threads / 2, at most 4), its modules' owners pinned as the prewarm does, and its draws
+  are left out until `MergePrewarmed` hands the pipeline over. The engine allows it per frame in stream order
+  (`SetDeferPipelines`: a player in a cell, no menu other than the loading screen) and turns it off around one-off
+  renders (`rhi::CompleteRenderScope`, the local map picture). The prewarm threads build waiting jobs first. The log
+  says when it turns on and off, gives one line a second while builds are pending, and a total at exit ("async
+  pipelines: N queued, N built ..., K draws left out, longest wait X ms").
 - `VkBootScreen.cpp`: the boot screen. From device creation until the game's start-up is done the render worker
   presents a loading screen of its own whenever it is idle (at most every 200 ms): the launcher's colours and fonts
   (`rhi::SetBootFont`), the step (`rhi::BootStep`, mapped from the engine's start-up messages), "Preparing shaders: X

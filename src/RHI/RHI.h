@@ -412,6 +412,10 @@ public:
     // (the Imperial City's outer wall has no outside) otherwise let the sun through: from the light only their culled
     // back is seen.
     virtual void SetTwoSidedCasters(bool bOn) { (void)bOn; }
+    // In stream order: whether draws may be left out while their pipeline builds in the background (the world on
+    // screen, no menu), and a render the game makes once (the local map) during which every draw waits.
+    virtual void SetDeferPipelines(bool bAllowed) { (void)bAllowed; }
+    virtual void CompleteRender(bool bBegin) { (void)bBegin; }
     virtual void RequestProbe(const ProbeRequest& kRequest) { (void)kRequest; }
     virtual bool TakeProbeCapture(uint32_t uiId, ProbeCapture& kOut)
     {
@@ -977,6 +981,23 @@ struct ProbeSourceScope
     }
 };
 
+// A render the game makes once (the local map picture): no draw in it is left out for a pipeline still building.
+struct CompleteRenderScope
+{
+    CompleteRenderScope()
+    {
+        if (g_pActiveDevice)
+            g_pActiveDevice->CompleteRender(true);
+    }
+    ~CompleteRenderScope()
+    {
+        if (g_pActiveDevice)
+            g_pActiveDevice->CompleteRender(false);
+    }
+    CompleteRenderScope(const CompleteRenderScope&) = delete;
+    CompleteRenderScope& operator=(const CompleteRenderScope&) = delete;
+};
+
 struct ScopedEvent
 {
     explicit ScopedEvent(const char* pName)
@@ -1049,6 +1070,9 @@ Limits GetConfiguredLimits();
 int ShaderNoticeMs();
 // The engine, once a frame: whether the world is on screen without a menu over it (the notice shows only then).
 void SetShaderNoticeAllowed(bool bAllowed);
+// [Display] bAsyncPipelines (default 1): in the world a draw whose pipeline needs a full build is left out while the
+// pipeline builds in the background, instead of holding the frame (openspec: shader-preparation).
+bool AsyncPipelines();
 
 // A screenshot's crop (back-buffer pixels, x1/y1 exclusive; x1 == 0: the whole image) and scale (a box filter down,
 // 1 = as is), applied before the PNG is written.

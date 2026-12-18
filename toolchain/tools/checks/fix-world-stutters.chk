@@ -1,0 +1,28 @@
+# fix-world-stutters agent check (task 5.2): two short City Isle runs (Save 9, 60 fps, sound off) from an empty
+# pipeline cache without the prewarm, background builds on and off; shots of an early world frame and the map in
+# build/macos/review/fix-world-stutters/.
+#   toolchain/tools/vibctl/vibctl check toolchain/tools/checks/fix-world-stutters.chk
+#
+sh python3 -I toolchain/tools/checks/world_stutters.py
+# ---- the bigger shipped list
+expect sh.shipped_entries > 200
+# ---- in the world new pipelines build in the background, and every one is built
+expect sh.async_in_world == true
+expect sh.async_queued > 20
+expect sh.all_built == true
+expect sh.async_failed == 0
+expect sh.draws_left_out > 0
+expect sh.longest_wait_ms < 2000
+# ---- no full build on the spot while background builds are on
+expect sh.world_spot_pipelines == 0
+# ---- the map is a menu: it waits for its pipelines
+expect sh.map_waits == true
+expect sh.async_clean_quit == true
+# ---- off: the old behaviour, every pipeline on the spot, nothing left out
+expect sh.wait_in_world == true
+expect sh.wait_left_out == 0
+expect sh.wait_spot_pipelines > 20
+expect sh.wait_clean_quit == true
+# ---- shots for the agent to look at
+expect sh.shot_early == true
+expect sh.shot_map == true

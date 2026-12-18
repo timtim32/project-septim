@@ -271,6 +271,21 @@ void VulkanDevice::SetTwoSidedCasters(bool bOn)
     });
 }
 
+void VulkanDevice::SetDeferPipelines(bool bAllowed)
+{
+    bAllowed = bAllowed && rhi::AsyncPipelines();
+    Emit([this, bAllowed]() {
+        if (m_bDeferPipelines != bAllowed && !m_kAsyncThreads.empty())
+            Log("Vulkan: async pipelines %s at frame %llu", bAllowed ? "on" : "off", (unsigned long long)m_uiPresents);
+        m_bDeferPipelines = bAllowed;
+    });
+}
+
+void VulkanDevice::CompleteRender(bool bBegin)
+{
+    Emit([this, bBegin]() { m_iCompleteRender = std::max(0, m_iCompleteRender + (bBegin ? 1 : -1)); });
+}
+
 HRESULT VulkanDevice::GetRenderState(D3DRENDERSTATETYPE State, DWORD* pValue)
 {
     if ((DWORD)State >= 256 || !pValue)

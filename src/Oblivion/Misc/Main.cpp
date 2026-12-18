@@ -2659,8 +2659,15 @@ static void DebugOverlayTick()
     }
     overlay::RunActions();
     // The renderer's "Preparing shaders..." notice shows over the world only, not over menus (openspec: loading-screen).
-    rhi::SetShaderNoticeAllowed(pPlayer && pPlayer->GetParentCell() && !Interface::GetMenuMode() &&
-                                !Interface::GetLoadingMenuVisible());
+    {
+        bool bInCell = pPlayer && pPlayer->GetParentCell();
+        bool bLoading = Interface::GetLoadingMenuVisible();
+        rhi::SetShaderNoticeAllowed(bInCell && !Interface::GetMenuMode() && !bLoading);
+        // New pipelines build in the background in the world and behind a loading screen, where the world is hidden;
+        // menus wait for theirs (openspec: shader-preparation).
+        if (rhi::g_pActiveDevice)
+            rhi::g_pActiveDevice->SetDeferPipelines(bInCell && (!Interface::GetMenuMode() || bLoading));
+    }
     static bool s_bPresetChecked;
     if (!s_bPresetChecked && rhi::g_pActiveDevice)
     {
