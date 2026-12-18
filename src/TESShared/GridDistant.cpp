@@ -532,6 +532,8 @@ void GridDistantArray::UpdateDistant3DForWorld(TESWorldSpace* apWorld)
 #ifdef VIBLIVION
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/TESObjectCELL.h"
+#include "TESShared/TESBipedModelForm.h"
+#include "TESShared/TESModel.h"
 #include "TESShared/TESObjectREFR.h"
 #include <math.h>
 #include <stdio.h>
@@ -688,7 +690,11 @@ void GridDistantArray::HarnessDump(float afRadius, void (*apLog)(const char*))
     for (UInt32 j = 0; j < uiNear; j++)
     {
         TESObjectREFR* pRef = akNear[j].pRef;
-        const char* pModel = pRef->GetObjectReference()->GetModelFileName(pRef);
+        // TESObject::GetModelFileName's two steps: it is inline in TESObject.cpp, so clang emits no symbol for it.
+        TESForm* pBase = pRef->GetObjectReference();
+        const char* pModel = TESBipedModelForm::GetWorldModel(pBase, pRef);
+        if (!pModel)
+            pModel = TESModel::GetModel(pBase);
         NiAVObject* p3D = pRef->Get3D();
         _snprintf(acLine, sizeof(acLine) - 1, "lod: full model %08X '%s' dist %.0f 3D %s%s", pRef->GetFormID(), pModel ? pModel : "?",
                   akNear[j].fDist, p3D ? "loaded" : "MISSING", p3D && EffectivelyCulled(p3D) ? " (culled)" : "");
